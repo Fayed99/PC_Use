@@ -2,6 +2,20 @@
 
 Start with the [development setup](README.md#development). Use disposable profiles and files. Describe the behavior you changed, why, and how you tested it. Include a regression test for permission or authentication changes.
 
+## Cross-platform checklist
+
+Apply this checklist to every change, including fixes to existing features. Review the environments affected by the change and record any gaps in the pull request.
+
+1. **Define the shared behavior.** Describe what the user can do and what permissions it requires. Use the same rules in the desktop UI, MCP server, background tasks and headless tools wherever the feature is available.
+2. **Check the environment.** Consider Linux distributions across Debian, Fedora, Arch, openSUSE, NixOS and other families, plus Windows and macOS. For Linux desktop work, check Wayland and X11 across GNOME, KDE and other compositors. For server work, include a machine without a graphical session. Consider CPU architecture, filesystem semantics, shells and installed tools where relevant.
+3. **Handle missing capabilities.** Detect the specific dependency or permission at runtime. Give actionable guidance for the current system. Keep unrelated features working. Never silently weaken sandboxing, authentication, folder boundaries or approval rules.
+4. **Test the affected paths.** Cover success, unavailable dependencies, denied access and safe recovery. Use fixtures for platform-specific logic and native runs for OS integration. Check packaged behavior when dependencies, installers, startup or updates change.
+5. **State the evidence.** List the OS, architecture and relevant desktop or runtime actually tested. Distinguish simulated tests, native tests and unverified targets. Update the user-facing feature guide when support changes.
+
+### Current verification coverage
+
+[Push and pull request checks](.github/workflows/checks.yml) run on Ubuntu. The [release workflow](.github/workflows/release.yml) also builds and exercises packaged apps on Windows x64 and macOS Apple Silicon. Its Linux desktop test uses Xvfb on Ubuntu x64. Other distributions, native Wayland sessions, additional architectures and mobile platforms need separate evidence before claiming support. See the [feature guide](docs/feature-preview.md) for current limitations.
+
 ## Code map
 
 - `main.cjs`, `preload.cjs`, `ui/`: Electron lifecycle, native picker, IPC and desktop controls.

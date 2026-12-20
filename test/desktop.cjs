@@ -6,6 +6,9 @@ const {Client}=require('@modelcontextprotocol/sdk/client/index.js')
 const {StreamableHTTPClientTransport}=require('@modelcontextprotocol/sdk/client/streamableHttp.js')
 const {Control}=require('../control.cjs')
 const {workspace}=require('../files.cjs')
+// Virtual displays can throttle animation frames when a resized window is occluded.
+// Keep Playwright's real visibility, stability and actionability checks enabled.
+const displayArgs=process.env.CI?['--disable-backgrounding-occluded-windows','--disable-renderer-backgrounding','--disable-background-timer-throttling']:[]
 
 test('redesigned screens fit compact windows and overview shortcuts support keyboard navigation',{timeout:45000},async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pc-layout-'))
@@ -16,11 +19,11 @@ test('redesigned screens fit compact windows and overview shortcuts support keyb
  fs.writeFileSync(path.join(profile,'access.json'),JSON.stringify(c.data))
  const packed=process.env.FP_PACKED
  const app=await _electron.launch({executablePath:packed||require('electron'),chromiumSandbox:true,
-  args:[`--user-data-dir=${profile}`,'--ephemeral-port',...(packed?[]:['.'])],
+  args:[...displayArgs,`--user-data-dir=${profile}`,'--ephemeral-port',...(packed?[]:['.'])],
   env:{...process.env,HOME:dir,XDG_CONFIG_HOME:dir+'/config',XDG_DATA_HOME:dir+'/data',GDK_BACKEND:'x11',WAYLAND_DISPLAY:'',XDG_SESSION_TYPE:'x11'}})
  t.after(async()=>{await app.close();fs.rmSync(dir,{recursive:true,force:true,maxRetries:3})})
  const page=await app.firstWindow()
- page.setDefaultTimeout(5000)
+ page.setDefaultTimeout(process.env.CI?15000:5000)
  const errors=[]
  page.on('pageerror',err=>errors.push(err.message))
  await page.getByRole('heading',{name:'Sharing paused'}).waitFor()
@@ -104,7 +107,7 @@ test('guided setup keeps temporary and permanent links separate and exports only
  fs.writeFileSync(filename,JSON.stringify(c.data))
  const packed=process.env.FP_PACKED
  const app=await _electron.launch({executablePath:packed||require('electron'),chromiumSandbox:true,
-  args:[`--user-data-dir=${profile}`,'--ephemeral-port',...(packed?[]:['.'])],
+  args:[...displayArgs,`--user-data-dir=${profile}`,'--ephemeral-port',...(packed?[]:['.'])],
   env:{...process.env,HOME:dir,XDG_CONFIG_HOME:dir+'/config',XDG_DATA_HOME:dir+'/data',GDK_BACKEND:'x11',WAYLAND_DISPLAY:'',XDG_SESSION_TYPE:'x11'}})
  t.after(async()=>{await app.close();fs.rmSync(dir,{recursive:true,force:true,maxRetries:3})})
  const page=await app.firstWindow()
@@ -175,7 +178,13 @@ test('guided setup keeps temporary and permanent links separate and exports only
 
 test('switching to Selected folders withdraws volume access before save for an already paired client',{timeout:45000},async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pc-scope-'))
- t.after(()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:3}))
+ // Windows holds the profile open until Electron exits. Close transports first.
+ let app,client
+ t.after(async()=>{
+  try{await client?.close()}finally{
+   try{await app?.close()}finally{fs.rmSync(dir,{recursive:true,force:true,maxRetries:5})}
+  }
+ })
  const profile=path.join(dir,'profile'),volume=path.join(dir,'test-volume'),folder=path.join(volume,'Notes')
  fs.mkdirSync(profile)
  fs.mkdirSync(folder,{recursive:true})
@@ -185,10 +194,9 @@ test('switching to Selected folders withdraws volume access before save for an a
  const file=path.join(profile,'access.json')
  fs.writeFileSync(file,JSON.stringify(c.data))
  const packed=process.env.FP_PACKED
- const app=await _electron.launch({executablePath:packed||require('electron'),chromiumSandbox:true,
-  args:[`--user-data-dir=${profile}`,'--ephemeral-port',...(packed?[]:['.'])],
+ app=await _electron.launch({executablePath:packed||require('electron'),chromiumSandbox:true,
+  args:[...displayArgs,`--user-data-dir=${profile}`,'--ephemeral-port',...(packed?[]:['.'])],
   env:{...process.env,HOME:dir,XDG_CONFIG_HOME:dir+'/config',XDG_DATA_HOME:dir+'/data',XDG_CACHE_HOME:dir+'/cache',GDK_BACKEND:'x11',WAYLAND_DISPLAY:'',XDG_SESSION_TYPE:'x11',GTK_USE_PORTAL:'0'}})
- t.after(()=>app.close())
  const page=await app.firstWindow()
  page.setDefaultTimeout(7000)
  const click=act=>page.locator(`[data-act="${act}"]`).first().click()
@@ -201,8 +209,7 @@ test('switching to Selected folders withdraws volume access before save for an a
  })
  await click('pause')
  await page.getByText('Sharing enabled').first().waitFor()
- const client=new Client({name:'Scope test',version:'1'})
- t.after(()=>client.close())
+ client=new Client({name:'Scope test',version:'1'})
  await client.connect(new StreamableHTTPClientTransport(new URL('/mcp',local),{requestInit:{headers:{Authorization:'Bearer '+token}}}))
  const call=(name,args={})=>client.callTool({name,arguments:args})
  const ids=async()=>JSON.parse((await call('workspaces')).content[0].text).map(x=>x.id)
@@ -231,7 +238,7 @@ test('Electron, picker, two live MCP connections, approvals, pause, revoke and r
  const packed=process.env.FP_PACKED
  const app=await _electron.launch({
   executablePath:packed||require('electron'),chromiumSandbox:true,
-  args:[`--user-data-dir=${dir}/profile`,'--ephemeral-port',...(packed?[]:['.'])],
+  args:[...displayArgs,`--user-data-dir=${dir}/profile`,'--ephemeral-port',...(packed?[]:['.'])],
   env:{...process.env,HOME:dir,XDG_CONFIG_HOME:dir+'/config',XDG_DATA_HOME:dir+'/data',XDG_CACHE_HOME:dir+'/cache',GDK_BACKEND:'x11',WAYLAND_DISPLAY:'',XDG_SESSION_TYPE:'x11',GTK_USE_PORTAL:'0'}
  })
  const clients=[]

@@ -27,6 +27,7 @@
   "build": {
     "appId": "app.pcuse.desktop",
     "asar": true,
+    "updateManifest": false,
     "publish": {
       "provider": "github",
       "owner": "Fayed99",

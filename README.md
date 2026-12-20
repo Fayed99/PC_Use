@@ -1,8 +1,11 @@
 # PC Use
 
-Give an AI assistant access to a folder on your computer. PC Use runs a [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server on your desktop. You choose which folders each assistant can see and whether it can read, edit or delete files. Sharing starts paused.
+[![Latest Release](https://img.shields.io/github/v/release/Fayed99/PC_Use?style=flat-square&color=7c4dff)](https://github.com/Fayed99/PC_Use/releases)
+[![Checks](https://img.shields.io/github/actions/workflow/status/Fayed99/PC_Use/checks.yml?style=flat-square&label=Checks)](https://github.com/Fayed99/PC_Use/actions)
 
-[ChatGPT Plugins](https://chatgpt.com/plugins) · [Gemini Connected Apps](https://gemini.google.com/apps) · [Claude Connectors](https://claude.ai/customize/connectors) · [Keep a stable URL](docs/stable-url.md)
+**About:** Control AI assistant access to local files via [Model Context Protocol (MCP)](https://modelcontextprotocol.io/). PC Use runs a desktop MCP server with per-folder permissions, one-time desktop approvals (including approval-gated terminal commands), OAuth 2.1 pairing, configurable file size limits, and built-in GitHub Release updates for Linux, Windows, and macOS. Sharing starts paused.
+
+[Releases (v0.4.0)](https://github.com/Fayed99/PC_Use/releases) · [ChatGPT Plugins](https://chatgpt.com/plugins) · [Gemini Connected Apps](https://gemini.google.com/apps) · [Claude Connectors](https://claude.ai/customize/connectors) · [Keep a stable URL](docs/stable-url.md)
 
 ![PC Use overview showing sharing status, recent activity, and server links](docs/dashboard.png)
 
@@ -10,15 +13,35 @@ Give an AI assistant access to a folder on your computer. PC Use runs a [Model C
 
 ## Install
 
-Choose the appropriate download from the repository's **Releases** tab when available, or [run from source](#development). Packaged builds include the file helper and Cloudflare Quick Tunnel client.
+Choose a package for your platform from [GitHub Releases](https://github.com/Fayed99/PC_Use/releases). If an installer is unavailable, [run PC Use from source](#development).
 
 | Platform | Package | Status |
 | --- | --- | --- |
 | Linux x64 | AppImage, `.deb`, `.pacman` | Desktop tested on Linux |
 | Windows x64 | Setup `.exe` | Cross-built, unsigned, native testing pending |
-| macOS Apple Silicon | `.zip` | Cross-built, unsigned and not notarized |
+| macOS Apple Silicon | `.dmg`, `.zip` | Unsigned and not notarized |
 
-On Linux, make the AppImage executable in your file manager, then open it. Keep the app running while using your assistant.
+### System Requirements & Dependencies
+
+Packaged releases bundle Electron, the Go file helper (`files`), and `cloudflared` — no separate Node.js or Go install is required to run PC Use.
+
+#### End-User Runtime Dependencies
+
+| Platform | Required | Optional |
+| --- | --- | --- |
+| **Linux (x64)** | Graphical desktop with standard Electron libraries (`gtk3`, `nss`, `libxss`, `alsa-lib`, `libxkbcommon`, `libdrm`, `libxrandr`, `libxcomposite`, `libxdamage`, `libxfixes`, `mesa`, `libxtst`). `.deb` and `.pacman` resolve these automatically; AppImage may require [FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html). | `poppler-utils` (`pdftotext`) for higher-fidelity PDF extraction (pure-Go fallback built in); `tailscale` for free permanent Tailscale Funnel URLs |
+| **Windows (x64)** | Windows 10 / 11 (64-bit). No extra runtime dependencies required. | `poppler` (`pdftotext` on `PATH`) for complex PDFs; Tailscale for permanent Funnel URLs |
+| **macOS (Apple Silicon `arm64`)** | macOS 12+ (Monterey or newer). No extra runtime dependencies required. | `brew install poppler` (`pdftotext`) for complex PDFs; Tailscale for permanent Funnel URLs |
+
+#### Build-from-Source Dependencies
+
+| Platform | Required to Build / Develop |
+| --- | --- |
+| **Linux** | Node.js `24.11+` or `26`, `npm`, Go `1.25+`, OpenSSL |
+| **Windows** | Node.js `24.11+` or `26`, `npm`, Go `1.25+`, Git Bash or PowerShell |
+| **macOS** | Node.js `24.11+` or `26`, `npm`, Go `1.25+`, Xcode Command Line Tools (`tar`, `openssl`) |
+
+Keep the app running while using your assistant.
 
 ## Connect your first folder
 
@@ -84,7 +107,11 @@ See [Security and recovery](SECURITY.md) before sharing sensitive folders. Termi
 
 ## Development
 
-Use Node.js 24.11+ or 26, npm, Go 1.25+ and OpenSSL. macOS packaging also needs `tar`. Run from the repository root:
+### Run from source
+
+Install Node.js 24.11 or later in the 24.x series, or Node.js 26, with npm. Install Go 1.25 or later. On macOS, `tar` is used to unpack `cloudflared`. On Linux, use the same graphical desktop and libraries listed under [runtime dependencies](#runtime-dependencies).
+
+The first setup needs internet access to download npm packages, Electron, Go modules, and the pinned version of `cloudflared`. Run these commands from the repository root:
 
 ```sh
 npm ci
@@ -92,11 +119,13 @@ npm test
 npm start
 ```
 
-`npm start` builds the Go helper and downloads a pinned `cloudflared` release if it is not cached. The build verifies SHA-256 checksums. No public tunnel starts until you request web setup.
+`npm start` verifies the pinned `cloudflared` download, builds the Go helper, and opens the desktop app. A public tunnel starts when you request temporary web setup.
+
+### Test and build
 
 | Command | Scope |
 | --- | --- |
-| `npm run test:live` | Loopback HTTP, HTTPS proxy and simulated tunnel lifecycle |
+| `npm run test:live` | Loopback HTTP, HTTPS proxy and simulated tunnel lifecycle. Requires the `openssl` CLI. |
 | `npm run test:browser` | Browser pairing with Chrome |
 | `npm run test:desktop` | Electron, isolated profile, two clients and permissions; requires a display |
 | `npm run test:web` | **Opt-in public test** using a real temporary Cloudflare tunnel and a disposable read-only file |

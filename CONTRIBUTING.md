@@ -34,3 +34,16 @@ Set `FP_PACKED` to the absolute unpacked executable to test a packaged build. Do
 Build on the target OS where possible. Linux packaging may need `ar` and `libcrypt.so.1`; cross-building Windows installers may require Wine. Verify native installation, restore from Trash, and removal before claiming platform support. Use trusted signing credentials for distribution and notarize macOS builds.
 
 Keep generated packages in GitHub Releases, not in source control. Verify the version, checksums, bundled licenses, homepage and package maintainer metadata. Enable GitHub private vulnerability reporting before accepting reports.
+
+## Desktop development shortcuts
+
+| Command | What it runs |
+| --- | --- |
+| `npm run test:live` | Loopback HTTP, HTTPS proxy and simulated tunnel tests. Requires OpenSSL. |
+| `npm run test:browser` | Pairing in Google Chrome. |
+| `npm run test:desktop` | Electron with an isolated profile and two MCP clients. Requires a display. |
+| `npm run test:web` | A **public** temporary tunnel with a disposable read-only file. Run only when you intend to expose the fixture. |
+| `npm run dist` | Native installers in `dist/`. |
+| `npm run dist:win` / `npm run dist:mac` | Windows x64 installer or macOS Apple Silicon ZIP. |
+
+The packaged app includes [Lucide icons](ui/LUCIDE-LICENSE), [Aura assets](ui/AURA-LICENSE) and [cloudflared](https://github.com/cloudflare/cloudflared/blob/2026.12.2/LICENSE).

@@ -1,137 +1,134 @@
-# PC Use
+<a id="pc-use"></a>
+<div align="center">
+  <img src="ui/icon.png" width="96" height="96" alt="">
+  <h1>PC Use</h1>
+  <p><strong>Choose what your AI assistant can do on your computer.</strong></p>
+  <p>Share a folder, review a proposed edit, or approve a terminal command.<br>Manage each assistant separately from one desktop app.</p>
+  <p>
+    <a href="https://github.com/Fayed99/PC_Use/actions/runs/50672202275"><img alt="Tested preview v0.5.0" src="https://img.shields.io/badge/preview-v0.5.0-7956b8?style=flat-square"></a>
+    <a href="https://github.com/Fayed99/PC_Use/actions/workflows/checks.yml"><img alt="Main branch checks" src="https://img.shields.io/github/actions/workflow/status/Fayed99/PC_Use/checks.yml?branch=main&amp;style=flat-square&amp;label=checks"></a>
+    <a href="https://modelcontextprotocol.io/"><img alt="Model Context Protocol" src="https://img.shields.io/badge/protocol-MCP-4263ba?style=flat-square"></a>
+  </p>
+  <p><a href="#download">📦 Download</a> · <a href="#start">🚀 Quick start</a> · <a href="#features">🧰 Features</a> · <a href="#help">💡 Help</a> · <a href="#development">🛠️ Build</a></p>
+</div>
 
-[![Latest Release](https://img.shields.io/github/v/release/Fayed99/PC_Use?style=flat-square&color=7c4dff)](https://github.com/Fayed99/PC_Use/releases)
-[![Checks](https://img.shields.io/github/actions/workflow/status/Fayed99/PC_Use/checks.yml?style=flat-square&label=Checks)](https://github.com/Fayed99/PC_Use/actions)
+![PC Use dashboard with two connected assistants, one pending edit and recent file activity](docs/dashboard.png)
 
-**About:** Control AI assistant access to local files via [Model Context Protocol (MCP)](https://modelcontextprotocol.io/). PC Use runs a desktop MCP server with per-folder permissions, one-time desktop approvals (including approval-gated terminal commands), OAuth 2.1 pairing, configurable file size limits, and built-in GitHub Release updates for Linux, Windows, and macOS. Sharing starts paused.
+PC Use runs a [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server on your computer. For example, you can let a research assistant read your sources while a writing assistant asks before changing a draft. **Sharing starts paused.**
 
-[Releases (v0.5.0)](https://github.com/Fayed99/PC_Use/releases) · [ChatGPT Plugins](https://chatgpt.com/plugins) · [Gemini Connected Apps](https://gemini.google.com/apps) · [Claude Connectors](https://claude.ai/customize/connectors) · [Keep a stable URL](docs/stable-url.md)
+<a id="download"></a>
+## 📦 Get PC Use
 
-![PC Use overview showing sharing status, recent activity, and server links](docs/dashboard.png)
+**v0.5.0 preview** · The packaged app passed desktop tests on all three platforms. Sign in to GitHub, download the ZIP for your computer, then extract it to find the installer. The app bundles its runtime, file helper and tunnel client.
 
-[See the connection setup screen](docs/guided-setup.png).
-
-## Install
-
-Choose a package for your platform from [GitHub Releases](https://github.com/Fayed99/PC_Use/releases). If an installer is unavailable, [run PC Use from source](#development).
-
-| Platform | Package | Status |
+| Your computer | Download | Inside the ZIP |
 | --- | --- | --- |
-| Linux x64 | AppImage, `.deb`, `.pacman` | Desktop tested on Linux |
-| Windows x64 | Setup `.exe` | Cross-built, unsigned, native testing pending |
-| macOS Apple Silicon | `.dmg`, `.zip` | Unsigned and not notarized |
+| 🐧 Linux · x64 | [Linux build](https://github.com/Fayed99/PC_Use/actions/runs/50672202275/artifacts/17384622100) | AppImage, Debian and Pacman packages |
+| 🪟 Windows · x64 | [Windows build](https://github.com/Fayed99/PC_Use/actions/runs/50672202275/artifacts/17384791612) | Setup `.exe` |
+| 🍎 macOS · Apple Silicon | [Mac build](https://github.com/Fayed99/PC_Use/actions/runs/50672202275/artifacts/17384537845) | `.dmg` and app ZIP |
 
-### System Requirements & Dependencies
+> [!NOTE]
+> These are unsigned [GitHub Actions builds](https://github.com/Fayed99/PC_Use/actions/runs/50672202275). The Mac build is unnotarized. The downloads expire on March 20, 2027. If unavailable, check [Releases](https://github.com/Fayed99/PC_Use/releases) or [run from source](#development).
 
-Packaged releases bundle Electron, the Go file helper (`files`), and `cloudflared` — no separate Node.js or Go install is required to run PC Use.
+<a id="start"></a>
+## 🚀 Try it with one folder
 
-#### End-User Runtime Dependencies
+1. **Make a test folder.** Put a file called `hello.txt` inside it. Open PC Use and choose **File access**.
+2. **Give your assistant read access.** Name the connection, choose **Add folder**, and select the test folder. Click **Read only → Review access → Save connection**.
+3. **Connect your assistant.** Open **Server setup**, select the saved connection and choose a route below.
+4. **Resume sharing.** Check every saved connection first. **Resume sharing** enables requests for all of them. Keep PC Use open.
 
-| Platform | Required | Optional |
+| Where is your assistant? | Choose in Server setup | What to do next |
 | --- | --- | --- |
-| **Linux (x64)** | Graphical desktop with standard Electron libraries (`gtk3`, `nss`, `libxss`, `alsa-lib`, `libxkbcommon`, `libdrm`, `libxrandr`, `libxcomposite`, `libxdamage`, `libxfixes`, `mesa`, `libxtst`). `.deb` and `.pacman` resolve these automatically; AppImage may require [FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html). | `poppler-utils` (`pdftotext`) for higher-fidelity PDF extraction (pure-Go fallback built in); `tailscale` for free permanent Tailscale Funnel URLs |
-| **Windows (x64)** | Windows 10 / 11 (64-bit). No extra runtime dependencies required. | `poppler` (`pdftotext` on `PATH`) for complex PDFs; Tailscale for permanent Funnel URLs |
-| **macOS (Apple Silicon `arm64`)** | macOS 12+ (Monterey or newer). No extra runtime dependencies required. | `brew install poppler` (`pdftotext`) for complex PDFs; Tailscale for permanent Funnel URLs |
+| On the web | **Temporary connection** | Click **Start temporary setup**. Once verified, copy the full URL ending in `/mcp`. No domain needed. |
+| On this computer | **Local app & advanced options** | Create a local key. Configure Streamable HTTP with the displayed URL and `Authorization: Bearer <local-key>`. |
+| On the web, with a stable URL | **Permanent connection** | Use Tailscale Funnel or a [named Cloudflare tunnel](docs/stable-url.md). Save the URL and click **Check link**. |
 
-#### Build-from-Source Dependencies
+**For web assistants**, open [ChatGPT](https://chatgpt.com/plugins), [Claude](https://claude.ai/customize/connectors) or [Gemini](https://gemini.google.com/apps) and add the MCP URL. Choose OAuth if prompted. Verify the hostname and callback, then enter the five-minute pairing code **only on the PC Use pairing page**. Availability depends on your account and workspace settings.
 
-| Platform | Required to Build / Develop |
-| --- | --- |
-| **Linux** | Node.js `24.11+` or `26`, `npm`, Go `1.25+`, OpenSSL |
-| **Windows** | Node.js `24.11+` or `26`, `npm`, Go `1.25+`, Git Bash or PowerShell |
-| **macOS** | Node.js `24.11+` or `26`, `npm`, Go `1.25+`, Xcode Command Line Tools (`tar`, `openssl`) |
+<details>
+<summary>🖼️ See the connection setup screen</summary>
 
-Keep the app running while using your assistant.
+![Server setup with temporary, permanent and local connection options](docs/guided-setup.png)
 
-## Connect your first folder
+</details>
 
-1. Create a test folder with a file called `hello.txt`. In **File access**, name the connection, click **Add folder** and select it.
-2. Choose **Read only**. Click **Review access**, check the path and permissions, then **Save connection**.
-3. Open **Server setup**, select your connection, and pick **Temporary connection** (**Recommended** — no domain needed; the URL changes when the tunnel restarts). Click **Start temporary setup**. PC Use launches its built-in Cloudflare Quick Tunnel and automatically verifies `/mcp` and OAuth discovery (usually 1–2 minutes). For an address that won't change across restarts, select **Permanent connection** instead — works free with **Tailscale Funnel** (no domain needed) or a **Cloudflare Named Tunnel** (your own domain).
-4. Copy the full URL ending in `/mcp`, select your assistant (**ChatGPT**, **Gemini**, **Claude**, or **Other**) in PC Use for provider-specific steps, and click its **Open** button. Paste the full `/mcp` URL and select **OAuth** if prompted.
+**Try this prompt**
 
-   | Open settings | Where to add PC Use | Official instructions |
-   | --- | --- | --- |
-   | [ChatGPT](https://chatgpt.com/plugins) | **+ → Add custom MCP server** | [OpenAI](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) |
-   | [Gemini](https://gemini.google.com/apps) | **Custom apps → Add a custom app** | [Google](https://support.google.com/gemini/answer/17209137) |
-   | [Claude](https://claude.ai/customize/connectors) | **+ Add → Add custom connector** | [Anthropic](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) |
+> Use PC Use to list my workspaces. Find hello.txt in the test folder and tell me what it says.
 
-5. On the PC Use pairing page, check the hostname and callback address. Enter the **single-use code** from PC Use within five minutes. Never paste the code in chat.
-6. Click **Resume sharing**. This enables requests for all saved connections. Try: *“Use PC Use to list my workspaces, then read hello.txt.”*
+<a id="features"></a>
+## 🧰 What can I do?
 
-The buttons open settings in your default browser. Providers control sign-in, plan eligibility and workspace policies. A successful MCP test does not guarantee access on every account.
-
-## Which address should I use?
-
-| Use case | In PC Use (**Server setup**) | What changes after a restart? |
+| | Example request | Permission to review |
 | --- | --- | --- |
-| Try a web assistant without a domain (**Recommended**) | **Temporary connection → Start temporary setup** | A new Quick Tunnel gets a different URL. Update the connector and sign in again. |
-| Keep the same web address | **Permanent connection** (Tailscale Funnel, [Cloudflare Named Tunnel](docs/stable-url.md), or HTTPS proxy → save → **Check link** → **Get pairing code**) | The URL stays the same. Sign in again when required. |
-| Assistant running on this computer | **Local app & advanced options → Create local key** | The loopback URL stays the same; generate a new key. |
+| 🔎 Search | “Find notes related to train travel in this folder.” | Semantic search and Read text |
+| 📝 Edit | “Change Monday to Tuesday in the project brief.” | Modify |
+| 🗂️ Organize | “Find duplicate files and show me the matching paths.” | Find duplicates |
+| 💻 Develop | “Run the test suite and show me the output.” | Run commands or Terminal sessions |
+| 🌐 Browse | “Open my localhost app and inspect the sign-in form.” | Browser automation |
+| 🖥️ Desktop | “Read the text on my screen.” | Screen and clipboard |
+| ⏰ Schedule | “Ask me to approve a build in 15 minutes.” | Scheduled requests and Run commands |
 
-Need help from an AI? Use the **Copy AI help prompt** card shown under your chosen route in **Server setup** — or inside the pairing and connection-error dialogs when something fails. The prompt adapts to your selected route and failure type, works in either an ordinary AI chat or an agent with local tools, and includes no secrets, identifiers, file paths, hostnames, or raw errors. You always choose permissions, sign in, enter pairing codes on your own PC Use page, and approve sharing.
+Browser automation uses separate windows. OCR needs Tesseract. Mouse and keyboard control currently require Linux. Check **System & tasks** for running sessions and **Activity** for request history and recent text edits you can undo.
 
-Local clients use Streamable HTTP at the loopback URL shown in **Server setup → Local app & advanced options** (default `http://127.0.0.1:47663/mcp`) with the header `Authorization: Bearer <local-key>`. Local keys expire after one hour or when PC Use closes. A web assistant cannot reach your computer's loopback address directly.
+[Explore tools, limits and headless access →](docs/feature-preview.md)
 
-**Stop web link** closes the temporary link managed by PC Use. It does not stop a separately managed tunnel. **Pause sharing** blocks new file requests. **Revoke** removes a connection.
+## 🛡️ Review before anything changes
 
-## Permissions and tools
+Each connection has its own folder rules. Choose **Off**, **Ask every time** or **Allow** for each available action. For a first edit, set **Modify** to **Ask every time**. Open **Approvals** to compare the current text with the proposed change.
 
-See the [desktop preview guide](docs/feature-preview.md) for terminal sessions, browser and desktop actions, search, archives, schedules, monitoring, undo and headless access.
+![A proposed edit changes Monday to Tuesday. The owner can deny it or approve it once.](docs/approval.png)
 
-Each operation can be **Off**, **Ask every time** or **Allow**. Use **Connections → Edit access** to change an existing connection. Adding a folder under Workspaces only saves it in the folder list. Switching a whole-computer connection to **Selected folders** withdraws volume access immediately.
+> [!WARNING]
+> Ordinary terminal commands run with your OS account’s permissions and can reach files outside the selected folder. Screen and clipboard requests can expose private data. Review each request carefully. [Read the security and recovery guide](SECURITY.md).
 
-| MCP tools | Behavior |
-| --- | --- |
-| `workspaces` | List the connection's enabled folders and permissions. |
-| `browse`, `search` | Return up to 100 entries per page. Searching file contents also requires Read. |
-| `read`, `version` | Read UTF-8 text up to 1 MiB or request a version for a permitted change. |
-| `read_image` | Retrieve PNG, JPEG, WebP, GIF, BMP, AVIF, ICO, or SVG images up to 10 MiB as native MCP image content. |
-| `read_binary` | Retrieve raw binary file bytes as base64 (up to 4 MiB per chunk, with `offset`/`length` pagination). |
-| `extract_document` | Extract readable text from PDF, DOCX, ODT, XLSX, PPTX, HTML, RTF, and text documents up to 20 MiB. |
-| `create`, `write`, `modify` | Create without overwriting, replace a file, or replace one unique passage. Changes to existing files require a current version. |
-| `copy_file`, `move_file`, `rename_file` | Copy or move files (same or cross-workspace, up to 50 MiB) or rename files and folders in place without overwriting. |
-| `delete` | Move a supported text file to Trash using its current version. |
-| `execute_command` | Execute a terminal command inside a workspace folder. Always requires desktop approval (cannot be set to auto-allow). |
-| `approval_result` | Retrieve the outcome of a request after the owner approves or denies it. Pending requests expire after two minutes. |
+**Pause sharing** stops new requests across connections. **Revoke** removes one connection. **Set time limit** turns off that connection’s permissions automatically after 15 minutes, one hour or eight hours.
 
-Review requests in **Approvals** and recent outcomes in **Activity**. For a first edit, set **Modify** to **Ask every time**, review the proposed change, and approve it once. If the file changes before approval, read it again before retrying.
+<a id="help"></a>
+## 💡 Troubleshooting
 
-## Troubleshooting
+<details>
+<summary>My assistant connects but cannot see a folder</summary>
 
-- **Sharing paused:** authentication can succeed while paused. Click **Resume sharing** after checking the saved permissions.
-- **No workspaces:** check the connection has an available folder and at least one enabled operation. Reselect a folder if its location or mount changed.
-- **OAuth discovery failed:** copy the current URL again. For a custom hostname, verify [the entire route](docs/stable-url.md#verify-the-route), including discovery paths.
-- **Old names still visible in chat:** previous responses remain in the conversation. Ask for a fresh `workspaces` call and compare it with **Connections**.
-- **Server offline:** check that no second copy or other program is occupying port `47663`.
+Check **Connections → Edit access**. Adding a folder to Workspaces alone grants no access. Enable Browse and Read text for the intended connection, save, then resume sharing. Ask the assistant to call `workspaces` again.
 
-See [Security and recovery](SECURITY.md) before sharing sensitive folders. Terminal command execution (`execute_command`) is off by default and always requires per-request desktop approval.
+</details>
 
-## Development
+<details>
+<summary>My link stopped working after a restart</summary>
 
-### Run from source
+Temporary links change on restart. Copy the current `/mcp` URL and reconnect. Local keys expire after one hour or when the app closes. For a permanent address, [verify the whole route](docs/stable-url.md#verify-the-route), including OAuth discovery.
 
-Install Node.js 24.11 or later in the 24.x series, or Node.js 26, with npm. Install Go 1.25 or later. On macOS, `tar` is used to unpack `cloudflared`. On Linux, use the same graphical desktop and libraries listed under [runtime dependencies](#runtime-dependencies).
+</details>
 
-The first setup needs internet access to download npm packages, Electron, Go modules, and the pinned version of `cloudflared`. Run these commands from the repository root:
+<details>
+<summary>The local server is offline</summary>
+
+Check whether another copy of PC Use or another program is using port `47663`. In **Server setup**, use **Copy AI help prompt** for troubleshooting steps without including your pairing code or key.
+
+</details>
+
+<details>
+<summary>Which extra tools do I need?</summary>
+
+Linux needs a graphical desktop and standard Electron libraries. The AppImage may need [FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html). The Debian and Pacman packages declare their runtime dependencies.
+
+Optional tools include Poppler for complex PDFs, Tesseract for OCR, Bubblewrap for isolated Linux terminal sessions and Tailscale for Funnel URLs. Developer actions require the relevant command-line programs on your computer.
+
+</details>
+
+<a id="development"></a>
+## 🛠️ Run from source
+
+Install Git, Node.js 26 with npm, and Go 1.25 or newer. The first setup downloads dependencies and the pinned tunnel client. A public tunnel starts only when you request one.
 
 ```sh
+git clone https://github.com/Fayed99/PC_Use.git
+cd PC_Use
 npm ci
 npm test
 npm start
 ```
 
-`npm start` verifies the pinned `cloudflared` download, builds the Go helper, and opens the desktop app. A public tunnel starts when you request temporary web setup.
-
-### Test and build
-
-| Command | Scope |
-| --- | --- |
-| `npm run test:live` | Loopback HTTP, HTTPS proxy and simulated tunnel lifecycle. Requires the `openssl` CLI. |
-| `npm run test:browser` | Browser pairing with Chrome |
-| `npm run test:desktop` | Electron, isolated profile, two clients and permissions; requires a display |
-| `npm run test:web` | **Opt-in public test** using a real temporary Cloudflare tunnel and a disposable read-only file |
-| `npm run dist` | Native packages in `dist/` |
-| `npm run dist:win` / `npm run dist:mac` | Windows x64 installer / Apple Silicon ZIP |
-
-See [Contributing](CONTRIBUTING.md) for architecture, testing and packaging. Third-party components include [Lucide](ui/LUCIDE-LICENSE) and [cloudflared](https://github.com/cloudflare/cloudflared/blob/2026.12.2/LICENSE).
+[Contributing and testing](CONTRIBUTING.md) · [Security and recovery](SECURITY.md) · [Report a bug](https://github.com/Fayed99/PC_Use/issues/new) · [Back to top ↑](#pc-use)

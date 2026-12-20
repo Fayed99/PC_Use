@@ -2,6 +2,20 @@
 
 The preview runs locally. Launch the AppImage or run `npm start` after building the helper. Sharing starts paused. Select a dedicated folder and edit one connection at a time. Existing connections keep new permissions off. Use **Set time limit** under Connections to turn off access automatically after 15 minutes, one hour or eight hours. Expiry clears active sessions and permissions. To grant access again, edit the connection.
 
+## File tools at a glance
+
+Call `workspaces` first. Use the returned workspace ID and a relative path. A dot selects the workspace root. For requests that return a pending ID, wait for desktop approval and collect the result once with `approval_result`. Requests expire after two minutes.
+
+| MCP tools | What they do |
+| --- | --- |
+| `browse`, `search` | List up to 100 entries per page. Content search also needs Read text. |
+| `read`, `version` | Read UTF-8 text with its version or get a version for an authorized change. |
+| `read_image`, `read_binary` | Retrieve images or base64 file chunks. Use offset and length for larger files. |
+| `extract_document` | Extract text from PDF, DOCX, ODT, XLSX, PPTX, HTML, RTF and plain text. |
+| `create`, `write`, `modify` | Create a file or folder, replace text, or change one unique passage. Existing files require the current version. |
+| `copy_file`, `move_file`, `rename_file` | Copy, move or rename without overwriting the destination. Both workspaces need permission for cross-workspace operations. |
+| `delete` | Move a supported text file to Trash using its current version. |
+
 ## How to try the new tools
 
 | Goal | Steps and limits |

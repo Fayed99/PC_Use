@@ -20,7 +20,7 @@ test('access editor starts closed, presets are reversible, review precedes save'
  await click('.sharing-console [data-act=new]')
  await click('[data-act="pick"]')
  a.equal(document.querySelectorAll('input[value=off][checked]').length,27)
- a.equal(document.querySelectorAll('input[name="execute_command"][value=allow]').length,0)
+ a.equal(document.querySelectorAll('input[name="execute_command"][value=allow]').length,1)
  await click('[data-act="readonly"]')
  a.equal(document.querySelectorAll('input[value=allow][checked]').length,5)
  await click('[data-act="reset"]')

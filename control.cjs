@@ -7,7 +7,7 @@ const terminalOps=['terminal_start','terminal_input','terminal_read','terminal_l
 const scopeOf=r=>({id:r.id,channel:r.channel,workspace:r.args.workspace})
 const operations=['find_files','semantic_search','snapshot','input','schedule','compress_zip','extract_zip','upload_binary','desktop','metadata','duplicates','terminal_start','browser','browse','search','read','read_image','read_binary','extract_document','create','write','modify','copy_file','move_file','rename_file','delete','execute_command']
 const changes=['write','modify','delete']
-const alwaysAsk=['input','schedule','compress_zip','extract_zip','upload_binary','desktop','execute_command','terminal_start','browser']
+const sensitiveTools=['input','schedule','compress_zip','extract_zip','upload_binary','desktop','execute_command','terminal_start','browser']
 const defaultLimits={textMB:1,imageMB:10,binaryMB:4,docMB:20,copyMB:4096}
 function normalizeLimits(raw){
  const r=raw&&typeof raw==='object'?raw:{}
@@ -31,8 +31,9 @@ class Control{
  constructor(data,notify=()=>{},trash){
  this.data=data||{folders:[],clients:[],log:[],origin:''}
  this.notify=notify;this.trash=trash;this.paused=true;this.queue=new Map();this.done=new Map()
+ this.trust=new Map()
  this.snapshots=new Map()
- this.automations=new (require('./automation.cjs').Automations)({request:(scope,command,cwd)=>this.call(scope.id,'execute_command',{workspace:scope.workspace,command,cwd},scope.channel)})
+ this.automations=new (require('./automation.cjs').Automations)({request:(scope,command,cwd)=>this.call(scope.id,'execute_command',{workspace:scope.workspace,command,cwd},scope.channel,true)})
  this.backups=[];this.tasks=new Tasks();this.tail=Promise.resolve();this.active=new Map();this.epoch=0
  }
  async add(root,name){
@@ -40,7 +41,7 @@ class Control{
  if(this.data.folders.some(w=>w.identity===folder.identity))throw Error('That folder is already available.')
  this.data.folders.push(folder);this.notify();return folder
  }
- async save({id,name,rules,whole=false,confirmed},volumes=[]){
+ async save({id,name,rules,whole=false,confirmed,confirmAutomatic},volumes=[]){
  const stamp=this.epoch
  if(whole&&confirmed!==true)throw Error('Confirm whole computer access first.')
  const old=this.data.clients.find(c=>c.id===id)
@@ -57,11 +58,16 @@ class Control{
  const rule=rules[whole?'all':w.id]||{}
  next.rules[w.id]=Object.fromEntries(operations.map(op=>{
   const v=rule[op]
-  if(alwaysAsk.includes(op))return [op,v==='ask'||v==='allow'?'ask':'off']
+  if(sensitiveTools.includes(op)&&confirmAutomatic!==true)return [op,v==='ask'||v==='allow'?'ask':'off']
   return [op,['allow','ask'].includes(v)?v:'off']
  }))
  }
   this.clear(next.id)
+ for(const w of folders)for(const op of sensitiveTools){
+  if(next.rules[w.id][op]==='allow'&&old?.rules[w.id]?.[op]!=='allow'){
+   this.log({client:next.name,workspace:w.name,op,args:{}},'Automatic access granted',false)
+  }
+ }
  if(old)Object.assign(old,next);else this.data.clients.push(next)
   this.notify();return next
  }
@@ -75,6 +81,11 @@ class Control{
  }
  clear(id,channel){
   this.epoch++
+  if(!channel)for(const [owner,grant] of this.trust){
+   if(id&&owner!==id)continue
+   this.trust.delete(owner)
+   this.log({client:grant.name,workspace:'Selected tools',op:'Trusted session',args:{}},'Ended',false)
+  }
   const matches=r=>(!id||r.id===id)&&(!channel||r.channel===channel||r.channel?.startsWith(channel+':'))
  this.tasks.clear(matches)
  this.automations.clear(matches)
@@ -107,6 +118,35 @@ class Control{
  this.data.log.unshift({time:Date.now(),client:r.client,workspace:r.workspace,path:r.args.path||r.args.cwd||'.',op:r.op,outcome})
  this.data.log.length=Math.min(this.data.log.length,1000);if(notify)this.notify()
  }
+ startTrust({id,minutes,tools}){
+  this.expire()
+  const client=this.client(id)
+  if(this.trust.has(id))throw Error('End the current trusted session first.')
+  if(![0,15,60,480].includes(minutes))throw Error('Invalid duration')
+  if(!Array.isArray(tools)||!tools.length)throw Error('Choose at least one tool.')
+  for(const [folder,op] of tools){
+   if(!operations.includes(op)||client.rules[folder]?.[op]!=='ask')throw Error('Only tools set to Ask every time can be trusted.')
+  }
+  const until=minutes?Date.now()+minutes*60000:null
+  this.trust.set(id,{name:client.name,tools:structuredClone(tools),until})
+  for(const [folder,op] of tools){
+   const w=(client.whole?client.volumes:this.data.folders).find(w=>w.id===folder)
+   this.log({client:client.name,workspace:w?.name,op,args:{}},minutes?'Trusted for '+minutes+' min':'Trusted until pause',false)
+  }
+  this.notify()
+ }
+ endTrust(id){
+  if(!this.trust.has(id))return
+  this.clear(id)
+  this.notify()
+ }
+ permission(client,folder,op){
+  const value=client.rules[folder]?.[op]
+  if(value!=='ask')return value
+  const grant=this.trust.get(client.id)
+  if(!grant||(grant.until&&grant.until<=Date.now()))return value
+  return grant.tools.some(([w,key])=>folder===w&&key===op)?'allow':value
+ }
  limitAccess(id,minutes){
   const client=this.client(id)
   if(![0,15,60,480].includes(minutes))throw Error('Invalid duration')
@@ -114,6 +154,7 @@ class Control{
   this.notify()
  }
  expire(){
+ for(const [id,grant] of this.trust)if(grant.until&&grant.until<=Date.now())this.endTrust(id)
  for(const client of this.data.clients)if(client.expiresAt&&client.expiresAt<=Date.now()){
   this.clear(client.id)
   for(const rule of Object.values(client.rules))for(const op of Object.keys(rule))rule[op]='off'
@@ -144,31 +185,33 @@ class Control{
  }
  const operation=terminalOps.includes(r.op)?'terminal_start':r.op==='version'?r.args.forOperation:r.op
  if(!operations.includes(operation)||(r.op==='version'&&!changes.includes(operation)))throw Error('Unknown operation')
- const permissions=[rule[operation]]
- if(r.op==='schedule')permissions.push(rule.execute_command)
- if(r.op==='semantic_search')permissions.push(rule.read)
- if(r.op==='search'&&r.args.content)permissions.push(rule.read)
+ const permission=op=>this.permission(client,w.id,op)
+ const permissions=[permission(operation)]
+ if(r.scheduled)permissions.push(permission('schedule'))
+ if(r.op==='schedule')permissions.push(permission('execute_command'))
+ if(r.op==='semantic_search')permissions.push(permission('read'))
+ if(r.op==='search'&&r.args.content)permissions.push(permission('read'))
  if(['copy_file','move_file'].includes(r.op)&&r.args.destinationWorkspace&&r.args.destinationWorkspace!==r.args.workspace){
   const destW=this.locations(r.id).find(x=>x.id===r.args.destinationWorkspace)
   if(!destW)throw Error('Destination workspace denied')
-  permissions.push(client.rules[destW.id][operation])
+  permissions.push(this.permission(client,destW.id,operation))
   r.destW=destW;r.destWorkspace=destW.name
  }
  if(permissions.some(p=>!['ask','allow'].includes(p)))throw Error('Permission denied')
  r.w=w
  if(terminalOps.includes(r.op)){
   if(!['terminal_start','terminal_list'].includes(r.op))this.tasks.get(r)
-  return ['terminal_start','terminal_input'].includes(r.op)
+  return ['terminal_start','terminal_input'].includes(r.op)&&permissions.includes('ask')
  }
- return alwaysAsk.includes(operation)||permissions.includes('ask')
+ return permissions.includes('ask')
  }
- async call(id,op,args,channel){
+ async call(id,op,args,channel,scheduled=false){
+ this.expire()
  if(this.active.size>=10)throw Error('Server busy')
- const r={id,op,channel,args:structuredClone(args),client:this.client(id).name,workspace:'Restricted',expires:Date.now()+120000}
+ const r={id,op,channel,scheduled,args:structuredClone(args),client:this.client(id).name,workspace:'Restricted',expires:Date.now()+120000}
  const pending=randomUUID()
  this.active.set(pending,r)
  try{
- this.expire()
  if(this.check(r)){
  if(this.queue.size>=20)throw Error('Approval queue full')
  const helperArgs=['input','schedule','desktop','execute_command','terminal_start','terminal_input','browser'].includes(op)
@@ -267,7 +310,7 @@ class Control{
  const mutation=['input','compress_zip','extract_zip','upload_binary','bulk_files',...changes,'create','copy_file','move_file','rename_file','execute_command'].includes(r.op)
  const execute=async()=>{
  if(r.cancelled)throw Error('Permissions changed')
- this.check(r)
+ if(this.check(r)&&!r.approved)throw Error('Approval required. Retry the request.')
  if(Date.now()>=r.expires)throw Error('Timed out')
  const out=['find_files','semantic_search'].includes(r.op)?await require('./search.cjs').search(r,this.limits())
   :r.op==='snapshot'?await this.snapshot(r)
@@ -306,6 +349,7 @@ class Control{
  this.queue.delete(key)
  let result={error:'Denied'}
  if(yes){
+ r.approved=true
  this.active.set(key,r)
  try{result=await this.run(r)}catch(e){result={error:e.message}}
  finally{this.active.delete(key)}

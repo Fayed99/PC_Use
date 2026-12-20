@@ -113,12 +113,14 @@ async function state(){
   }
   w.available=await checks.get(w)
  }))
-  return {...c.data,backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state}
+  return {...c.data,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state}
 }
 async function handle(e,cmd,p){
  if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Desktop access only')
  switch(cmd){
  case 'state':return state()
+ case 'startTrust':return c.startTrust(p)
+ case 'endTrust':return c.endTrust(p)
  case 'limitAccess':return c.limitAccess(p.id,p.minutes)
  case 'schedules':return c.data.clients.flatMap(client=>c.automations.list({id:client.id}).map(s=>({...s,client:client.name})))
  case 'stopSchedule':return c.automations.cancel({id:p.id},p.key)

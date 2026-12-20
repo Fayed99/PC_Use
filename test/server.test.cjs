@@ -181,7 +181,7 @@ if(!live)test('new MCP tools: image, binary, document, copy, move, rename, and a
  fs.writeFileSync(path.join(wDir,'blob.bin'),Buffer.from([0,1,2,3,4,5,6,7]))
  fs.writeFileSync(path.join(wDir,'doc.html'),'<html><body><h1>Hello</h1><p>World &amp; PC Use</p></body></html>')
  const c=new Control(),w=await c.add(wDir,'Work')
- // Even if execute_command is passed as allow, Control must clamp it to ask!
+ // An unconfirmed command grant must fall back to ask.
  const x=await c.save({name:'Assistant',rules:{[w.id]:{
   browse:'allow',read:'allow',read_image:'allow',read_binary:'allow',
   extract_document:'allow',copy_file:'allow',move_file:'allow',rename_file:'allow',
@@ -221,7 +221,7 @@ if(!live)test('new MCP tools: image, binary, document, copy, move, rename, and a
  a.equal((await data('move_file',{workspace:w.id,path:'blob-renamed.bin',destination:'sub/blob-moved.bin'})).moved,true)
  a.equal(fs.existsSync(path.join(subDir,'blob-moved.bin')),true)
 
- // execute_command ALWAYS requires approval
+ // Unconfirmed command permission still requires approval
  const cmdQueued=await data('execute_command',{workspace:w.id,command:'echo pc-use-ok'})
  a.ok(cmdQueued.pending)
  a.equal(c.pending()[0].command,'echo pc-use-ok')
@@ -229,4 +229,9 @@ if(!live)test('new MCP tools: image, binary, document, copy, move, rename, and a
  const cmdOut=await data('approval_result',{pending:cmdQueued.pending})
  a.equal(cmdOut.exitCode,0)
  a.match(cmdOut.stdout,/pc-use-ok/)
+ c.startTrust({id:x.id,minutes:15,tools:[[w.id,'execute_command']]})
+ a.equal((await data('workspaces',{}))[0].permissions.execute_command,'allow')
+ a.match((await data('execute_command',{workspace:w.id,command:'echo pc-use-trusted'})).stdout,/pc-use-trusted/)
+ c.endTrust(x.id)
+ a.equal((await data('workspaces',{}))[0].permissions.execute_command,'ask')
 })

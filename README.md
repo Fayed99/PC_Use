@@ -84,6 +84,12 @@ Browser automation uses separate windows. OCR needs Tesseract. Mouse and keyboar
 
 Each connection has its own folder rules. Choose **Off**, **Ask every time** or **Allow** for each available action. For a first edit, set **Modify** to **Ask every time**. Open **Approvals** to compare the current text with the proposed change.
 
+### ⏱️ Work without repeated approvals
+
+- **For one session**, go to **Connections → Trusted session**. Check the tools and folders you need, then choose 15 minutes, one hour, eight hours or until sharing pauses. Only actions set to **Ask every time** appear here.
+- **For ongoing access**, open **Edit access**, choose **Allow** for the specific tools, review the changes and confirm automatic access. The Full access preset keeps sensitive tools on **Ask every time**.
+- **To stop**, choose **End session** for that connection or **Pause sharing** for all connections. Temporary trust applies to every sign-in using the same saved connection. It never enables an action set to Off. Bulk file operations still require one review per batch.
+
 ![A proposed edit changes Monday to Tuesday. The owner can deny it or approve it once.](docs/approval.png)
 
 > [!WARNING]

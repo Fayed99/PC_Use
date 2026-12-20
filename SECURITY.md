@@ -17,6 +17,8 @@ Use **Security → Report a vulnerability** on GitHub if available. Otherwise as
 
 ## Desktop preview permissions
 
+Automatic access applies to every sign-in under the saved connection. Use a separate connection per assistant. **Allow** persists across restarts. **Trusted session** only overrides selected Ask rules in memory. It ends on timeout, pause, quit, revocation or saving new permissions. Ending a session clears tracked tasks, browser sessions, schedules, pending approvals and uncollected results for that connection. A timer starts immediately even when sharing is paused. Check Activity for grants and requests.
+
 **A workspace is a starting directory for commands.** Ordinary commands can access your entire OS account, including files excluded by the file helper. Only approve code you understand. The optional Linux terminal sandbox still grants write access throughout its working directory. Use disposable projects. Pause sharing to stop tracked tasks and clear active approvals. Check for surviving processes separately.
 
 Screen and clipboard requests can share secrets. For keyboard and mouse requests PC Use temporarily hides its window and the underlying application receives the input. Check the application and focus first. Browser windows can access localhost and make changes to accounts. Console and network redaction catches common credential patterns only. Terminal output, page text, screenshots, uploaded data and clipboard contents can contain unfiltered secrets.

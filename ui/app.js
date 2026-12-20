@@ -14,19 +14,19 @@ const pages={
  setup:['settings-2','Server setup','Connect your assistant to this computer.']
 }
 const actions={
- input:['monitor','Mouse, keyboard and apps','Approve each action on the desktop. PC Use hides briefly for mouse and keyboard input.'],
- schedule:['clock-3','Scheduled requests','Request future approvals. Run commands must also be enabled.'],
+ input:['monitor','Mouse, keyboard and apps','Control the desktop. PC Use hides briefly for mouse and keyboard input.'],
+ schedule:['clock-3','Scheduled requests','Schedule commands. Both this rule and Run commands apply at each run.'],
  find_files:['search','Filter files','Search recursively by name, size, extension and date.'],
  semantic_search:['search','Semantic search','Rank small text files by related terms. Also requires Read.'],
  snapshot:['history','Monitor changes','Compare names and file details between recursive folder scans.'],
  compress_zip:['folder','Compress folder','Create a ZIP file from a directory and its subfolders.'],
  extract_zip:['folder-open','Extract archive','Unpack a ZIP into a new folder.'],
  upload_binary:['binary','Upload binary','Create a new binary file. Review its size and digest before approval.'],
- desktop:['monitor','Screen and clipboard','Approve individual requests for displays, screenshots, screen text or clipboard access.'],
+ desktop:['monitor','Screen and clipboard','Access displays, screenshots, screen text or clipboard contents.'],
  metadata:['file-text','File details','Inspect file metadata without returning contents.'],
  duplicates:['copy','Find duplicates','Compare file contents recursively and return matching paths.'],
- terminal_start:['terminal','Terminal sessions','Approve each launch and input. The connection can read output and cancel its sessions.'],
- browser:['globe','Browser automation','Approve each action in a separate browser window, including localhost.'],
+ terminal_start:['terminal','Terminal sessions','Start programs and send input. The assistant can read output and cancel its own sessions.'],
+ browser:['globe','Browser automation','Control a separate browser window, including localhost.'],
  browse:['folder-open','Browse','List file names, folders and basic details.'],
  search:['search','Search','Find files by name or, with Read, by content.'],
  read:['eye','Read text','View UTF-8 text and source files.'],
@@ -40,9 +40,9 @@ const actions={
  move_file:['folder-input','Move files','Move files between folders or workspaces without overwriting.'],
  rename_file:['text-cursor-input','Rename','Rename files and folders in place without overwriting.'],
  delete:['trash-2','Delete','Move a UTF-8 text file to Trash.'],
- execute_command:['terminal','Run commands','Execute terminal commands inside the folder. Always requires desktop approval.']
+ execute_command:['terminal','Run commands','Run commands with your account permissions, including outside this folder.']
 }
-const alwaysAsk=['input','schedule','compress_zip','extract_zip','upload_binary','desktop','execute_command','terminal_start','browser']
+const sensitiveTools=['input','schedule','compress_zip','extract_zip','upload_binary','desktop','execute_command','terminal_start','browser']
 const presets={
  readonly:{browse:'allow',search:'allow',read:'allow',read_image:'allow',extract_document:'allow'},
  readwrite:{browse:'allow',search:'allow',read:'allow',read_image:'allow',read_binary:'allow',extract_document:'allow',create:'allow',write:'allow',modify:'allow',copy_file:'allow',move_file:'allow',rename_file:'allow',delete:'ask'},
@@ -179,14 +179,12 @@ function editor(){
   `<div class="folderPrompt"><span class="item-icon">${icon('folder-plus')}</span><div><strong>Choose a folder to share</strong><small>Only selected folders and their contents are included.</small></div><div class="buttons">${choose}${pick()}</div></div>`
  const rows=keys.map(k=>{
  const [symbol,title,desc]=actions[k]
- const opts=alwaysAsk.includes(k)
-  ?[['off','Off'],['ask','Ask every time']].map(([v,label])=>`<label class="choice"><input type="radio" name="${k}" value="${v}" ${rule[k]===v?'checked':''}><span>${label}</span></label>`).join('')+'<span class="choice choice-locked" aria-hidden="true">Approval only</span>'
-  :[['off','Off'],['ask','Ask every time'],['allow','Allow']].map(([v,label])=>`<label class="choice"><input type="radio" name="${k}" value="${v}" ${rule[k]===v?'checked':''}><span>${label}</span></label>`).join('')
+ const opts=[['off','Off'],['ask','Ask every time'],['allow','Allow']].map(([v,label])=>`<label class="choice"><input type="radio" name="${k}" value="${v}" ${rule[k]===v?'checked':''}><span>${label}</span></label>`).join('')
   return `<div class="rule ${k}">${icon(symbol)}<div><strong>${title}</strong><small id="${k}-hint">${desc}</small></div>
  <div class="choices" role="radiogroup" aria-label="${title}" aria-describedby="${k}-hint">${opts}</div></div>`
  }).join('')
  const saved=state.clients.find(c=>c.id===draft.id)
- const hint=saved?.whole?'Choosing Selected folders removes whole-computer access immediately.':saved&&!Object.keys(saved.rules).length?'No access granted. Pick a preset or toggle permissions, then review and save.':saved?'Review and save to apply permission changes.':'New connection. Pick a folder and a preset (like Read only), then save.'
+ const hint=saved?.whole?'Choosing Selected folders removes whole-computer access immediately.':saved&&!Object.keys(saved.rules).length?'No access granted. Pick a preset or toggle permissions, then review and save.':saved?'Save to apply changes and end any trusted session.':'New connection. Pick a folder and a preset (like Read only), then save.'
  const noRuleYet=Object.keys(draft.rules).length&&!Object.values(rule).some(v=>v==='allow'||v==='ask')
   return `${broadNotice(draft.id)}<section class="panel pad config">
    <h2>Connection &amp; scope</h2>
@@ -203,12 +201,44 @@ function summary(client){
  return Object.entries(client.rules).map(([id,r])=>{
  const w=state.folders.find(x=>x.id===id)||client.volumes?.find(x=>x.id===id)
  const ops=value=>keys.filter(k=>r[k]===value).map(k=>actions[k][1]).join(', ')||'None'
- return `<div class="summary"><h3>${icon(id==='all'?'monitor':'folder')}${esc(id==='all'?'Whole computer':w?.name||'Unavailable folder')}</h3><small class="path">${esc(id==='all'?(client.volumes?.length?client.volumes.map(v=>v.root):state.volumes).join(', '):w?.root)}</small><dl>${[['allow','Allowed'],['ask','Ask every time'],['off','Off']].map(([v,title])=>`<dt class="${v}">${title}</dt><dd>${ops(v)}</dd>`).join('')}</dl></div>`
+ return `<div class="summary"><h3>${icon(id==='all'?'monitor':'folder')}${esc(id==='all'?'Whole computer':w?.name||'Unavailable folder')}</h3><small class="path">${esc(id==='all'?(client.volumes?.length?client.volumes.map(v=>v.root):state.volumes).join(', '):w?.root)}</small><dl>${[['allow','Allowed'],['ask',state.trust?.[client.id]&&client!==draft?'Ask by default':'Ask every time'],['off','Off']].map(([v,title])=>`<dt class="${v}">${title}</dt><dd>${ops(v)}</dd>`).join('')}</dl></div>`
  }).join('')
+}
+const automaticWarning='Commands and terminal sessions can reach files outside the selected folder. Desktop input can control other apps. Screen, clipboard and browser access can expose secrets.'
+function automaticReview(client){
+ const allowed=sensitiveTools.filter(op=>Object.values(client.rules).some(rule=>rule[op]==='allow'))
+ if(!allowed.length)return ''
+ return `<div class="warn"><div><strong>Automatic access</strong><p>${allowed.map(op=>actions[op][1]).join(', ')}</p><p>${automaticWarning}</p></div></div>
+ <label class="check"><input type="checkbox" id="confirmAutomatic">Allow these tools without further prompts whenever sharing is on.</label>`
+}
+function trustPanel(c){
+ const grant=state.trust?.[c.id]
+ if(!grant){
+  if(!Object.values(c.rules).some(r=>Object.values(r).includes('ask')))return ''
+  return `<div class="trust-panel">${button('trust','Trusted session','clock-3','small',c.id)}<small>Skip repeated approvals for selected tools until a timer ends or you pause sharing.</small></div>`
+ }
+ return `<div class="trust-panel active"><div><strong>Trusted ${grant.until?'until '+stamp(grant.until):'until sharing pauses'}</strong>
+ <small>${grant.tools.map(([folder,op])=>esc(trustFolder(c,folder))+' · '+actions[op][1]).join(', ')}</small></div>
+ ${button('endTrust','End session','x','danger small',c.id)}</div>`
+}
+function trustFolder(c,id){
+ return (c.whole?c.volumes:state.folders).find(w=>w.id===id)?.root||'Unavailable folder'
+}
+function trustDialog(c){
+ const groups=Object.entries(c.rules).map(([id,r])=>{
+  const choices=keys.filter(op=>r[op]==='ask').map(op=>
+   `<label class="check"><input type="checkbox" data-folder="${esc(id)}" value="${op}">${actions[op][1]}</label>`).join('')
+  return choices?`<fieldset class="trust-tools"><legend>${esc(trustFolder(c,id))}</legend>${choices}</fieldset>`:''
+ }).join('')
+ show('Trusted session for '+c.name,`<p>Skip prompts for the checked tools on every sign-in using this connection. Saved permissions stay unchanged.</p>
+ <label class="field">Duration<select id="trustDuration"><option value="15">15 minutes</option><option value="60">1 hour</option><option value="480">8 hours</option><option value="0">Until sharing pauses or PC Use closes</option></select></label>
+ ${groups}<div class="warn">${automaticWarning}</div>
+ <p>Pausing or editing access ends trust. Ending trust stops tracked tasks, browser sessions and schedules for this connection. Pending requests still need a decision.</p>`,
+ 'Start trusted session','startTrust',c.id)
 }
 function clients(){
   return `<div class="bar space"><h2>Saved connections <span class="tag">${state.clients.length}</span></h2>${add()}</div>${webStatus()}`+
-  (state.clients.length?state.clients.map(c=>`<section class="panel pad connection"><div class="bar"><div class="item-title"><span class="item-icon">${icon('plug')}</span><div><h2>${esc(c.name)}</h2><small>${c.last?'Last request '+stamp(c.last):'No authenticated requests yet'}</small></div></div><div class="buttons"><span class="tag ${hasAccess(c)&&c.whole?'ask':''}">${!hasAccess(c)?'No file access':c.whole?'Whole computer':'Selected folders'}</span>${button('edit','Edit access','sliders-horizontal','small',c.id)}</div></div><div class="connection-rules">${summary(c)||'<p>No folders assigned</p>'}</div><div class="connection-footer">${options(c)}${button('duration',c.expiresAt?'Expires '+stamp(c.expiresAt):'Set time limit','clock-3','small',c.id)}${button('revoke','Revoke','unplug','danger text small',c.id)}</div></section>`).join(''):empty('plug','No connections yet','Create a connection to choose folders and set file permissions.'))
+  (state.clients.length?state.clients.map(c=>`<section class="panel pad connection"><div class="bar"><div class="item-title"><span class="item-icon">${icon('plug')}</span><div><h2>${esc(c.name)}</h2><small>${c.last?'Last request '+stamp(c.last):'No authenticated requests yet'}</small></div></div><div class="buttons"><span class="tag ${hasAccess(c)&&c.whole?'ask':''}">${!hasAccess(c)?'No file access':c.whole?'Whole computer':'Selected folders'}</span>${button('edit','Edit access','sliders-horizontal','small',c.id)}</div></div><div class="connection-rules">${summary(c)||'<p>No folders assigned</p>'}</div>${trustPanel(c)}<div class="connection-footer">${options(c)}${button('duration',c.expiresAt?'Expires '+stamp(c.expiresAt):'Set time limit','clock-3','small',c.id)}${button('revoke','Revoke','unplug','danger text small',c.id)}</div></section>`).join(''):empty('plug','No connections yet','Create a connection to choose folders and set file permissions.'))
 }
 function options(c){
  if(!hasAccess(c))return `<div class="warn"><div><strong>No file access.</strong> Enable Read only in one click or edit permissions before connecting.</div>${Object.keys(c.rules).length?button('quickRead','Enable Read only','eye','primary small',c.id):button('edit','Edit access','sliders-horizontal','primary small',c.id)}</div>`
@@ -236,7 +266,7 @@ function folders(){
 function requests(){
   return state.pending.map(r=>`<section class="panel pad approval"><div class="bar"><div class="item-title"><span class="item-icon ask">${icon(actions[r.op]?.[0]||'clipboard-check')}</span><div><h2>${esc(actions[r.op]?.[1]||(r.op==='bulk_files'?'Bulk file changes':null)||(r.op==='terminal_input'?'Send terminal input':null)||'Get version for '+r.forOperation)}</h2><small>Requested by ${esc(r.client)}</small></div></div><span class="tag ask">${icon('clock-3')} Expires ${stamp(r.expires)}</span></div><p class="request-path">${esc(r.workspace)} / <bdi>${esc(r.path)}</bdi></p>
  ${r.op==='delete'?'<div class="warn">Move this file to Trash or Recycle Bin?</div>':''}
- ${r.details?`<div class="warn">${r.op==='schedule'?'This schedule requests approval each time it runs.':r.op==='input'?'This action controls your computer. For mouse or keyboard actions, PC Use hides briefly and input goes to the underlying application.':r.op==='upload_binary'?'Binary file contents cannot be previewed. Only accept a file you expect.':r.op==='bulk_files'?'Review all changes. If a step fails, earlier changes remain.':r.op==='desktop'?'This action can expose private screen or clipboard data or replace your clipboard.':r.op==='browser'?'The website may receive data or change your account.':r.op==='terminal_input'?'Input may execute more commands.':r.details.sandbox?'Linux sandbox with write access to the working directory.':'Runs as your OS user with access outside the workspace.'}</div><pre>${esc(JSON.stringify(r.details,null,2))}</pre>`:''}
+ ${r.details?`<div class="warn">${r.op==='schedule'?'Each run checks Scheduled requests and Run commands.':r.op==='input'?'This action controls your computer. For mouse or keyboard actions, PC Use hides briefly and input goes to the underlying application.':r.op==='upload_binary'?'Binary file contents cannot be previewed. Only accept a file you expect.':r.op==='bulk_files'?'Review all changes. If a step fails, earlier changes remain.':r.op==='desktop'?'This action can expose private screen or clipboard data or replace your clipboard.':r.op==='browser'?'The website may receive data or change your account.':r.op==='terminal_input'?'Input may execute more commands.':r.details.sandbox?'Linux sandbox with write access to the working directory.':'Runs as your OS user with access outside the workspace.'}</div><pre>${esc(JSON.stringify(r.details,null,2))}</pre>`:''}
  ${r.op==='execute_command'?`<div class="warn">This command can access files outside the workspace. Run it in ${esc(r.workspace)}/${esc(r.cwd||'.')}?</div><pre>$ ${esc(r.command)}</pre>`:''}
  ${r.destination?`<p>Destination: ${r.destWorkspace?esc(r.destWorkspace)+' / ':''}<bdi>${esc(r.destination)}</bdi></p>`:''}
  ${r.newName?`<p>New name: <bdi>${esc(r.newName)}</bdi></p>`:''}
@@ -959,6 +989,13 @@ document.addEventListener('click',async e=>{
  try{
  btn.disabled=true;btn.dataset.busy='true'
  switch(act){
+ case 'trust':return trustDialog(state.clients.find(c=>c.id===id))
+ case 'startTrust':{
+  const tools=[...modal.querySelectorAll('input[data-folder]:checked')].map(el=>[el.dataset.folder,el.value])
+  if(!tools.length)throw Error('Choose at least one tool.')
+  await invoke('startTrust',{id,tools,minutes:Number($('#trustDuration').value)})
+  modal.close();await sync();notice(state.paused?'Trust set. Sharing is still paused.':'Trusted session started.');return}
+ case 'endTrust':await invoke('endTrust');await sync();notice('Session ended. Saved permissions apply.');return
  case 'duration':return show('Limit access time','<p>At expiry, PC Use stops active sessions and turns off every permission for this connection.</p><label class="field">Duration<select id="duration"><option value="15">15 minutes</option><option value="60">1 hour</option><option value="480">8 hours</option><option value="0">No time limit</option></select></label>','Apply','setDuration',id)
  case 'setDuration':await invoke('limitAccess',{id,minutes:Number($('#duration').value)});modal.close();await sync();return
  case 'stopSchedule':{
@@ -1025,7 +1062,7 @@ document.addEventListener('click',async e=>{
  case 'review':
  if(!draft.name.trim()){$('#name').focus();throw Error('Enter a connection name.')}
  if(!Object.keys(draft.rules).length){$('[data-act=pick]').focus();throw Error('Add a folder or choose Whole computer.')}
- return show('Review access for '+draft.name,summary(draft)+(hasAccess(draft)?'<p>Authorized names, search results and file contents can be sent to the assistant. Pausing cannot recall data already sent.</p>':`<div class="warn"><div><strong>All permissions are off.</strong> Saving this way keeps the connection without file access.</div>${button('commitReadonly','Enable Read only & save','eye','primary small')}</div>`)+(draft.whole?`<div class="warn">Includes personal files on the listed volumes. System restrictions apply. App data, known key folders and special files are blocked. Other private files may still be exposed. Editing scripts can affect other programs.</div><label class="check"><input type="checkbox" id="confirm">I understand and want to grant whole-computer access to ${esc(draft.name)}.</label>`:''),'Save connection','commit')
+ return show('Review access for '+draft.name,summary(draft)+automaticReview(draft)+(hasAccess(draft)?'<p>Authorized names, search results and file contents can be sent to the assistant. Pausing cannot recall data already sent.</p>':`<div class="warn"><div><strong>All permissions are off.</strong> Saving this way keeps the connection without file access.</div>${button('commitReadonly','Enable Read only & save','eye','primary small')}</div>`)+(draft.whole?`<div class="warn">Includes personal files on the listed volumes. System restrictions apply. App data, known key folders and special files are blocked. Other private files may still be exposed. Editing scripts can affect other programs.</div><label class="check"><input type="checkbox" id="confirm">I understand and want to grant whole-computer access to ${esc(draft.name)}.</label>`:''),'Save connection','commit')
  case 'commitReadonly':{
   for(const fid of Object.keys(draft.rules))draft.rules[fid]=Object.assign(emptyRule(),presets.readonly)
   if(draft.whole&&!$('#confirm').checked){
@@ -1041,7 +1078,12 @@ document.addEventListener('click',async e=>{
   $('#confirm').focus()
   throw Error('Confirm whole-computer access to continue.')
  }
- const saved=await invoke('save',{...draft,confirmed:draft.whole})
+ const confirmAutomatic=$('#confirmAutomatic')?.checked===true
+ if(automaticReview(draft)&&!confirmAutomatic){
+  $('#confirmAutomatic').focus()
+  throw Error('Confirm automatic access or change the selected tools to Ask every time.')
+ }
+ const saved=await invoke('save',{...draft,confirmed:draft.whole,confirmAutomatic})
  modal.close();reset();page='clients';await sync();if(saved?.id)connect(saved.id);return}
  case 'rename':return show('Rename workspace',`<label class="field">Display name<input type="text" id="label" maxlength="64" value="${esc(state.folders.find(w=>w.id===id).name)}"></label>`,'Save name','saveName',id)
  case 'saveName':if(!$('#label').value.trim())throw Error('Enter a name.');await invoke('rename',{name:$('#label').value,id});modal.close();await sync();return

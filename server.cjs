@@ -18,20 +18,20 @@ const tools={
  find_files:['Filter file paths by name, extension, byte range and modified date. Returns up to 100 matches.',{...filters,query:short.optional()}],
  semantic_search:['Local latent semantic search of up to 64 small text files. Requires Read. Use a narrow folder.',{...filters,query:short}],
  snapshot:['Poll a folder for changes. First call establishes an in-memory baseline. Repeat with the same path.',file],
- input:['Request a desktop action after approval. OS and utility support varies.',{...scope,action:z.enum(['move','click','scroll','drag','type','shortcut','windows','focus','close','launch']),x:z.number().int().optional(),y:z.number().int().optional(),toX:z.number().int().optional(),toY:z.number().int().optional(),button:short.optional(),delta:z.number().int().optional(),text:short.optional(),keys:z.array(short).max(8).optional(),windowId:short.optional(),app:short.optional()}],
- schedule:['Schedule a future command approval request during this app session. Requires Run commands. Each run needs separate approval.',{...scope,command:z.string().min(1).max(8192),cwd:short.optional(),delaySeconds:z.number().int().positive().optional(),intervalSeconds:z.number().int().min(60).optional(),event:z.enum(['file_created','file_updated','file_moved']).optional()}],
+ input:['Request a desktop action. OS and utility support varies.',{...scope,action:z.enum(['move','click','scroll','drag','type','shortcut','windows','focus','close','launch']),x:z.number().int().optional(),y:z.number().int().optional(),toX:z.number().int().optional(),toY:z.number().int().optional(),button:short.optional(),delta:z.number().int().optional(),text:short.optional(),keys:z.array(short).max(8).optional(),windowId:short.optional(),app:short.optional()}],
+ schedule:['Schedule a command during this app session. Each run checks Scheduled requests and Run commands.',{...scope,command:z.string().min(1).max(8192),cwd:short.optional(),delaySeconds:z.number().int().positive().optional(),intervalSeconds:z.number().int().min(60).optional(),event:z.enum(['file_created','file_updated','file_moved']).optional()}],
  schedule_list:['List your scheduled requests.',scope],
  schedule_cancel:['Cancel a schedule for this connection.',{...scope,key:short}],
- compress_zip:['Recursively archive a directory into a new ZIP file. Requires approval.',{...file,destination:short}],
- extract_zip:['Extract a ZIP into a new folder. Requires approval.',{...file,destination:short}],
- upload_binary:['Create a new binary file from base64 (up to 4 MiB). Requires approval.',{...file,base64:z.string().max(5592408).base64()}],
- desktop:['Request screen, monitor, clipboard or local OCR access with explicit desktop approval.',{...scope,action:z.enum(['monitors','screenshot','clipboard_read','clipboard_write','ocr']),displayId:short.optional(),text:z.string().max(65536).optional()}],
+ compress_zip:['Recursively archive a directory into a new ZIP file. Uses workspace permissions.',{...file,destination:short}],
+ extract_zip:['Extract a ZIP into a new folder. Uses workspace permissions.',{...file,destination:short}],
+ upload_binary:['Create a new binary file from base64 (up to 4 MiB). Uses workspace permissions.',{...file,base64:z.string().max(5592408).base64()}],
+ desktop:['Request screen, monitor, clipboard or local OCR access.',{...scope,action:z.enum(['monitors','screenshot','clipboard_read','clipboard_write','ocr']),displayId:short.optional(),text:z.string().max(65536).optional()}],
  bulk_files:['Approve up to 32 copies, moves or renames together in one workspace. Stops at first error. Completed changes remain.',{...scope,items:z.array(z.discriminatedUnion('op',[z.object({op:z.enum(['copy_file','move_file']),path:short,destination:short}),z.object({op:z.literal('rename_file'),path:short,newName:z.string().min(1).max(255)})])).min(1).max(32)}],
  metadata:['Inspect file metadata without reading contents.',file],
  duplicates:['Group duplicate files in a folder by content, within scan limits.',file],
- browser:['Use a visible isolated browser after owner approval. Call list to find tab IDs.',{...scope,action:z.enum(['list','open','close','navigate','screenshot','inspect','click','fill','submit','console','network']),tab:short.optional(),url:short.optional(),selector:short.optional(),value:z.string().max(8192).optional()}],
- terminal_start:['Start an approved background shell command with piped stdin and output. For multiple commands, start a shell such as sh. Default lifetime one hour.',{...scope,command:z.string().min(1).max(8192),cwd:short.optional(),shell:z.enum(['sh','bash','zsh','cmd','powershell']).optional(),sandbox:z.boolean().optional(),env:z.record(z.string().regex(/^[a-zA-Z_][a-zA-Z_0-9]{0,63}$/),z.string().max(2048)).refine(v=>Object.keys(v).length<=32).optional(),timeoutMs:z.number().int().min(1000).max(86400000).optional()}],
- terminal_input:['Send exact stdin after approval. Include newline to submit a line.',{...session,input:z.string().max(8192),eof:z.boolean().optional()}],
+ browser:['Use a visible isolated browser. Call list to find tab IDs.',{...scope,action:z.enum(['list','open','close','navigate','screenshot','inspect','click','fill','submit','console','network']),tab:short.optional(),url:short.optional(),selector:short.optional(),value:z.string().max(8192).optional()}],
+ terminal_start:['Start a background shell command with piped stdin and output. For multiple commands, start a shell such as sh. Default lifetime one hour.',{...scope,command:z.string().min(1).max(8192),cwd:short.optional(),shell:z.enum(['sh','bash','zsh','cmd','powershell']).optional(),sandbox:z.boolean().optional(),env:z.record(z.string().regex(/^[a-zA-Z_][a-zA-Z_0-9]{0,63}$/),z.string().max(2048)).refine(v=>Object.keys(v).length<=32).optional(),timeoutMs:z.number().int().min(1000).max(86400000).optional()}],
+ terminal_input:['Send exact stdin. Include newline to submit a line.',{...session,input:z.string().max(8192),eof:z.boolean().optional()}],
  terminal_list:['List terminals for this connection and workspace.',scope],
  terminal_read:['Read merged output. Pass returned cursor and waitMs to follow live output.',{...session,cursor:z.number().int().nonnegative().optional(),waitMs:z.number().int().min(0).max(5000).optional()}],
  terminal_cancel:['Stop a running terminal.',session],
@@ -49,7 +49,7 @@ const tools={
  move_file:['Move a file between folders (instant, no size limit within a workspace) or across workspaces. Never overwrites an existing target.',{...file,destination:short.describe('Destination relative path using / separators.'),destinationWorkspace:z.string().uuid().optional().describe('Optional destination workspace ID.')}],
  rename_file:['Rename a file or folder in place. Never overwrites an existing target.',{...file,newName:z.string().min(1).max(255).describe('New file or folder name without path separators.')}],
  delete:['Move a single file to Trash at the supplied version.',{...file,version}],
- execute_command:['Execute a terminal command inside a workspace folder. Always requires desktop user approval.',{workspace:z.string().uuid(),command:z.string().min(1).max(8192).describe('Shell command to run after desktop approval.'),cwd:short.optional().describe('Optional relative working directory inside the workspace.'),timeoutMs:z.number().int().min(1000).max(120000).optional().describe('Timeout in ms (1000-120000, default 30000).')}]
+ execute_command:['Execute a terminal command inside a workspace folder. Uses Run commands permission.',{workspace:z.string().uuid(),command:z.string().min(1).max(8192).describe('Shell command to run after desktop approval.'),cwd:short.optional().describe('Optional relative working directory inside the workspace.'),timeoutMs:z.number().int().min(1000).max(120000).optional().describe('Timeout in ms (1000-120000, default 30000).')}]
 }
 const writeOps=['input','schedule','schedule_cancel','compress_zip','extract_zip','upload_binary','developer','desktop','bulk_files','browser','terminal_start','terminal_input','terminal_cancel','write','modify','create','delete','copy_file','move_file','rename_file','execute_command']
 const destructiveOps=['input','schedule','schedule_cancel','compress_zip','extract_zip','upload_binary','developer','desktop','bulk_files','browser','terminal_start','terminal_input','terminal_cancel','write','modify','delete','move_file','rename_file','execute_command']
@@ -69,9 +69,9 @@ function protocol(c,id,channel,origin,allowed){
  catch(e){return {isError:true,content:[{type:'text',text:e.message}]}}
  })
  }
- register('workspaces','List authorized locations and permitted actions. Call this first and use the ID as workspace.',{},()=>c.locations(id).map(w=>({id:w.id,name:w.name,permissions:c.client(id).rules[w.id]})))
+ register('workspaces','List authorized locations and permitted actions. Call this first and use the ID as workspace.',{},()=>c.locations(id).map(w=>({id:w.id,name:w.name,permissions:Object.fromEntries(Object.keys(c.client(id).rules[w.id]).map(op=>[op,c.permission(c.client(id),w.id,op)]))})))
  for(const [op,[desc,schema]] of Object.entries(tools))register(op,desc,schema,args=>c.call(id,op,args,channel))
- register('developer','Run a predefined local tool with Run commands permission and desktop approval. Requires the relevant CLI.',{...scope,task:z.enum(Object.keys(commands)),cwd:short.optional()},args=>c.call(id,'execute_command',{workspace:args.workspace,command:commands[args.task],cwd:args.cwd,timeoutMs:120000},channel))
+ register('developer','Run a predefined local tool with Run commands permission. Requires the relevant CLI.',{...scope,task:z.enum(Object.keys(commands)),cwd:short.optional()},args=>c.call(id,'execute_command',{workspace:args.workspace,command:commands[args.task],cwd:args.cwd,timeoutMs:120000},channel))
  register('approval_result','Retrieve a pending result once, after the desktop owner decides.',{pending:z.string().uuid()},args=>c.result(id,args.pending,channel))
  return server
 }

@@ -166,3 +166,42 @@ test('activity records a completed Trash move even when sharing pauses before de
  c.pause(false)
  assert.throws(()=>c.result(id,pending),/expired/)
 })
+
+test('confirmed automatic tools, session scope, expiration and emergency stop',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pc-trust-'))
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+ const c=new Control(),w=await c.add(dir)
+ const tools=['input','schedule','compress_zip','extract_zip','upload_binary','desktop','execute_command','terminal_start','browser']
+ const rules={[w.id]:Object.fromEntries(tools.map(k=>[k,'allow']))}
+ const x=await c.save({name:'Trusted',rules,confirmAutomatic:true})
+ const y=await c.save({name:'Ask',rules})
+ c.pause(false)
+ const check=(id,op)=>c.check({id,op,args:{workspace:w.id}})
+ for(const tool of tools){
+  assert.equal(check(x.id,tool),false,tool)
+  assert.equal(check(y.id,tool),true,tool)
+ }
+ const command=id=>c.call(id,'execute_command',{workspace:w.id,command:'echo pc-trust-ok'},'local')
+ assert.match((await command(x.id)).stdout,/pc-trust-ok/)
+ const grant={id:y.id,minutes:15,tools:[[w.id,'execute_command']]}
+ assert.throws(()=>c.startTrust({...grant,tools:[[w.id,'delete']]}))
+ assert.throws(()=>c.startTrust({...grant,minutes:3}))
+ c.startTrust(grant)
+ assert.equal(check(y.id,'schedule'),true)
+ assert.equal(check(y.id,'browser'),true)
+ assert.match((await command(y.id)).stdout,/pc-trust-ok/)
+ assert.equal(new Control(JSON.parse(JSON.stringify(c.data))).trust.size,0)
+ c.trust.get(y.id).until=Date.now()-1
+ assert.equal(check(y.id,'execute_command'),true)
+ assert.ok((await command(y.id)).pending)
+ assert.equal(c.trust.size,0)
+ c.startTrust({...grant,minutes:0})
+ c.pause(true);c.pause(false)
+ assert.equal(check(y.id,'execute_command'),true)
+ assert.equal(check(x.id,'execute_command'),false)
+ c.startTrust(grant)
+ await c.save({...y})
+ assert.equal(c.trust.size,0)
+ c.startTrust(grant);c.revoke(y.id)
+ assert.equal(c.trust.size,0)
+})

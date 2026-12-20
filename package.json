@@ -27,6 +27,11 @@
   "build": {
     "appId": "app.pcuse.desktop",
     "asar": true,
+    "publish": {
+      "provider": "github",
+      "owner": "Fayed99",
+      "repo": "PC_Use"
+    },
     "fileOptions": {
       "files": ["main.cjs", "control.cjs", "server.cjs", "tunnel.cjs", "files.cjs", "preload.cjs", "ui/**"],
       "extraResources": [{"from":"bin/${os}-${arch}", "to":"bin"}]

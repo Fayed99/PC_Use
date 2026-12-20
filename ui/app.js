@@ -623,6 +623,20 @@ GET /.well-known/oauth-authorization-server  →  200 OK (JSON)</pre>
   </section>`
  }
 
+ const upd=state.update||{current:state.version||'0.4.0',available:false}
+ const updateSection=`<section class="panel pad update-panel" aria-labelledby="update-heading">
+  <div class="bar">
+   <div>
+    <h2 id="update-heading">${icon('globe')} App updates <span class="tag">v${esc(upd.current||state.version||'0.4.0')}</span></h2>
+    <small>${upd.available?`Version v${esc(upd.latest)} is available on GitHub Releases for Linux, Windows, and macOS.`:upd.checkedAt?`You are up to date (checked ${stamp(upd.checkedAt)}).`:'Check GitHub Releases for newer Linux, Windows, or macOS builds.'}</small>
+   </div>
+   <div class="buttons">
+    ${upd.available?button('openUpdate','Download v'+upd.latest,'arrow-right','primary small',upd.downloadUrl||upd.releaseUrl):''}
+    ${button('checkUpdate','Check for updates','activity','small')}
+   </div>
+  </div>
+ </section>`
+
  const localSection=`<details class="panel pad advanced-panel" id="details-local" ${localOpen?'open':''}>
   <summary><span class="summary-title">${icon('key-round')} Local app &amp; advanced options</span><span class="summary-meta"><span class="tag">Loopback only · No tunnel</span><span class="chevron" aria-hidden="true">${icon('chevron-right')}</span></span></summary>
   <div class="advanced-body">
@@ -634,7 +648,7 @@ GET /.well-known/oauth-authorization-server  →  200 OK (JSON)</pre>
  </details>`
 
  setupSnapshot=setupRenderKey()
- return `<div class="setup-flow">${connectionSection}${routePicker}${routeContent}${localSection}</div>`
+ return `<div class="setup-flow">${connectionSection}${routePicker}${routeContent}${updateSection}${localSection}</div>`
 }
 function chrome(){
  const focus=document.activeElement?.closest('aside button, header button')
@@ -644,7 +658,7 @@ function chrome(){
  }
  const group=(label,ids)=>`<div class="nav-group" role="group" aria-label="${label}"><div class="nav-label" aria-hidden="true">${label}</div>${ids.map(nav).join('')}</div>`
  $('nav').innerHTML=nav('overview')+group('Access',['clients','folders','edit'])+group('Monitoring',['requests','history'])
- $('#server').innerHTML=nav('setup')+`<div class="serverState">${icon('server')}<div><strong>Local server</strong><small><i class="dot ${state.local?'on':'bad'}"></i>${state.local?'Online':'Offline'}</small></div></div>`
+ $('#server').innerHTML=(state.update?.available?button('openUpdate','Update v'+state.update.latest,'arrow-right','primary small',state.update.downloadUrl||state.update.releaseUrl):'')+nav('setup')+`<div class="serverState">${icon('server')}<div><strong>Local server</strong><small><i class="dot ${state.local?'on':'bad'}"></i>${state.local?'Online':'Offline'}</small></div></div>`
  $('header').innerHTML=`<div class="page-heading"><span class="page-icon">${icon(pages[page][0])}</span><div><h1 tabindex="-1">${pages[page][1]}</h1><p>${pages[page][2]}</p></div></div>${page==='overview'?'':`<div class="sharing"><span class="status ${sharingUnavailable()?'bad':state.paused?'':'on'}"><i class="dot"></i>${sharingName()}</span>${sharingButton()}</div>`}`
  if(focus)$(focus.dataset.act==='pause'?'header [data-act=pause]':`aside [data-id="${focus.dataset.id}"]`)?.focus({preventScroll:true})
 }
@@ -1019,6 +1033,12 @@ document.addEventListener('click',async e=>{
   notice(state.origin?'Address saved. Run Check link before pairing.':'Permanent address cleared.')
   return}
  case 'connector':case 'help':await invoke(act);return
+ case 'checkUpdate':{
+  const res=await invoke('checkUpdate')
+  await sync(true)
+  notice(res?.available?`Update available: v${res.latest}`:'You are on the latest version.')
+  return}
+ case 'openUpdate':await invoke('openUpdate',id);return
  case 'approve':case 'deny':{const result=await invoke('decide',{key:id,yes:act==='approve'});notice(result.error||'Approved');await sync();return}
  }
   draw()

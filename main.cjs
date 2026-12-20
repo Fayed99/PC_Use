@@ -2,7 +2,44 @@ const {app,BrowserWindow,ipcMain,dialog,shell}=require('electron')
 const fs=require('node:fs'),path=require('node:path'),exec=require('node:util').promisify(require('node:child_process').execFile)
 const {Control}=require('./control.cjs'),{workspace,available,block}=require('./files.cjs'),{start}=require('./server.cjs')
 const {QuickTunnel,verify}=require('./tunnel.cjs')
-let win,c,service,config,status='',volumes=[],timer,tunnel
+let win,c,service,config,status='',volumes=[],timer,tunnel,updateInfo={current:require('./package.json').version,available:false}
+const REPO='Fayed99/PC_Use'
+function newerVersion(latest,current){
+ const parse=v=>String(v||'').replace(/^v/i,'').split('.').map(n=>parseInt(n,10)||0)
+ const a=parse(latest),b=parse(current)
+ for(let i=0;i<Math.max(a.length,b.length);i++){
+  if((a[i]||0)>(b[i]||0))return true
+  if((a[i]||0)<(b[i]||0))return false
+ }
+ return false
+}
+function pickAsset(assets=[]){
+ const matchers=process.platform==='win32'?[/\.exe$/i]:process.platform==='darwin'?[/\.dmg$/i,/\.zip$/i]:[/\.AppImage$/i,/\.deb$/i,/\.pacman$/i]
+ for(const rx of matchers){
+  const found=assets.find(a=>rx.test(a.name||''))
+  if(found?.browser_download_url)return found.browser_download_url
+ }
+ return ''
+}
+async function checkUpdate(){
+ const current=require('./package.json').version
+ const res=await fetch(`https://api.github.com/repos/${REPO}/releases/latest`,{
+  headers:{'User-Agent':`PC-Use/${current}`,Accept:'application/vnd.github+json'},
+  signal:AbortSignal.timeout(8000)
+ })
+ if(res.status===404){
+  updateInfo={current,latest:current,available:false,releaseUrl:`https://github.com/${REPO}/releases`,checkedAt:Date.now()}
+  changed();return updateInfo
+ }
+ if(!res.ok)throw Error('Could not reach GitHub Releases ('+res.status+').')
+ const rel=await res.json()
+ const latest=String(rel.tag_name||rel.name||current).replace(/^v/i,'')
+ const releaseUrl=typeof rel.html_url==='string'&&rel.html_url.startsWith(`https://github.com/${REPO}/`)?rel.html_url:`https://github.com/${REPO}/releases`
+ const assetUrl=pickAsset(rel.assets)
+ const downloadUrl=assetUrl.startsWith(`https://github.com/${REPO}/`)?assetUrl:releaseUrl
+ updateInfo={current,latest,available:newerVersion(latest,current),releaseUrl,downloadUrl,checkedAt:Date.now()}
+ changed();return updateInfo
+}
 // Only public OAuth registrations persist across restarts.
 let registrationsFile
 const registrations={
@@ -72,7 +109,7 @@ async function state(){
   }
   w.available=await checks.get(w)
  }))
-  return {...c.data,limits:c.limits(),paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state}
+  return {...c.data,limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state}
 }
 async function handle(e,cmd,p){
  if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Desktop access only')
@@ -93,6 +130,10 @@ async function handle(e,cmd,p){
   return saved}
  case 'pause':if(!p&&(!service||status))throw Error('Start the server before sharing.');c.pause(p);break
  case 'limits':c.setLimits(p);break
+ case 'checkUpdate':return checkUpdate()
+ case 'openUpdate':{
+  const url=typeof p==='string'&&p.startsWith(`https://github.com/${REPO}/`)?p:`https://github.com/${REPO}/releases`
+  return shell.openExternal(url)}
  case 'decide':return c.decide(p.key,p.yes)
  case 'revoke':c.revoke(p);if(!c.data.clients.length)tunnel.stop();break
  case 'webStop':tunnel.stop();break
@@ -155,6 +196,7 @@ else{
  setInterval(()=>c.expire(),1000).unref()
  win.on('unresponsive',()=>c.pause(true))
  await win.loadFile(path.join(__dirname,'ui/index.html'))
+ if(!app.commandLine.hasSwitch('ephemeral-port'))setTimeout(()=>checkUpdate().catch(()=>{}),5000).unref()
  }).catch(e=>{dialog.showErrorBox('PC Use could not start',e.message);app.quit()})
  app.on('window-all-closed',()=>app.quit())
  app.on('before-quit',()=>{tunnel?.stop();service?.close()})

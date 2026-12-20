@@ -1,0 +1,42 @@
+name: Release
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux
+            cmd: node build.cjs && node prepare-tunnel.cjs && npx electron-builder --linux AppImage deb pacman --publish always
+          - os: windows-latest
+            platform: windows
+            cmd: node build.cjs win32 && node prepare-tunnel.cjs win32 && npx electron-builder --win nsis --x64 --publish always
+          - os: macos-latest
+            platform: macos
+            cmd: node build.cjs darwin && node prepare-tunnel.cjs darwin && npx electron-builder --mac zip dmg --arm64 --publish always
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: npm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: npm ci
+      - name: Build and publish ${{ matrix.platform }} release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ${{ matrix.cmd }}

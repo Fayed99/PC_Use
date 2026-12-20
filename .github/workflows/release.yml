@@ -110,6 +110,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" release/*.AppImage release/*.deb release/*.pacman \
-            release/*.exe release/*.dmg release/*.zip \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+          cd release
+          mv -- *.AppImage PC-Use-linux-x64.AppImage
+          mv -- *.deb pc-use_amd64.deb
+          mv -- *.pacman pc-use-x86_64.pacman
+          mv -- *.exe PC-Use-Setup-x64.exe
+          mv -- *.dmg PC-Use-mac-arm64.dmg
+          mv -- *.zip PC-Use-mac-arm64.zip
+          files=(*.AppImage *.deb *.pacman *.exe *.dmg *.zip)
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "PC Use $GITHUB_REF_NAME" --generate-notes

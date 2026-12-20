@@ -32,18 +32,16 @@ PC Use runs a [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) s
 <a id="download"></a>
 ## 📦 Get PC Use
 
-Choose your platform below or [run the latest source](#development).
+Download the [latest release](https://github.com/Fayed99/PC_Use/releases/latest) without a GitHub account. Each package includes the runtime, file helper and tunnel client.
 
-**v0.5.9 preview** · The packaged app passed desktop tests on all three platforms. Sign in to GitHub, download the ZIP for your computer, then extract it to find the installer. The app bundles its runtime, file helper and tunnel client.
-
-| Your computer | Download | Inside the ZIP |
+| Your computer | Download | Getting started |
 | --- | --- | --- |
-| 🐧 Linux · x64 | [Linux build](https://github.com/Fayed99/PC_Use/actions/runs/50692086579/artifacts/17391984189) | AppImage, Debian and Pacman packages |
-| 🪟 Windows · x64 | [Windows build](https://github.com/Fayed99/PC_Use/actions/runs/50692086579/artifacts/17393245771) | Setup `.exe` |
-| 🍎 macOS · Apple Silicon | [Mac build](https://github.com/Fayed99/PC_Use/actions/runs/50692086579/artifacts/17392178312) | `.dmg` and app ZIP |
+| 🐧 Linux · x64 | [AppImage](https://github.com/Fayed99/PC_Use/releases/latest/download/PC-Use-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/Fayed99/PC_Use/releases/latest/download/pc-use_amd64.deb) · [Arch / Omarchy](https://github.com/Fayed99/PC_Use/releases/latest/download/pc-use-x86_64.pacman) | Make the AppImage executable and open it, or install the package for your distribution. |
+| 🪟 Windows · x64 | [Setup.exe](https://github.com/Fayed99/PC_Use/releases/latest/download/PC-Use-Setup-x64.exe) | Run the installer for your Windows account. |
+| 🍎 macOS · Apple Silicon | [DMG](https://github.com/Fayed99/PC_Use/releases/latest/download/PC-Use-mac-arm64.dmg) · [ZIP](https://github.com/Fayed99/PC_Use/releases/latest/download/PC-Use-mac-arm64.zip) | Open the disk image or extract the ZIP, then drag PC Use into Applications. |
 
 > [!NOTE]
-> These are unsigned [GitHub Actions builds](https://github.com/Fayed99/PC_Use/actions/runs/50692086579). The Mac build is unnotarized. GitHub keeps preview downloads for a limited time. If unavailable, check [Releases](https://github.com/Fayed99/PC_Use/releases) or [run from source](#development).
+> The installers are unsigned and the Mac build is unnotarized. Your operating system may warn you or block launch. [Verify the SHA-256 checksums](https://github.com/Fayed99/PC_Use/releases/latest/download/SHA256SUMS.txt) or [build from source](#development).
 
 <a id="start"></a>
 ## 🚀 Try it with one folder

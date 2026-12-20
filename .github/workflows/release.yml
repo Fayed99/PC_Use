@@ -51,7 +51,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y binutils libarchive-tools libcrypt1 xz-utils zstd xvfb xauth
       - run: npm ci
-      - run: go test ./...
+      - name: Keep Windows fixtures outside protected AppData
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $fixtures = Join-Path $env:RUNNER_TEMP 'pc-use-fixtures'
+          New-Item -ItemType Directory -Force -Path $fixtures | Out-Null
+          "TEMP=$fixtures" >> $env:GITHUB_ENV
+          "TMP=$fixtures" >> $env:GITHUB_ENV
+      - run: go test -count=1 ./...
       - run: npm test
       - name: Prepare the tunnel client
         run: node prepare-tunnel.cjs ${{ matrix.node-platform }}

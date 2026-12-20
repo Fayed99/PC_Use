@@ -117,7 +117,7 @@ func (s scope) trash(p string) object {
 			bin.Remove(info)
 		}
 	}()
-	original := (&url.URL{Path: filepath.Join(s.Name(), p)}).EscapedPath()
+	original := (&url.URL{Path: filepath.Join(s.path, p)}).EscapedPath()
 	_, e = fmt.Fprintf(f, "[Trash Info]\nPath=%s\nDeletionDate=%s\n", original, time.Now().Format("2006-01-02T15:04:05"))
 	must(e)
 	must(f.Sync())
@@ -128,7 +128,7 @@ func (s scope) trash(p string) object {
 	}
 	must(unix.Renameat2(int(src.Fd()), p, int(dst.Fd()), name, unix.RENAME_NOREPLACE))
 	keep = true
-	check := scope{bin, s.dev, s.q}
+	check := scope{bin, base, s.dev, s.q}
 	if !check.matches("files/" + name) {
 		if unix.Renameat2(int(dst.Fd()), name, int(src.Fd()), p, unix.RENAME_NOREPLACE) != nil {
 			fail("Conflict. Check system Trash.")

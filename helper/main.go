@@ -141,8 +141,9 @@ func (q Request) allowed(p string) bool {
 
 type scope struct {
 	*os.Root
-	dev string
-	q   Request
+	path string
+	dev  string
+	q    Request
 }
 
 func (s scope) open(p string) (*os.File, string) {
@@ -156,7 +157,7 @@ func (s scope) open(p string) (*os.File, string) {
 	info, e := f.Stat()
 	must(e)
 	dev, id, links := identity(f, info)
-	if !os.SameFile(i, info) || dev != s.dev || !validHandle(f, filepath.Join(s.Name(), p)) || (!i.IsDir() && links != 1) {
+	if !os.SameFile(i, info) || dev != s.dev || !validHandle(f, filepath.Join(s.path, p)) || (!i.IsDir() && links != 1) {
 		f.Close()
 		fail("File identity, mount or link is not allowed")
 	}
@@ -167,7 +168,7 @@ func (s scope) child(p string) scope {
 	defer f.Close()
 	next, e := s.OpenRoot(p)
 	must(e)
-	sub := scope{next, s.dev, s.q}
+	sub := scope{next, filepath.Join(s.path, p), s.dev, s.q}
 	d, actual := sub.open(".")
 	d.Close()
 	if actual != id {
@@ -181,7 +182,7 @@ func (s scope) checkParent() string {
 	defer f.Close()
 	info, e := f.Stat()
 	must(e)
-	current, e := os.Lstat(s.Name())
+	current, e := os.Lstat(s.path)
 	must(e)
 	if !os.SameFile(info, current) || (s.q.Parent != "" && s.q.Parent != id) {
 		fail("Parent directory changed")
@@ -249,7 +250,7 @@ func (q Request) run() object {
 		}
 		return q.copyOrMove(root, dev)
 	}
-	s := scope{root, dev, q}
+	s := scope{root, q.Root, dev, q}
 	parts := strings.Split(q.Path, "/")
 	for i := 0; i < len(parts)-1; i++ {
 		s = s.child(parts[i])

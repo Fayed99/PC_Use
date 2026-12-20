@@ -211,9 +211,9 @@ func (s scope) renameItem(p string) object {
 	return object{"renamed": true, "path": s.q.Path, "destination": destRel}
 }
 
-func descendParent(root *os.Root, dev string, q Request, rel string) (scope, string, func()) {
+func descendParent(root *os.Root, rootPath, dev string, q Request, rel string) (scope, string, func()) {
 	parts := strings.Split(rel, "/")
-	cur := scope{root, dev, q}
+	cur := scope{root, rootPath, dev, q}
 	var toClose []*os.Root
 	for i := 0; i < len(parts)-1; i++ {
 		next := cur.child(parts[i])
@@ -285,7 +285,7 @@ func (q Request) copyOrMove(root *os.Root, dev string) object {
 	if sameWorkspace && dest == q.Path {
 		fail("Source and destination are the same")
 	}
-	srcScope, srcName, closeSrc := descendParent(root, dev, q, q.Path)
+	srcScope, srcName, closeSrc := descendParent(root, q.Root, dev, q, q.Path)
 	defer closeSrc()
 	srcScope.checkParent()
 
@@ -298,7 +298,7 @@ func (q Request) copyOrMove(root *os.Root, dev string) object {
 		dstRoot, dstDev = openValidatedRoot(destRootPath, destID)
 		defer dstRoot.Close()
 	}
-	dstScope, dstName, closeDst := descendParent(dstRoot, dstDev, q, dest)
+	dstScope, dstName, closeDst := descendParent(dstRoot, destRootPath, dstDev, q, dest)
 	defer closeDst()
 	dstScope.checkParent()
 
@@ -349,7 +349,7 @@ func (q Request) resolveCwd(root *os.Root, dev string) object {
 	if !q.allowed(rel) {
 		fail("Working directory outside the allowed scope")
 	}
-	s := scope{root, dev, q}
+	s := scope{root, q.Root, dev, q}
 	if rel != "." {
 		parts := strings.Split(rel, "/")
 		for _, part := range parts {

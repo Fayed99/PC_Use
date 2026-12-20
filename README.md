@@ -2,35 +2,48 @@
 <div align="center">
   <img src="ui/icon.png" width="96" height="96" alt="">
   <h1>PC Use</h1>
-  <p><strong>Choose what your AI assistant can do on your computer.</strong></p>
-  <p>Share a folder, review a proposed edit, or approve a terminal command.<br>Manage each assistant separately from one desktop app.</p>
+  <p><strong>Put your AI agents to work on your PC, from anywhere.</strong></p>
+  <p>Connect ChatGPT, Claude or Gemini to your files, terminal and a dedicated browser.<br>Give one agent read-only access, let another run tests, and pause them all in one click.</p>
   <p>
-    <a href="https://github.com/Fayed99/PC_Use/actions/runs/50672202275"><img alt="Tested preview v0.5.0" src="https://img.shields.io/badge/preview-v0.5.0-7956b8?style=flat-square"></a>
+    <a href="#features"><img alt="38 MCP tools" src="https://img.shields.io/badge/MCP-38_tools-7956b8?style=flat-square"></a>
+    <a href="#download"><img alt="Linux, Windows and macOS" src="https://img.shields.io/badge/desktop-Linux_%C2%B7_Windows_%C2%B7_macOS-353650?style=flat-square"></a>
     <a href="https://github.com/Fayed99/PC_Use/actions/workflows/checks.yml"><img alt="Main branch checks" src="https://img.shields.io/github/actions/workflow/status/Fayed99/PC_Use/checks.yml?branch=main&amp;style=flat-square&amp;label=checks"></a>
-    <a href="https://modelcontextprotocol.io/"><img alt="Model Context Protocol" src="https://img.shields.io/badge/protocol-MCP-4263ba?style=flat-square"></a>
   </p>
-  <p><a href="#download">📦 Download</a> · <a href="#start">🚀 Quick start</a> · <a href="#features">🧰 Features</a> · <a href="#help">💡 Help</a> · <a href="#development">🛠️ Build</a></p>
+  <p><a href="#download">📦 Download</a> · <a href="#start">🚀 Quick start</a> · <a href="#features">⚡ What you can build</a> · <a href="#permissions">🛡️ Permissions</a> · <a href="#help">💡 Help</a> · <a href="#development">🛠️ Build from source</a></p>
 </div>
+
+> **“The checkout page broke. Reproduce it on localhost, check the browser console, and find the code responsible. Show me the patch before you apply it. Then rerun the tests and take a screenshot.”**
+
+With the right permissions, your agent can do that entire job in one conversation. It can inspect the page in a separate browser, search your project, propose a file edit and run your test suite. You can review the diff in PC Use and see the result in chat.
 
 ![PC Use dashboard with two connected assistants, one pending edit and recent file activity](docs/dashboard.png)
 
-PC Use runs a [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server on your computer. For example, you can let a research assistant read your sources while a writing assistant asks before changing a draft. **Sharing starts paused.**
+### One computer, different jobs for each agent
+
+| | Give an agent a job | Choose its access |
+| --- | --- | --- |
+| 🧑‍💻 **Developer** | Trace a failing test, patch the code and verify the fix on localhost. | Project files, terminal sessions and an isolated browser. |
+| 🎬 **Creator** | Match subtitle files to scripts, flag missing episodes and organize the final exports. | Search, read and rename in your production folders. Review a batch of up to 32 file operations at once. |
+| 📚 **Researcher** | Search a folder of PDFs and notes for related ideas, then draft a sourced brief. | Read the source folder and create files in a separate drafts folder. |
+| ⏱️ **Build assistant** | Run a build when PC Use updates a project file, or schedule a test run for later. | Scheduled requests and command access. Each run checks both permissions. |
+
+PC Use runs a [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server on your computer. Connect locally or pair a compatible web assistant over HTTPS. **Sharing starts paused.** Create a separate profile for each agent that needs different permissions. Keep the computer awake and PC Use open for remote work.
 
 <a id="download"></a>
 ## 📦 Get PC Use
 
-The [latest source](package.json) includes the new remote connection chooser. [Run from source](#development) to try it.
+Choose your platform below or [run the latest source](#development).
 
-**v0.5.0 preview** · The packaged app passed desktop tests on all three platforms. Sign in to GitHub, download the ZIP for your computer, then extract it to find the installer. The app bundles its runtime, file helper and tunnel client.
+**v0.5.9 preview** · The packaged app passed desktop tests on all three platforms. Sign in to GitHub, download the ZIP for your computer, then extract it to find the installer. The app bundles its runtime, file helper and tunnel client.
 
 | Your computer | Download | Inside the ZIP |
 | --- | --- | --- |
-| 🐧 Linux · x64 | [Linux build](https://github.com/Fayed99/PC_Use/actions/runs/50672202275/artifacts/17384622100) | AppImage, Debian and Pacman packages |
-| 🪟 Windows · x64 | [Windows build](https://github.com/Fayed99/PC_Use/actions/runs/50672202275/artifacts/17384791612) | Setup `.exe` |
-| 🍎 macOS · Apple Silicon | [Mac build](https://github.com/Fayed99/PC_Use/actions/runs/50672202275/artifacts/17384537845) | `.dmg` and app ZIP |
+| 🐧 Linux · x64 | [Linux build](https://github.com/Fayed99/PC_Use/actions/runs/50692086579/artifacts/17391984189) | AppImage, Debian and Pacman packages |
+| 🪟 Windows · x64 | [Windows build](https://github.com/Fayed99/PC_Use/actions/runs/50692086579/artifacts/17393245771) | Setup `.exe` |
+| 🍎 macOS · Apple Silicon | [Mac build](https://github.com/Fayed99/PC_Use/actions/runs/50692086579/artifacts/17392178312) | `.dmg` and app ZIP |
 
 > [!NOTE]
-> These are unsigned [GitHub Actions builds](https://github.com/Fayed99/PC_Use/actions/runs/50672202275). The Mac build is unnotarized. The downloads expire on March 20, 2027. If unavailable, check [Releases](https://github.com/Fayed99/PC_Use/releases) or [run from source](#development).
+> These are unsigned [GitHub Actions builds](https://github.com/Fayed99/PC_Use/actions/runs/50692086579). The Mac build is unnotarized. GitHub keeps preview downloads for a limited time. If unavailable, check [Releases](https://github.com/Fayed99/PC_Use/releases) or [run from source](#development).
 
 <a id="start"></a>
 ## 🚀 Try it with one folder
@@ -64,23 +77,32 @@ The [latest source](package.json) includes the new remote connection chooser. [R
 > Use PC Use to list my workspaces. Find hello.txt in the test folder and tell me what it says.
 
 <a id="features"></a>
-## 🧰 What can I do?
+## ⚡ What 38 tools let you do together
 
-| | Example request | Permission to review |
-| --- | --- | --- |
-| 🔎 Search | “Find notes related to train travel in this folder.” | Semantic search and Read text |
-| 📝 Edit | “Change Monday to Tuesday in the project brief.” | Modify |
-| 🗂️ Organize | “Find duplicate files and show me the matching paths.” | Find duplicates |
-| 💻 Develop | “Run the test suite and show me the output.” | Run commands or Terminal sessions |
-| 🌐 Browse | “Open my localhost app and inspect the sign-in form.” | Browser automation |
-| 🖥️ Desktop | “Read the text on my screen.” | Screen and clipboard |
-| ⏰ Schedule | “Ask me to approve a build in 15 minutes.” | Scheduled requests and Run commands |
+### 🧑‍💻 Go from a bug report to a verified fix
 
-Browser automation uses separate windows. OCR needs Tesseract. Mouse and keyboard control currently require Linux. Check **System & tasks → Feature compatibility report** to see which capabilities are available on your computer, **System & tasks** for running sessions, and **Activity** for request history and recent text edits you can undo.
+Inspect Git changes, start a development server, follow its terminal output and open the local site in PC Use’s browser. Your agent can inspect the page, click a button, fill a form, read console errors and capture a screenshot. The browser has its own session, so it won’t inherit your personal tabs or signed-in accounts.
 
-[Explore tools, limits and headless access →](docs/feature-preview.md) · [Platform support and verification matrix →](docs/platforms.md)
+> “Start the app, open the sign-in page and try submitting an empty form. Show me the validation message and any failed network requests.”
 
-## 🛡️ Review before anything changes
+### 🗂️ Turn a messy drive into an organized workspace
+
+Find duplicates by content, search notes by meaning, extract document text, compare folder scans and move files in batches. Preview proposed text changes and undo recent supported edits while PC Use stays open.
+
+> “Find duplicate files in Downloads, group them by size and show me how much space I could recover. Leave the files in place.”
+
+### 🌍 Work from another device
+
+Connect a web assistant through a temporary link or [choose one of seven external routes](docs/connections.md). A stable HTTPS address lets you return to the same computer across sessions. For a server without a desktop, use [read-only access over standard I/O](docs/feature-preview.md#headless-access) through an SSH client.
+
+### 🖥️ See what’s happening on the machine
+
+Check CPU, memory, disk and battery readings, follow running terminals, or stop a job. On supported desktops, agents can request screenshots, clipboard access and OCR. **Mouse and keyboard control is Linux-only and system-wide.** Use the **Browser only** preset to keep interactions inside PC Use’s separate browser.
+
+Open **System & tasks → Feature compatibility** to check this computer’s prerequisites. Explore the [tool guide and limits](docs/feature-preview.md) or [platform coverage](docs/platforms.md).
+
+<a id="permissions"></a>
+## 🛡️ Decide where your agent needs you
 
 Each connection has its own folder rules. Choose **Off**, **Ask every time** or **Allow** for each available action. For a first edit, set **Modify** to **Ask every time**. Open **Approvals** to compare the current text with the proposed change.
 
@@ -89,6 +111,8 @@ Each connection has its own folder rules. Choose **Off**, **Ask every time** or 
 - **For one session**, go to **Connections → Trusted session**. Check the tools and folders you need, then choose 15 minutes, one hour, eight hours or until sharing pauses. Only actions set to **Ask every time** appear here.
 - **For ongoing access**, open **Edit access**, choose **Allow** for the specific tools, review the changes and confirm automatic access. The Full access preset keeps sensitive tools on **Ask every time**.
 - **To stop**, choose **End session** for that connection or **Pause sharing** for all connections. Temporary trust applies to every sign-in using the same saved connection. It never enables an action set to Off. Bulk file operations still require one review per batch.
+
+**See what happened.** Search **Activity** by agent, action, shortcut or outcome. The latest 1,000 events include requested clicks and shortcuts. Typed text is hidden.
 
 ![A proposed edit changes Monday to Tuesday. The owner can deny it or approve it once.](docs/approval.png)
 

@@ -1,0 +1,240 @@
+const crypto=require('node:crypto'),fs=require('node:fs'),path=require('node:path'),express=require('express'),http=require('node:http'),z=require('zod')
+const {McpServer}=require('@modelcontextprotocol/sdk/server/mcp.js')
+const appIcon=(()=>{try{return fs.readFileSync(path.join(__dirname,'ui/icon.png'))}catch{return null}})()
+const {StreamableHTTPServerTransport}=require('@modelcontextprotocol/sdk/server/streamableHttp.js')
+const {mcpAuthRouter,createOAuthMetadata,getOAuthProtectedResourceMetadataUrl}=require('@modelcontextprotocol/sdk/server/auth/router.js')
+const {requireBearerAuth}=require('@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js')
+const {InvalidTokenError,InvalidGrantError,InvalidTargetError,InvalidClientMetadataError}=require('@modelcontextprotocol/sdk/server/auth/errors.js')
+const random=()=>crypto.randomBytes(32).toString('base64url')
+const short=z.string().min(1).max(4096),text=z.string().max(67108864)
+const file={workspace:z.string().uuid(),path:short.describe('Relative path using / separators. Use . for the workspace root.')}
+const page={...file,offset:z.number().int().min(0).max(9999).optional()}
+const version=z.string().length(64)
+const tools={
+ browse:['List up to 100 entries. Page with offset.',page],
+ search:['Find file names. Set content for text search, which also requires Read.',{...page,query:short,content:z.boolean().optional()}],
+ read:['Read UTF-8 text (size limit configurable in PC Use) with version.',file],
+ read_image:['Retrieve an image file as image content (size limit configurable in PC Use).',file],
+ read_binary:['Retrieve a binary file as base64 (chunk size configurable in PC Use). Use offset and length to read larger files.',{...file,offset:z.number().int().min(0).optional(),length:z.number().int().min(1).max(52428800).optional()}],
+ extract_document:['Extract readable text from PDF, DOCX, ODT, XLSX, PPTX, HTML, RTF, or text documents (size limit configurable in PC Use).',{...file,maxChars:z.number().int().min(100).max(500000).optional()}],
+ create:['Create a new file or an empty folder. Never replaces a file.',{...file,folder:z.boolean().optional(),text:text.optional()}],
+ version:['Get a version without contents for a permitted change.',{...file,forOperation:z.enum(['write','modify','delete'])}],
+ write:['Replace existing file contents at a known version.',{...file,version,text}],
+ modify:['Replace one unique, partial match in a file.',{...file,version,find:text.min(1),text}],
+ copy_file:['Copy a text or binary file (size limit configurable in PC Use). Never overwrites an existing target.',{...file,destination:short.describe('Destination relative path using / separators.'),destinationWorkspace:z.string().uuid().optional().describe('Optional destination workspace ID.')}],
+ move_file:['Move a file between folders (instant, no size limit within a workspace) or across workspaces. Never overwrites an existing target.',{...file,destination:short.describe('Destination relative path using / separators.'),destinationWorkspace:z.string().uuid().optional().describe('Optional destination workspace ID.')}],
+ rename_file:['Rename a file or folder in place. Never overwrites an existing target.',{...file,newName:z.string().min(1).max(255).describe('New file or folder name without path separators.')}],
+ delete:['Move a single file to Trash at the supplied version.',{...file,version}],
+ execute_command:['Execute a terminal command inside a workspace folder. Always requires desktop user approval.',{workspace:z.string().uuid(),command:z.string().min(1).max(8192).describe('Shell command to run after desktop approval.'),cwd:short.optional().describe('Optional relative working directory inside the workspace.'),timeoutMs:z.number().int().min(1000).max(120000).optional().describe('Timeout in ms (1000-120000, default 30000).')}]
+}
+const writeOps=['write','modify','create','delete','copy_file','move_file','rename_file','execute_command']
+const destructiveOps=['write','modify','delete','move_file','rename_file','execute_command']
+function formatToolResult(name,out){
+ if((name==='read_image'||name==='approval_result')&&out&&typeof out.base64==='string'&&typeof out.mimeType==='string'&&out.mimeType.startsWith('image/')&&out.mimeType!=='image/svg+xml'){
+  return {content:[{type:'image',data:out.base64,mimeType:out.mimeType},{type:'text',text:JSON.stringify({mimeType:out.mimeType,size:out.size})}],isError:false}
+ }
+ return {content:[{type:'text',text:JSON.stringify(out)}],isError:!!out?.error}
+}
+function protocol(c,id,channel,origin){
+ const icons=appIcon&&origin?[{src:origin+'/icon.png',mimeType:'image/png',sizes:['512x512']}]:undefined
+ const server=new McpServer({name:'PC Use',version:require('./package.json').version,icons})
+ function register(name,description,inputSchema,fn){
+ server.registerTool(name,{description,inputSchema,annotations:{readOnlyHint:!writeOps.includes(name),destructiveHint:destructiveOps.includes(name),openWorldHint:name==='execute_command'}},async args=>{
+ try{return formatToolResult(name,await fn(args))}
+ catch(e){return {isError:true,content:[{type:'text',text:e.message}]}}
+ })
+ }
+ register('workspaces','List authorized locations and permitted actions. Call this first and use the ID as workspace.',{},()=>c.locations(id).map(w=>({id:w.id,name:w.name,permissions:c.client(id).rules[w.id]})))
+ for(const [op,[desc,schema]] of Object.entries(tools))register(op,desc,schema,args=>c.call(id,op,args,channel))
+ register('approval_result','Retrieve a pending result once, after the desktop owner decides.',{pending:z.string().uuid()},args=>c.result(id,args.pending,channel))
+ return server
+}
+function escape(s){return s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')}
+function authorization(c,origin,app,store,pairOrigins){
+ const resource=new URL('/mcp',origin),issuerUrl=new URL(origin)
+ const clients=new Map(),entries=new Map()
+ // Never turn a confidential client into a public one by stripping just its secret.
+ const isPublic=client=>client?.token_endpoint_auth_method==='none'&&client.client_secret===undefined&&client.client_id
+ function persist(){
+  store?.save([...clients.values()].filter(isPublic).map(client=>({origin:issuerUrl.href,client})))
+ }
+ const saved=store?.load()||[]
+ for(const row of saved)if(row?.origin===issuerUrl.href&&isPublic(row.client))clients.set(row.client.client_id,row.client)
+ // Remove legacy secret-bearing registrations before accepting traffic.
+ if(saved.length!==clients.size)persist()
+ function issue(type,info,seconds){
+ for(const [k,v] of entries)if(v.until<=Date.now())entries.delete(k)
+ if(entries.size>=1024)throw new InvalidGrantError('Too many outstanding requests')
+ const key=random()
+ entries.set(key,{...info,type,until:Date.now()+seconds*1000});return key
+ }
+ function get(key,type,client,consume=false){
+ const x=entries.get(key)
+ if(!x||x.type!==type||x.until<=Date.now()||(client&&client.client_id!==x.clientId))throw new InvalidGrantError('Expired or invalid grant')
+ if(x.id&&!c.data.clients.some(v=>v.id===x.id))throw new InvalidGrantError('Revoked')
+ if(consume)entries.delete(key)
+ return x
+ }
+ // Clients spell the resource differently: accept /mcp, /mcp/ and the bare origin.
+ const resources=new Set([resource.href,resource.href+'/',issuerUrl.href])
+ function target(url){if(url&&!resources.has(url.href.replace(/#.*$/,'')))throw new InvalidTargetError('Incorrect resource')}
+ function tokens(x){
+ // Keep rotations tied to one pairing, not to every sign-in for the same client.
+ const info={clientId:x.clientId,id:x.id,grant:x.grant??Symbol()}
+ return {access_token:issue('access',info,3600),token_type:'Bearer',expires_in:3600,refresh_token:issue('refresh',info,86400*7),scope:'files'}
+ }
+ const provider={
+ clientsStore:{
+ async getClient(id){return clients.get(id)},
+ async registerClient(client){
+ if(!client.redirect_uris.length||client.redirect_uris.length>12||!client.redirect_uris.every(u=>{const v=new URL(u);return u.length<=2048&&!v.username&&!v.password&&!v.hash&&(v.protocol==='https:'||(v.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(v.hostname)))}))throw new InvalidClientMetadataError('Use an HTTPS or loopback callback.')
+ while(clients.size>=200)clients.delete(clients.keys().next().value)
+  clients.set(client.client_id,client)
+  try{persist()}catch(err){clients.delete(client.client_id);throw err}
+  return client}
+ },
+ async authorize(client,params,res){
+ target(params.resource)
+ const ticket=issue('ticket',{clientId:client.client_id,params},300)
+ // no-referrer on this page makes browsers send Origin: null for the form POST.
+ // Send the origin only (never the authorization query) and keep strict origin checks.
+ res.set({'Content-Security-Policy':"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",'Referrer-Policy':'strict-origin','Cache-Control':'no-store'})
+ const redirectHost=(()=>{try{return new URL(params.redirectUri).host}catch{return ''}})()
+ res.send(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pair PC Use</title><link rel="icon" type="image/png" href="/icon.png">
+ <style>
+  *{box-sizing:border-box}
+  html{min-height:100%;background:#111218;background-image:radial-gradient(ellipse at 50% 0%,#2a2352 0%,#111218 65%);color:#f1effa;font:15px/1.55 system-ui,-apple-system,Segoe UI,sans-serif;color-scheme:dark}
+  body{min-height:100vh;margin:0;display:grid;place-items:center;padding:24px}
+  .card{width:100%;max-width:28rem;padding:30px;background:#1b1e2a;border:1px solid #34384c;border-radius:18px;box-shadow:inset 0 1px rgba(224,227,255,.1),0 20px 50px rgba(0,0,0,.45)}
+  .head{display:flex;align-items:center;gap:14px;margin-bottom:18px}
+  .head img{width:48px;height:48px;border-radius:12px;display:block;flex:none}
+  .head h1{margin:0;font-size:1.35rem;line-height:1.2;letter-spacing:-.02em}
+  .head small{display:block;color:#b1b5ca;font-size:.82rem;margin-top:2px}
+  .dest{background:#232637;border:1px solid #34384c;border-radius:11px;padding:12px 14px;margin:14px 0}
+  .dest span{display:block;font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:#b1b5ca;margin-bottom:3px}
+  .dest b{display:block;color:#b8b9ff;font-size:.86rem;overflow-wrap:anywhere;font-weight:600}
+  p{margin:12px 0;color:#b1b5ca;font-size:.9rem}
+  p strong{color:#f1effa}
+  label{display:block;font-size:.85rem;font-weight:600;color:#f1effa;margin-top:18px}
+  input{display:block;width:100%;font:inherit;margin-top:7px;padding:11px 14px;background:#111218;color:#f1effa;border:1px solid #4c5270;border-radius:10px;outline:none;transition:border-color .15s,box-shadow .15s}
+  input:focus{border-color:#b8b9ff;box-shadow:0 0 0 3px rgba(184,185,255,.22)}
+  button{display:block;width:100%;margin-top:14px;padding:11px 16px;font:inherit;font-weight:650;color:#1b1543;background:linear-gradient(180deg,#d5cdff 0%,#b8b9ff 100%);border:0;border-radius:10px;cursor:pointer;box-shadow:0 4px 14px rgba(124,77,255,.28);transition:filter .15s}
+  button:hover{filter:brightness(1.06)}
+  .foot{margin-top:16px;padding-top:12px;border-top:1px solid #2b2f42;font-size:.78rem;color:#8e94ae;text-align:center}
+ </style>
+ <main class="card">
+  <div class="head"><img src="/icon.png" alt="PC Use" width="48" height="48"><div><h1>Pair PC Use</h1><small>Authorize assistant access</small></div></div>
+  <div class="dest"><span>Return to${redirectHost?' · '+escape(redirectHost):''}</span><b>${escape(params.redirectUri)}</b></div>
+  <p>Continue only if you started this request and recognize the address above. In the PC Use app, click <strong>Get pairing code</strong> and paste it below.</p>
+  <form method="post" action="/pair"><input type="hidden" name="ticket" value="${ticket}"><label>One-time pairing code<input type="password" name="pin" required autofocus placeholder="Paste your 5-minute code" autocomplete="one-time-code"></label><button>Connect assistant</button></form>
+  <div class="foot">Single-use code · Expires in 5 minutes · Never paste into chat</div>
+ </main></html>`)
+ },
+ async challengeForAuthorizationCode(client,code){return get(code,'code',client).params.codeChallenge},
+ async exchangeAuthorizationCode(client,code,verifier,redirect,url){
+ target(url);const x=get(code,'code',client,true)
+ if(redirect!==x.params.redirectUri)throw new InvalidGrantError('Callback mismatch')
+ return tokens(x)
+ },
+ async exchangeRefreshToken(client,key,scopes,url){target(url);return tokens(get(key,'refresh',client,true))},
+ async verifyAccessToken(token){
+ try{const x=get(token,'access');return {token,clientId:x.clientId,extra:{id:x.id},resource,scopes:['files'],expiresAt:Math.floor(x.until/1000)}}
+ catch{throw new InvalidTokenError('Invalid or expired token')}
+ },
+ async revokeToken(client,{token}){
+ const x=entries.get(token)
+ if(x?.clientId!==client.client_id)return
+ if(x.type==='access')entries.delete(token)
+ if(x.type==='refresh')for(const [key,entry] of entries)if(entry.grant===x.grant)entries.delete(key)
+ }
+ }
+ app.post('/pair',express.urlencoded({extended:false,limit:'4kb'}),(req,res)=>{
+ if(!pairOrigins.includes(req.headers.origin))return res.sendStatus(403)
+ try{
+ const {pin,ticket}=req.body
+ const x=get(ticket,'ticket',null,true),grant=get(String(pin).trim(),'pair',null,true)
+ const u=new URL(x.params.redirectUri)
+ u.searchParams.set('code',issue('code',{...x,id:grant.id},60))
+ if(x.params.state)u.searchParams.set('state',x.params.state)
+ u.searchParams.set('iss',issuerUrl.href)
+ res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}).redirect(303,u.href)
+ }catch{res.status(400).send('Invalid or expired pairing request. Reconnect from the assistant.')}
+ })
+ // Behind a tunnel every request arrives from 127.0.0.1, so rate limit by the forwarded client address.
+ const rateLimit={keyGenerator:req=>req.clientAddress||'local',validate:false}
+ // Some clients look for protected resource metadata at the root instead of the advertised /mcp path.
+ app.get('/.well-known/oauth-protected-resource',(req,res)=>res.set('Access-Control-Allow-Origin','*').json({resource:resource.href,authorization_servers:[issuerUrl.href],scopes_supported:['files'],resource_name:'PC Use'}))
+ const options={provider,issuerUrl,resourceServerUrl:resource,scopesSupported:['files'],resourceName:'PC Use',
+  authorizationOptions:{rateLimit},tokenOptions:{rateLimit},revocationOptions:{rateLimit},clientRegistrationOptions:{rateLimit:{...rateLimit,max:60}}}
+ // The SDK accepts public clients on both endpoints but omits them from revocation discovery.
+ const metadata=createOAuthMetadata(options)
+ metadata.revocation_endpoint_auth_methods_supported=metadata.token_endpoint_auth_methods_supported
+ app.get('/.well-known/oauth-authorization-server',(req,res)=>res.set('Access-Control-Allow-Origin','*').json(metadata))
+ app.use(mcpAuthRouter(options))
+ app.use('/mcp',requireBearerAuth({verifier:provider,expectedResource:resource,resourceMetadataUrl:getOAuthProtectedResourceMetadataUrl(resource)}))
+ return {pair:id=>{
+  c.client(id)
+  for(const [k,x] of entries)if(x.type==='pair'&&x.id===id)entries.delete(k)
+  return issue('pair',{id},300)
+ },localToken:id=>{c.client(id);return issue('access',{id,clientId:'desktop'},3600)},reset:()=>{entries.clear();clients.clear()}}
+}
+async function start(c,port=47663,options={}){
+ const listener=http.createServer({requestTimeout:20000,headersTimeout:10000})
+ listener.maxConnections=64
+
+ await new Promise((ok,no)=>{listener.once('error',no);listener.listen(port,'127.0.0.1',ok)})
+ let service
+ try{service=createService(c,listener.address().port,options)}catch(err){listener.close();throw err}
+ listener.on('request',service.app)
+ return {...service,close:()=>new Promise(resolve=>{service.reset();listener.close(resolve);listener.closeAllConnections()})}
+}
+function createService(c,port,{clients:store,origin:configured=c.data.origin}={}){
+ const app=express();app.disable('x-powered-by')
+ const marker=crypto.randomUUID()
+ const local='http://127.0.0.1:'+port,localhost='http://localhost:'+port
+ const origin=configured||local,publicHost=configured?new URL(origin).host:null
+ // The Host check blocks DNS rebinding. Origin is enforced on the browser pairing form (/pair) only:
+ // /mcp always needs a bearer token, and web or browser-based assistants send their own Origin.
+ const hosts=[new URL(local).host,new URL(localhost).host,new URL(origin).host]
+ app.use((req,res,next)=>{
+ if(!hosts.includes(req.headers.host))return res.sendStatus(403)
+ const forwarded=req.headers['cf-connecting-ip']||req.headers['x-real-ip']||String(req.headers['x-forwarded-for']||'').split(',')[0].trim()
+ req.clientAddress=(publicHost&&req.headers.host===publicHost&&forwarded)||req.socket.remoteAddress
+ for(const key of Object.keys(req.headers))if(key==='forwarded'||key.startsWith('x-forwarded-'))delete req.headers[key]
+ res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
+ next()
+ })
+ app.use('/mcp',(req,res,next)=>{
+  res.set('X-PC-Use-Instance',marker)
+ res.set({'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'POST, GET, DELETE, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type, Accept, Mcp-Protocol-Version, Mcp-Session-Id, Last-Event-ID','Access-Control-Expose-Headers':'WWW-Authenticate, Mcp-Session-Id, Mcp-Protocol-Version','Access-Control-Max-Age':'600'})
+ if(req.method==='OPTIONS')return res.sendStatus(204)
+ next()
+ })
+ if(appIcon){
+  const serveIcon=(_,res)=>res.set({'Content-Type':'image/png','Cache-Control':'public, max-age=3600','Access-Control-Allow-Origin':'*'}).send(appIcon)
+  app.get('/icon.png',serveIcon)
+  app.get('/favicon.ico',serveIcon)
+  app.get('/apple-touch-icon.png',serveIcon)
+ }
+ const auth=authorization(c,origin,app,store,[origin,local,localhost])
+ let inflight=0
+ app.post('/mcp',(req,res,next)=>{
+ if(inflight>=10)return res.sendStatus(429)
+ inflight++
+ res.once('close',()=>inflight--)
+ next()
+ },express.json({limit:'8mb',inflate:false}),async(req,res)=>{
+ if(Array.isArray(req.body))return res.status(400).json({error:'Batch calls unavailable'})
+ // While paused, assistants can still connect and list tools, but every tool call is refused with a clear message.
+ const id=req.auth.extra.id
+ c.client(id).last=Date.now();c.notify()
+ const server=protocol(c,id,marker,origin),transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true})
+ res.on('close',()=>{transport.close();server.close()})
+ await server.connect(transport)
+ await transport.handleRequest(req,res,req.body)
+ })
+ app.all('/mcp',(_,res)=>res.status(405).set('Allow','POST').end())
+ app.use((err,req,res,next)=>{if(!res.headersSent)res.status(400).json({error:'Invalid request'})})
+ return {...auth,origin,local,app,marker}
+}
+module.exports={start,createService}

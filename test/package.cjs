@@ -1,0 +1,28 @@
+// Check that every desktop package contains the current sources and its own helper.
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict')
+const asar=require('@electron/asar')
+const platforms={
+ 'linux-x64':'linux-unpacked/resources',
+ 'mac-arm64':'mac-arm64/PC Use.app/Contents/Resources',
+ 'win-x64':'win-unpacked/resources'
+}
+const native=(({win32:'win',darwin:'mac'})[process.platform]||process.platform)+'-'+process.arch
+const target=process.argv[2]==='native'?native:process.argv[2]
+if(target)assert.ok(Object.hasOwn(platforms,target),'Unsupported package: '+target)
+for(const [platform,location] of Object.entries(platforms)){
+ if(target&&target!==platform)continue
+ const dir=path.resolve('dist',location),file=platform.startsWith('win')?'files.exe':'files'
+ assert.ok(fs.readFileSync(path.join(dir,'bin',file)).equals(fs.readFileSync(path.join('bin',platform,file))),platform+' helper mismatch')
+ for(const name of ['cloudflared'+path.extname(file),'cloudflared-LICENSE.txt']){
+  const shipped=path.join(dir,'bin',name)
+  assert.ok(fs.readFileSync(shipped).equals(fs.readFileSync(path.join('bin',platform,name))),platform+' mismatch: '+name)
+  if(name==='cloudflared')fs.accessSync(shipped,fs.constants.X_OK)
+ }
+ const archive=path.join(dir,'app.asar')
+ const pkg=require('../package.json')
+ assert.equal(JSON.parse(asar.extractFile(archive,'package.json')).version,pkg.version,platform+' version mismatch')
+ for(const source of [...pkg.build.fileOptions.files.filter(f=>f.endsWith('.cjs')),...fs.readdirSync('ui').map(f=>'ui/'+f)]){
+  assert.ok(asar.extractFile(archive,source).equals(fs.readFileSync(source)),platform+' differs: '+source)
+ }
+ console.log(platform+' sources and native helper match')
+}

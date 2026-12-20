@@ -1,0 +1,161 @@
+const {app,BrowserWindow,ipcMain,dialog,shell}=require('electron')
+const fs=require('node:fs'),path=require('node:path'),exec=require('node:util').promisify(require('node:child_process').execFile)
+const {Control}=require('./control.cjs'),{workspace,available,block}=require('./files.cjs'),{start}=require('./server.cjs')
+const {QuickTunnel,verify}=require('./tunnel.cjs')
+let win,c,service,config,status='',volumes=[],timer,tunnel
+// Only public OAuth registrations persist across restarts.
+let registrationsFile
+const registrations={
+ load:()=>registrationsFile&&fs.existsSync(registrationsFile)?JSON.parse(fs.readFileSync(registrationsFile,'utf8')):[],
+ save:list=>{if(!registrationsFile)return;fs.writeFileSync(registrationsFile+'.tmp',JSON.stringify(list),{mode:0o600});fs.renameSync(registrationsFile+'.tmp',registrationsFile)}
+}
+const providers={Claude:'https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp',ChatGPT:'https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt',Gemini:'https://support.google.com/gemini/answer/17209137'}
+const connectors={
+ ChatGPT:'https://chatgpt.com/plugins',
+ Gemini:'https://gemini.google.com/apps',
+ Claude:'https://claude.ai/customize/connectors',
+ Cloudflare:'https://dash.cloudflare.com/?to=/:account/tunnels',
+ Tailscale:'https://tailscale.com/download',
+ TailscaleAdmin:'https://login.tailscale.com/admin/dns'
+}
+async function discover(){
+ let roots=['/']
+ if(process.platform==='win32'){
+ const ps=path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
+ roots=(await exec(ps,['-NoProfile','-NonInteractive','-Command','[IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq "Fixed" -and $_.IsReady } | ForEach-Object { $_.RootDirectory.FullName }'],{encoding:'utf8',timeout:5000,windowsHide:true})).stdout.trim().split(/\r?\n/).filter(x=>/^[a-z]:\\$/i.test(x))
+ }else if(process.platform==='darwin')roots.push('/Users')
+ else{
+ const mounts=(await fs.promises.readFile('/proc/self/mountinfo','utf8')).split('\n')
+ for(const line of mounts){
+ const [pre,post]=line.split(' - '),p=pre.split(' ')[4]
+ if(p&&p!=='/'&&/^(ext[234]|btrfs|xfs|f2fs|zfs) \/dev\//.test(post)&&!/^\/(run|media|mnt|boot|var|etc|sys|proc|dev)(\/|$)/.test(p))roots.push(p.replaceAll('\\040',' '))
+ }
+ }
+ const found=[]
+ for(const root of new Set(roots))try{
+ const w=await workspace(root,`Volume ${found.length+1}`,true)
+ if(!found.some(v=>v.identity===w.identity))found.push(w)
+ }catch{}
+ return found
+}
+function changed(){
+ clearTimeout(timer);timer=setTimeout(()=>{if(win&&!win.isDestroyed())win.webContents.send('changed')},80)
+}
+function notify(){
+ if(config){
+ try{fs.writeFileSync(config+'.tmp',JSON.stringify(c.data),{mode:0o600});fs.renameSync(config+'.tmp',config)}
+ catch{c.paused=true;c.clear();status='Could not save settings. Sharing paused.'}
+ }
+ changed()
+}
+async function listen(){
+ const old=service;service=null;status='';await old?.close()
+ const isolated=app.commandLine.hasSwitch('user-data-dir')&&app.commandLine.hasSwitch('ephemeral-port')
+ try{service=await start(c,isolated?0:47663,{clients:registrations})}catch(e){status='Server unavailable · '+(e.code||'check settings')}
+}
+async function checkPermanent(){
+ const current=service,origin=c.data.origin
+ if(!current||status)throw Error('Local server is offline. Restart PC Use and try again.')
+ if(!origin||new URL(origin).hostname.endsWith('.trycloudflare.com'))throw Error('Save your permanent HTTPS address first.')
+ try{await verify(origin,current.marker,AbortSignal.timeout(9000))}
+ catch{throw Error('Could not verify this address. Check that the named tunnel is running and forwards the entire hostname to '+current.local+' (leave the path blank).')}
+ if(current!==service)throw Error('Address changed. Check again.')
+}
+const checks=new WeakMap()
+async function state(){
+ const folders=c.data.folders
+ await Promise.all(folders.map(async w=>{
+  if(!checks.has(w)){
+   const check=available(w)
+   checks.set(w,check)
+   check.then(()=>setTimeout(()=>checks.delete(w),2000).unref())
+  }
+  w.available=await checks.get(w)
+ }))
+  return {...c.data,limits:c.limits(),paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state}
+}
+async function handle(e,cmd,p){
+ if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Desktop access only')
+ switch(cmd){
+ case 'state':return state()
+ case 'pick':{
+ const picker=await dialog.showOpenDialog(win,{properties:['openDirectory'],title:'Select a folder to share'})
+ if(!picker.canceled)return c.add(picker.filePaths[0]);return null}
+ case 'rename':{const w=c.data.folders.find(w=>w.id===p.id);if(w&&p.name.trim()&&p.name.length<=64){w.name=p.name.trim();notify()}break}
+ case 'remove':c.remove(p);break
+ case 'restrict':c.restrict(p);if(status)throw Error(status);return
+ case 'save':{
+ const old=c.data.clients.find(v=>v.id===p.id)
+ const roots=old?.whole&&p.whole?old.volumes:volumes
+ if(p.whole&&!p.confirmed)throw Error('Confirm whole computer access first.')
+  const saved=await c.save(p,roots)
+  if(status&&service)throw Error(status)
+  return saved}
+ case 'pause':if(!p&&(!service||status))throw Error('Start the server before sharing.');c.pause(p);break
+ case 'limits':c.setLimits(p);break
+ case 'decide':return c.decide(p.key,p.yes)
+ case 'revoke':c.revoke(p);if(!c.data.clients.length)tunnel.stop();break
+ case 'webStop':tunnel.stop();break
+ case 'checkPermanent':return checkPermanent()
+ case 'web':case 'pair':case 'local':{
+  if(!service||status)throw Error('Check Server setup before connecting.')
+  if(cmd==='local')return service.localToken(p)
+  if(cmd==='web')return tunnel.pair(p)
+   const current=service
+   await checkPermanent()
+   return current.pair(p)}
+ case 'connector':case 'help':{
+  const destinations=cmd==='connector'?connectors:providers
+  if(typeof p!=='string'||!Object.hasOwn(destinations,p))throw Error('Unknown destination')
+  return shell.openExternal(destinations[p])}
+ case 'endpoint':{
+  let origin=''
+  if(p.trim()){
+  let u
+  try{u=new URL(p.trim())}catch{throw Error('Enter a full HTTPS address, such as https://mcp.example.com.')}
+  if(u.protocol!=='https:'||u.username||u.password||!['/','/mcp','/mcp/'].includes(u.pathname)||u.hash||u.search||u.port)throw Error('Enter an HTTPS address with no extra path other than /mcp.')
+  if(u.hostname.endsWith('.trycloudflare.com'))throw Error('That is a temporary address. Use Start temporary setup instead.')
+  origin=u.origin
+  }
+   if(origin===c.data.origin&&service&&!status)return state()
+  c.pause(true);c.data.origin=origin;await listen();notify()
+  if(status)throw Error(status)
+  break}
+ default:throw Error('Unknown action')
+ }
+ return state()
+}
+if(!app.requestSingleInstanceLock())app.quit()
+else{
+ app.on('second-instance',()=>{if(win?.isMinimized())win.restore();win?.show();win?.focus()})
+ app.whenReady().then(async()=>{
+ const dir=app.getPath('userData');fs.mkdirSync(dir,{recursive:true,mode:0o700})
+ const previous=path.join(app.getPath('appData'),'FolderPort')
+ block.push(dir,previous,process.resourcesPath,path.dirname(process.execPath))
+ const filename=path.join(dir,'access.json')
+ const legacy=path.join(previous,'access.json')
+ if(!app.commandLine.hasSwitch('user-data-dir')&&!fs.existsSync(filename)&&fs.existsSync(legacy)){
+  fs.copyFileSync(legacy,filename,fs.constants.COPYFILE_EXCL)
+ }
+ const data=fs.existsSync(filename)?JSON.parse(fs.readFileSync(filename,'utf8')):undefined
+  c=new Control(data,notify,process.platform==='linux'?undefined:p=>shell.trashItem(p));config=filename
+  const platform=({darwin:'mac',win32:'win'})[process.platform]||process.platform
+  const bin=app.isPackaged?path.join(process.resourcesPath,'bin'):path.join(__dirname,'bin',platform+'-'+process.arch)
+  tunnel=new QuickTunnel(c,path.join(bin,process.platform==='win32'?'cloudflared.exe':'cloudflared'),changed)
+ registrationsFile=path.join(dir,'oauth-clients.json')
+ volumes=await discover().catch(()=>[])
+ await listen()
+ win=new BrowserWindow({width:1180,height:900,minWidth:860,minHeight:660,icon:path.join(__dirname,'ui/icon.png'),backgroundColor:'#111218',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}})
+ win.setMenu(null)
+ win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
+ win.webContents.on('will-navigate',e=>e.preventDefault())
+ win.webContents.on('render-process-gone',()=>{c.pause(true);tunnel.stop()})
+ win.webContents.on('did-start-loading',()=>c.pause(true))
+ ipcMain.handle('desktop',handle)
+ setInterval(()=>c.expire(),1000).unref()
+ win.on('unresponsive',()=>c.pause(true))
+ await win.loadFile(path.join(__dirname,'ui/index.html'))
+ }).catch(e=>{dialog.showErrorBox('PC Use could not start',e.message);app.quit()})
+ app.on('window-all-closed',()=>app.quit())
+ app.on('before-quit',()=>{tunnel?.stop();service?.close()})
+}

@@ -1,0 +1,348 @@
+const {test}=require('node:test'),a=require('node:assert/strict')
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
+const {execFileSync}=require('node:child_process')
+const {_electron}=require('playwright-core')
+const {Client}=require('@modelcontextprotocol/sdk/client/index.js')
+const {StreamableHTTPClientTransport}=require('@modelcontextprotocol/sdk/client/streamableHttp.js')
+const {Control}=require('../control.cjs')
+const {workspace}=require('../files.cjs')
+
+test('redesigned screens fit compact windows and overview shortcuts support keyboard navigation',{timeout:45000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pc-layout-'))
+ const profile=path.join(dir,'profile'),folder=path.join(dir,'Project notes')
+ fs.mkdirSync(profile);fs.mkdirSync(folder)
+ const c=new Control(),w=await c.add(folder)
+ await c.save({name:'Writing assistant',rules:{[w.id]:{browse:'allow',read:'allow',modify:'ask'}}})
+ fs.writeFileSync(path.join(profile,'access.json'),JSON.stringify(c.data))
+ const packed=process.env.FP_PACKED
+ const app=await _electron.launch({executablePath:packed||require('electron'),chromiumSandbox:true,
+  args:[`--user-data-dir=${profile}`,'--ephemeral-port',...(packed?[]:['.'])],
+  env:{...process.env,HOME:dir,XDG_CONFIG_HOME:dir+'/config',XDG_DATA_HOME:dir+'/data',GDK_BACKEND:'x11',WAYLAND_DISPLAY:'',XDG_SESSION_TYPE:'x11'}})
+ t.after(async()=>{await app.close();fs.rmSync(dir,{recursive:true,force:true,maxRetries:3})})
+ const page=await app.firstWindow()
+ page.setDefaultTimeout(5000)
+ const errors=[]
+ page.on('pageerror',err=>errors.push(err.message))
+ await page.getByRole('heading',{name:'Sharing paused'}).waitFor()
+ const appearance=await page.evaluate(async()=>{
+  const faces=await Promise.all([document.fonts.load('500 16px Manrope'),document.fonts.load('700 40px "Space Grotesk"')])
+  return {
+   fonts:faces.map(list=>list.some(face=>face.status==='loaded')),
+   theme:getComputedStyle(document.documentElement).colorScheme,
+   canvas:getComputedStyle(document.documentElement).backgroundColor,
+   surface:getComputedStyle(document.querySelector('.activity-panel')).backgroundColor,
+   heading:getComputedStyle(document.querySelector('header h1')).fontFamily,
+   button:getComputedStyle(document.querySelector('.sharing-console .primary')).fontFamily
+  }
+ })
+ a.deepEqual(appearance.fonts,[true,true],'Both bundled variable fonts should load')
+ a.equal(appearance.theme,'dark')
+ a.equal(appearance.canvas,'rgb(17, 18, 24)')
+ a.equal(appearance.surface,'rgb(27, 30, 42)')
+ a.match(appearance.heading,/^"Space Grotesk"/)
+ a.match(appearance.button,/^Manrope/)
+ const approvals=page.locator('.stat[data-id=requests]')
+ a.match(await approvals.innerText(),/Pending approvals\s+0/)
+ await approvals.focus()
+ await page.keyboard.press('Enter')
+ await page.locator('header h1:focus').filter({hasText:/^Approvals$/}).waitFor()
+ const screens=['overview','clients','folders','edit','requests','history','setup']
+ for(const [width,height] of [[1440,900],[860,660],[430,660]]){
+  await page.setViewportSize({width,height})
+  const monitoring=page.getByRole('group',{name:'Monitoring'})
+  const access=page.getByRole('group',{name:'Access'})
+  const accessRow=await access.getByRole('button',{name:'Connections',exact:true}).boundingBox()
+  for(const name of ['Approvals','Activity']){
+   const row=await monitoring.getByRole('button',{name,exact:true}).boundingBox()
+   a.equal(row.height,accessRow.height,`${name} should use the same row height as Access at ${width}px`)
+   if(width>672)a.equal(row.x,accessRow.x,`${name} should align with Access at ${width}px`)
+  }
+  a.ok(await monitoring.evaluate(el=>el.scrollWidth<=el.clientWidth+1),`Monitoring overflows at ${width}px`)
+  for(const screen of screens){
+   const nav=page.locator(`aside [data-id=${screen}]`)
+   await nav.click()
+   await page.locator(`aside [data-id=${screen}][aria-current=page]`).waitFor()
+   const fits=await page.evaluate(()=>[document.documentElement,document.querySelector('main')].every(el=>el.scrollWidth<=el.clientWidth+1))
+    a.ok(fits,`${screen} overflows at ${width}px`)
+    const headingIcon=page.locator('header .page-icon svg')
+    a.ok((await headingIcon.boundingBox()).width>=24,`Missing page icon on ${screen} at ${width}px`)
+    if(screen==='overview'){
+     const map=page.locator('.console-map')
+     a.ok(await map.isVisible(),`Missing gradient panel at ${width}px`)
+     a.match(await map.evaluate(el=>getComputedStyle(el).backgroundImage),/linear-gradient/)
+     a.equal(await map.locator('.relay svg').count(),3)
+    }
+   if(width>672){
+    const sidebar=await page.evaluate(()=>{
+     const aside=document.querySelector('aside')
+     return {gap:document.documentElement.clientHeight-aside.getBoundingClientRect().bottom,toastPosition:getComputedStyle(document.querySelector('#message')).position}
+    })
+    a.ok(Math.abs(sidebar.gap)<=1,`${screen} sidebar ends ${sidebar.gap}px from the window bottom at ${width}px`)
+    a.equal(sidebar.toastPosition,'fixed','Empty notifications must stay out of the app grid')
+   }
+   const screenshots=process.env.FP_UI_SCREENSHOTS
+    if(screenshots&&['overview','folders','history','requests','edit'].includes(screen)&&width!==430){
+    await page.screenshot({path:path.join(screenshots,`${screen}-${width}.png`),scale:'css'})
+   }
+  }
+ }
+ a.deepEqual(errors,[])
+})
+
+test('guided setup keeps temporary and permanent links separate and exports only instructions',{timeout:45000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pc-guided-'))
+ const profile=path.join(dir,'profile'),folder=path.join(dir,'private-test-folder')
+ fs.mkdirSync(profile);fs.mkdirSync(folder)
+ const c=new Control(),w=await c.add(folder)
+ await c.save({name:'Example assistant',rules:{[w.id]:{read:'allow'}}})
+ const filename=path.join(profile,'access.json')
+ fs.writeFileSync(filename,JSON.stringify(c.data))
+ const packed=process.env.FP_PACKED
+ const app=await _electron.launch({executablePath:packed||require('electron'),chromiumSandbox:true,
+  args:[`--user-data-dir=${profile}`,'--ephemeral-port',...(packed?[]:['.'])],
+  env:{...process.env,HOME:dir,XDG_CONFIG_HOME:dir+'/config',XDG_DATA_HOME:dir+'/data',GDK_BACKEND:'x11',WAYLAND_DISPLAY:'',XDG_SESSION_TYPE:'x11'}})
+ t.after(async()=>{await app.close();fs.rmSync(dir,{recursive:true,force:true,maxRetries:3})})
+ const page=await app.firstWindow()
+ page.setDefaultTimeout(7000)
+ const click=selector=>page.locator(selector).click()
+ const fromMain=()=>page.evaluate(()=>window.api.invoke('state'))
+ const go=()=>click('aside [data-id=setup]')
+ await go()
+ for(const width of [860,1180]){
+  await page.setViewportSize({width,height:690})
+  a.ok(await page.evaluate(()=>document.querySelector('main').scrollWidth<=document.querySelector('main').clientWidth))
+ }
+ a.equal(await page.locator('[data-act=setupStart][data-id=web]').count(),1)
+ a.equal(await page.locator('[data-act=setupStart][data-id=pair]').count(),0)
+ a.match(await page.locator('#temporaryBrief').textContent(),/Do not start a second tunnel/)
+ const capture=async name=>{
+  if(!process.env.PC_SETUP_PREVIEW)return
+  await page.setViewportSize({width:1180,height:900})
+  await page.evaluate(()=>document.fonts.ready)
+  await page.screenshot({path:`${process.env.PC_SETUP_PREVIEW}/${name}.png`})
+ }
+ await capture('guided-setup')
+ await click('[data-act=setupRoute][data-id=permanent]')
+ await capture('permanent-setup')
+ a.equal(await page.locator('#temporaryBrief').count(),0)
+ await page.locator('#origin').fill('https://draft.example.com')
+ await click('[data-act=setupRoute][data-id=temporary]')
+ await click('[data-act=setupRoute][data-id=permanent]')
+ a.equal(await page.locator('#origin').inputValue(),'https://draft.example.com')
+ await page.locator('#origin').fill('https://demo.trycloudflare.com')
+  await click('[data-act=endpoint]')
+  await page.getByText('That is a temporary address.',{exact:false}).waitFor()
+  a.equal(await page.locator('#origin').getAttribute('aria-invalid'),'true')
+   a.match(await page.locator('#origin').getAttribute('aria-describedby'),/\borigin-error\b/)
+  a.equal(await page.locator('#origin:focus').count(),1)
+  a.equal(JSON.parse(fs.readFileSync(filename)).origin,'')
+  await page.locator('#origin').fill('https://mcp.example.com/mcp')
+  a.equal(await page.locator('#origin').getAttribute('aria-invalid'),'false')
+ await click('[data-act=endpoint]')
+ await page.locator('#permanentURL').waitFor()
+ a.equal(await page.locator('#permanentURL').textContent(),'https://mcp.example.com/mcp')
+ a.equal(JSON.parse(fs.readFileSync(filename)).origin,'https://mcp.example.com')
+
+ // Route the public verification to the real isolated server; no external tunnel or account is used.
+ const {local}=await fromMain()
+ await app.evaluate((_,local)=>{
+  const realFetch=globalThis.fetch
+  globalThis.fetch=(url,init)=>realFetch(String(url).replace('https://mcp.example.com',local),init)
+ },local)
+ await click('[data-act=checkPermanent]')
+ await page.getByText('Link verified. You can pair while sharing is paused.').waitFor()
+ const changed=await fromMain()
+ a.equal(changed.paused,true)
+ a.equal(changed.web.phase,'off')
+ a.deepEqual(changed.clients[0].rules,c.data.clients[0].rules)
+
+ await click('[data-act=setupStart][data-id=pair]')
+ await page.locator('dialog #credential').waitFor()
+ const code=await page.locator('dialog #credential').textContent()
+ await click('dialog .agent-help summary')
+ await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText(text){window.lastCopy=text;return Promise.resolve()}}}))
+ await click('dialog [commandfor=pairingBrief]')
+ const brief=await page.evaluate(()=>window.lastCopy)
+ a.match(brief,/Cloudflare Named Tunnel/)
+ for(const privateValue of [code,folder,'mcp.example.com','Example assistant'])a.ok(!brief.includes(privateValue))
+ a.equal((await fromMain()).paused,true)
+})
+
+test('switching to Selected folders withdraws volume access before save for an already paired client',{timeout:45000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pc-scope-'))
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:3}))
+ const profile=path.join(dir,'profile'),volume=path.join(dir,'test-volume'),folder=path.join(volume,'Notes')
+ fs.mkdirSync(profile)
+ fs.mkdirSync(folder,{recursive:true})
+ const c=new Control(),w=await c.add(folder),v=await workspace(volume,'Test volume',true)
+ await c.save({name:'GPT',whole:true,confirmed:true,rules:{all:{browse:'allow',read:'ask'}}},[v])
+ fs.writeFileSync(path.join(volume,'outside.txt'),'test')
+ const file=path.join(profile,'access.json')
+ fs.writeFileSync(file,JSON.stringify(c.data))
+ const packed=process.env.FP_PACKED
+ const app=await _electron.launch({executablePath:packed||require('electron'),chromiumSandbox:true,
+  args:[`--user-data-dir=${profile}`,'--ephemeral-port',...(packed?[]:['.'])],
+  env:{...process.env,HOME:dir,XDG_CONFIG_HOME:dir+'/config',XDG_DATA_HOME:dir+'/data',XDG_CACHE_HOME:dir+'/cache',GDK_BACKEND:'x11',WAYLAND_DISPLAY:'',XDG_SESSION_TYPE:'x11',GTK_USE_PORTAL:'0'}})
+ t.after(()=>app.close())
+ const page=await app.firstWindow()
+ page.setDefaultTimeout(7000)
+ const click=act=>page.locator(`[data-act="${act}"]`).first().click()
+ await page.locator('aside [data-id=clients]').click()
+ await click('edit')
+ await page.locator('[data-act=whole][aria-pressed=true]').waitFor()
+ const {local,token}=await page.evaluate(async()=>{
+  const {local,clients}=await window.api.invoke('state')
+  return {local,token:await window.api.invoke('local',clients[0].id)}
+ })
+ await click('pause')
+ await page.getByText('Sharing enabled').first().waitFor()
+ const client=new Client({name:'Scope test',version:'1'})
+ t.after(()=>client.close())
+ await client.connect(new StreamableHTTPClientTransport(new URL('/mcp',local),{requestInit:{headers:{Authorization:'Bearer '+token}}}))
+ const call=(name,args={})=>client.callTool({name,arguments:args})
+ const ids=async()=>JSON.parse((await call('workspaces')).content[0].text).map(x=>x.id)
+ a.deepEqual(await ids(),[v.id])
+ const {pending}=JSON.parse((await call('read',{workspace:v.id,path:'outside.txt'})).content[0].text)
+ a.ok(pending)
+ await click('limited')
+ await page.locator('[data-act=limited][aria-pressed=true]').waitFor()
+ a.deepEqual(await ids(),[])
+ a.ok((await call('approval_result',{pending})).isError)
+ const reloaded=new Control(JSON.parse(fs.readFileSync(file)))
+ reloaded.pause(false)
+ a.deepEqual(reloaded.locations(c.data.clients[0].id),[])
+ await click('existing');await click('folder');await click('readonly')
+ await click('review');await click('commit')
+ await page.locator('#secret').waitFor({state:'attached'})
+ a.deepEqual(await ids(),[w.id])
+ a.ok((await call('browse',{workspace:v.id,path:'.'})).isError)
+ a.ok(!(await call('browse',{workspace:w.id,path:'.'})).isError)
+})
+
+test('Electron, picker, two live MCP connections, approvals, pause, revoke and removal',{timeout:60000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fp-desktop-')),folder=path.join(dir,'Notes')
+ fs.mkdirSync(folder)
+ fs.writeFileSync(path.join(folder,'note.txt'),'hello world')
+ const packed=process.env.FP_PACKED
+ const app=await _electron.launch({
+  executablePath:packed||require('electron'),chromiumSandbox:true,
+  args:[`--user-data-dir=${dir}/profile`,'--ephemeral-port',...(packed?[]:['.'])],
+  env:{...process.env,HOME:dir,XDG_CONFIG_HOME:dir+'/config',XDG_DATA_HOME:dir+'/data',XDG_CACHE_HOME:dir+'/cache',GDK_BACKEND:'x11',WAYLAND_DISPLAY:'',XDG_SESSION_TYPE:'x11',GTK_USE_PORTAL:'0'}
+ })
+ const clients=[]
+ t.after(async()=>{
+  for(const c of clients)await c.close()
+  await app.close()
+  fs.rmSync(dir,{recursive:true,force:true,maxRetries:3})
+ })
+ const page=await app.firstWindow()
+ page.setDefaultTimeout(6500)
+ const click=act=>page.locator(`[data-act="${act}"]`).first().click()
+ const nav=id=>page.locator(`aside [data-id="${id}"]`).click()
+ await page.getByText('Sharing paused',{exact:false}).first().waitFor()
+ a.equal(await page.title(),'PC Use')
+ const local=await page.evaluate(async()=>(await window.api.invoke('state')).local)
+ a.match(local,/^http:\/\/127\.0\.0\.1:\d+$/)
+ const uri=new URL('/mcp',local)
+ const first=await fetch(uri)
+ a.equal(first.status,401)
+ a.match(first.headers.get('www-authenticate'),/resource_metadata/)
+ await nav('edit')
+ for(const [width,height] of [[860,660],[1180,900]]){
+  // Tiling window managers can ignore BrowserWindow.setContentSize.
+  await page.setViewportSize({width,height})
+  await page.waitForFunction(w=>innerWidth===w,width)
+  a.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&document.querySelector('main').scrollWidth<=document.querySelector('main').clientWidth))
+  if(process.env.FP_SCREENSHOTS)await page.screenshot({path:path.join(process.env.FP_SCREENSHOTS,width+'.png')})
+  if(width===860){
+   await page.locator('[data-act=reset]').focus()
+   for(let i=0;i<7;i++){
+    await page.keyboard.press('Tab')
+    a.ok(await page.evaluate(()=>{
+     const row=document.activeElement.closest('.choice')
+     if(!row)return false
+     const bounds=row.getBoundingClientRect()
+     return bounds.top>=document.querySelector('header').getBoundingClientRect().bottom&&bounds.bottom<=document.querySelector('.actions').getBoundingClientRect().top
+    }),'Keyboard focus must stay between the header and review bar')
+   }
+   await page.keyboard.press('ArrowRight')
+   a.match(await page.locator('#counts').innerText(),/1 needs approval/)
+   await page.keyboard.press('ArrowLeft')
+   await page.locator('#name').focus()
+   await page.evaluate(()=>document.querySelector('main').scrollTop=0)
+  }
+ }
+ await page.locator('#name').fill('Reader')
+ if(process.env.FP_NATIVE==='1'){
+  // Run only inside an isolated Xvfb display.
+  const x=(...args)=>execFileSync('xdotool',args,{timeout:6000,encoding:'utf8'}).trim()
+  await click('pick')
+  const id=x('search','--sync','--onlyvisible','--name','Select a folder to share').split('\n')[0]
+  x('windowfocus',id,'key','ctrl+l')
+  x('type','--delay','12',folder+'/')
+  x('key','Return')
+ }else{
+  await app.evaluate(({dialog},p)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[p]})},folder)
+  await click('pick')
+ }
+ await page.locator('[data-act="folder"]').waitFor()
+ const save=async()=>{
+   await click('review');await click('commit');await page.locator('dialog [data-act=local]').click()
+  const token=await page.locator('#secret code').innerText()
+  await click('close')
+  return {headers:{Authorization:'Bearer '+token}}
+ }
+ await click('readonly')
+ const reader=await save()
+ await click('new')
+ await page.locator('#name').fill('Editor')
+ await click('existing');await click('folder')
+ await page.locator('input[name=modify][value=ask]').check({force:true})
+ const editor=await save()
+ await click('pause')
+ await page.getByText('Sharing enabled',{exact:false}).first().waitFor()
+ const connect=async requestInit=>{
+  const c=new Client({name:'Desktop test',version:'1'})
+  clients.push(c)
+  await c.connect(new StreamableHTTPClientTransport(uri,{requestInit}))
+  return async(name,args={})=>{
+   const out=await c.callTool({name,arguments:args})
+   return out.isError?{error:true}:JSON.parse(out.content[0].text)
+  }
+ }
+ const read=await connect(reader),edit=await connect(editor)
+ const [{id}]=await read('workspaces'),target={workspace:id,path:'note.txt'}
+ const {version}=await read('read',target)
+ a.ok(version)
+ a.ok((await edit('read',target)).error)
+ const change={...target,version,find:'world',text:'there'}
+ a.ok((await read('modify',change)).error)
+ await nav('requests')
+ for(const action of ['deny','approve']){
+  const {pending}=await edit('modify',change)
+  a.ok(pending)
+  await click(action)
+  await page.locator('[data-act="approve"]').waitFor({state:'detached'})
+  const out=await edit('approval_result',{pending})
+  a.ok(action==='approve'?out.updated:out.error)
+ }
+ await click('pause')
+ await page.getByText('Sharing paused',{exact:false}).first().waitFor()
+ a.ok((await read('workspaces')).error)
+ await click('pause')
+ await nav('clients')
+ await page.locator('section').filter({hasText:'Editor'}).locator('[data-act=revoke]').click()
+ await click('revokeNow')
+ await page.locator('dialog').waitFor({state:'hidden'})
+ a.equal((await fetch(uri,editor)).status,401)
+ a.equal((await read('read',target)).text,'hello there')
+ await click('edit')
+ await nav('folders');await click('remove');await click('removeNow')
+ await page.locator('dialog').waitFor({state:'hidden'})
+ await nav('edit')
+ a.equal(await page.locator('[data-act=folder]').count(),0)
+ a.deepEqual(await read('workspaces'),[])
+ await click('pause')
+ await page.getByText('Sharing paused',{exact:false}).first().waitFor()
+ a.equal(fs.readFileSync(path.join(folder,'note.txt'),'utf8'),'hello there')
+})

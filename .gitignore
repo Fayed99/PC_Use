@@ -1,0 +1,17 @@
+node_modules/
+bin/
+dist/
+*.log
+.DS_Store
+HANDOFF.md
+docs/mcp-desktop-*.md
+.firecrawl/
+.env
+.env.*
+.cloudflared/
+*.pem
+*.key
+*.p12
+*.pfx
+access.json*
+oauth-clients.json*

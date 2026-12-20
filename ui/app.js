@@ -1,0 +1,1043 @@
+'use strict'
+const $=s=>document.querySelector(s), modal=$('dialog')
+const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
+const icon=n=>n?`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${window.icons?.[n]||''}</svg>`:''
+const button=(act,title,symbol='',cls='',id='')=>`<button type="button" class="${cls}" data-act="${act}" data-id="${esc(id)}">${icon(symbol)}${esc(title)}</button>`
+const pages={
+ edit:['sliders-horizontal','File access','Set folder permissions for your assistant.'],
+ clients:['plug','Connections','Manage each assistant and its access independently.'],
+ folders:['folders','Workspaces','Adding a folder here does not change connection permissions.'],
+ requests:['clipboard-check','Approvals','Review one-time requests before they run.'],
+ history:['history','Activity','Recent file requests on this computer.'],
+ overview:['layout-dashboard','Overview','Control what your AI assistants can do with files on this PC.'],
+ setup:['settings-2','Server setup','Connect your assistant to this computer.']
+}
+const actions={
+ browse:['folder-open','Browse','List file names, folders and basic details.'],
+ search:['search','Search','Find files by name or, with Read, by content.'],
+ read:['eye','Read text','View UTF-8 text and source files.'],
+ read_image:['image','Read images','Retrieve PNG, JPEG, WebP, GIF, BMP, or SVG images.'],
+ read_binary:['binary','Read binary','Retrieve raw binary file bytes (base64 chunks).'],
+ extract_document:['file-text','Extract documents','Read text from PDF, DOCX, ODT, XLSX, PPTX, HTML, and RTF documents.'],
+ create:['file-plus','Create','Add new files and folders without overwriting.'],
+ write:['file-pen-line','Write','Replace the full contents of an existing file.'],
+ modify:['pencil-line','Modify','Replace a specific passage in an existing file.'],
+ copy_file:['copy','Copy files','Copy text and binary files without overwriting.'],
+ move_file:['folder-input','Move files','Move files between folders or workspaces without overwriting.'],
+ rename_file:['text-cursor-input','Rename','Rename files and folders in place without overwriting.'],
+ delete:['trash-2','Delete','Move a UTF-8 text file to Trash.'],
+ execute_command:['terminal','Run commands','Execute terminal commands inside the folder. Always requires desktop approval.']
+}
+const alwaysAsk=['execute_command']
+const presets={
+ readonly:{browse:'allow',search:'allow',read:'allow',read_image:'allow',extract_document:'allow'},
+ readwrite:{browse:'allow',search:'allow',read:'allow',read_image:'allow',read_binary:'allow',extract_document:'allow',create:'allow',write:'allow',modify:'allow',copy_file:'allow',move_file:'allow',rename_file:'allow',delete:'ask'},
+ full:{browse:'allow',search:'allow',read:'allow',read_image:'allow',read_binary:'allow',extract_document:'allow',create:'allow',write:'allow',modify:'allow',copy_file:'allow',move_file:'allow',rename_file:'allow',delete:'ask',execute_command:'ask'}
+}
+const keys=Object.keys(actions),emptyRule=()=>Object.fromEntries(keys.map(k=>[k,'off']))
+let state,page='overview',draft,current,rule,timer,draftBase,editingLimits=false
+function draftSnapshot(name=draft.name){
+ const entries=Object.keys(draft.rules).sort().map(id=>[id,...keys.map(op=>draft.rules[id][op])])
+ return JSON.stringify([name,draft.whole,entries,entries.length?null:keys.map(op=>rule[op])])
+}
+const draftChanged=()=>draftSnapshot()!==draftBase
+const reset=()=>{draft={name:'My assistant',rules:{},whole:false};current=null;rule=emptyRule();draftBase=draftSnapshot()}
+reset()
+const stamp=t=>new Date(t).toLocaleString([],{dateStyle:'medium',timeStyle:'short'})
+const notice=msg=>{clearTimeout(timer);$('#message').textContent=msg;timer=setTimeout(()=>$('#message').textContent='',5000)}
+function show(title,html,accept='',act='',id='',cancel=accept?'Cancel':'Close'){
+ modal.innerHTML=`<h1 id="dialogTitle">${esc(title)}</h1><div class="space">${html}</div><p class="problem" role="alert"></p><div class="buttons end"><button type="button" autofocus data-act="close">${esc(cancel)}</button>${accept?button(act,accept,'',act==='discard'?'danger':'primary',id):''}</div>`
+ if(!modal.open)modal.showModal()
+ else modal.querySelector('[autofocus]')?.focus({preventScroll:true})
+ modal.scrollTop=0
+}
+function empty(symbol,title,desc,btn=''){return `<section class="panel empty">${icon(symbol)}<h2>${esc(title)}</h2><p>${esc(desc)}</p>${btn}</section>`}
+const pick=()=>button('pick','Add folder','plus','pick')
+const add=()=>button('new','New connection','plus','primary')
+const webProviders=['ChatGPT','Gemini','Claude']
+const providers=[...webProviders,'Other']
+const providerMeta={
+ ChatGPT:{
+  path:'Choose + → Add custom MCP server.',
+  callback:'Check that the callback belongs to ChatGPT.'
+ },
+ Gemini:{
+  path:'Choose Custom apps → Add a custom app.',
+  callback:'Check that the callback belongs to Google / Gemini.'
+ },
+ Claude:{
+  path:'Choose + Add → Add custom connector.',
+  callback:'Check that the callback belongs to Claude.'
+ },
+ Other:{
+  custom:true,
+  path:'Open your MCP client or agent settings and add a Streamable HTTP MCP server.',
+  callback:'Check that the callback belongs to your client or agent.'
+ }
+}
+const store={
+ get(k){try{return sessionStorage.getItem('pcuse:'+k)}catch{return null}},
+ set(k,v){try{if(v==null||v==='')sessionStorage.removeItem('pcuse:'+k);else sessionStorage.setItem('pcuse:'+k,String(v))}catch{}}
+}
+const cleanError=err=>String(err?.message||err||'Something went wrong.').replace(/^Error invoking remote method.*?Error: /,'')
+const localBase=()=>state?.local&&/^http:\/\/127\.0\.0\.1:\d+$/.test(state.local)?state.local:'http://127.0.0.1:47663'
+const localHost=()=>localBase().replace(/^http:\/\//,'')
+const shortcuts=()=>`<div class="buttons shortcuts" role="group" aria-label="Open connector settings in your browser">${webProviders.map(p=>button('connector','Open '+p,'link-2','small',p)).join('')}</div>`
+const help=()=>webProviders.map(p=>button('help',p+' guide','link-2','small text',p)).join('')
+const hasAccess=c=>Object.values(c.rules).some(r=>Object.values(r).some(v=>v==='ask'||v==='allow'))
+const permanent=()=>Boolean(state?.origin&&!new URL(state.origin).hostname.endsWith('.trycloudflare.com'))
+const selection=()=>state.folders.find(w=>w.id===current)
+function editClient(c){
+ draft=structuredClone(c)
+ current=null;rule=emptyRule()
+ if(c.whole){rule=Object.values(draft.rules)[0]||emptyRule();draft.rules={all:rule}}
+ else if(Object.keys(c.rules).length)selectFolder(Object.keys(c.rules)[0])
+ draftBase=draftSnapshot()
+ page='edit'
+}
+function openEditor(id){
+ if(!id){reset();page='edit'}
+ else{
+  const c=state.clients.find(v=>v.id===id)
+  if(!c)throw Error('This connection no longer exists.')
+  editClient(c)
+ }
+}
+function savedScope(){
+ if(state.clients.length===1)editClient(state.clients[0])
+ else reset()
+}
+function broadNotice(except){
+ return state.clients.filter(c=>c.whole&&c.id!==except).map(c=>`<div class="warn"><div><strong>${esc(c.name)} has whole-computer permission.</strong> Adding a workspace does not restrict it.</div>${button('edit','Edit access','sliders-horizontal','small',c.id)}</div>`).join('')
+}
+function selectFolder(id){
+ current=id
+ if(!draft.rules[id])draft.rules[id]=Object.keys(draft.rules).length?emptyRule():structuredClone(rule)
+ rule=draft.rules[id]
+}
+function counts(){
+ const n=v=>keys.filter(k=>rule[k]===v).length
+ return `<span class="allow">${icon('check')}${n('allow')} allowed</span><span class="ask">${icon('clock-3')}${n('ask')} need${n('ask')===1?'s':''} approval</span><span>${icon('x')}${n('off')} off</span>`
+}
+function limitsCard(){
+ const lim=state.limits||{textMB:1,imageMB:10,binaryMB:4,docMB:20,copyMB:4096}
+ const copyLabel=lim.copyMB===0?'Unlimited':`${lim.copyMB} MB`
+ if(!editingLimits){
+  return `<section class="panel pad limits-panel" aria-labelledby="limits-heading">
+   <div class="bar">
+    <div><h2 id="limits-heading">${icon('hard-drive')} File size limits</h2><small>Applies to all assistants. Same-workspace moves are always instant with no size limit.</small></div>
+    ${button('editLimits','Edit limits','sliders-horizontal','small')}
+   </div>
+   <div class="limits-summary space">
+    <span class="tag">Text: ${esc(lim.textMB)} MB</span>
+    <span class="tag">Images: ${esc(lim.imageMB)} MB</span>
+    <span class="tag">Binary: ${esc(lim.binaryMB)} MB</span>
+    <span class="tag">Documents: ${esc(lim.docMB)} MB</span>
+    <span class="tag">Copy / cross-move: ${esc(copyLabel)}</span>
+   </div>
+  </section>`
+ }
+ return `<section class="panel pad limits-panel" aria-labelledby="limits-heading">
+  <div class="bar">
+   <div><h2 id="limits-heading">${icon('hard-drive')} File size limits</h2><small>Edit maximum file sizes (MB). Set Copy / cross-workspace move to 0 for unlimited.</small></div>
+  </div>
+  <div class="limits-grid space">
+   <label class="field" for="lim-text">Text files (MB)<input type="number" id="lim-text" min="1" max="64" value="${esc(lim.textMB)}"><small>1–64 MB (read, write, modify)</small></label>
+   <label class="field" for="lim-image">Images (MB)<input type="number" id="lim-image" min="1" max="100" value="${esc(lim.imageMB)}"><small>1–100 MB (read_image)</small></label>
+   <label class="field" for="lim-binary">Binary chunks (MB)<input type="number" id="lim-binary" min="1" max="50" value="${esc(lim.binaryMB)}"><small>1–50 MB per chunk</small></label>
+   <label class="field" for="lim-doc">Documents (MB)<input type="number" id="lim-doc" min="1" max="200" value="${esc(lim.docMB)}"><small>1–200 MB (PDF, DOCX, etc.)</small></label>
+   <label class="field" for="lim-copy">Copy / cross-move (MB)<input type="number" id="lim-copy" min="0" max="1048576" value="${esc(lim.copyMB)}"><small>0 = unlimited (default 4096)</small></label>
+  </div>
+  <div class="buttons space">${button('saveLimits','Save limits','check','primary small')}${button('cancelLimits','Cancel','','small')}${button('resetLimits','Reset defaults','','text small')}</div>
+ </section>`
+}
+function editor(){
+ const whole=draft.whole
+ const scope=`<div class="scope" role="group" aria-label="Access scope">${[['limited','Selected folders','folder',!whole],['whole','Whole computer','monitor',whole]].map(([act,label,symbol,on])=>`<button type="button" data-act="${act}" aria-pressed="${on}">${icon(symbol)}${label}</button>`).join('')}</div>`
+ const list=Object.keys(draft.rules).map(id=>state.folders.find(w=>w.id===id)).filter(Boolean)
+ const available=state.folders.filter(w=>!list.includes(w))
+ const roots=draft.volumes?.length?draft.volumes.map(v=>v.root):state.volumes
+ const choose=available.length?button('existing','Saved folders','folders','text'):''
+ const locations=whole?`<div class="warn">${icon('shield-alert')}<div><strong>Whole computer: ${esc(roots.join(', ')||'no available volumes')}</strong><br>This can expose personal files. Only grant the actions this assistant needs.</div></div>`:
+ list.length?`<div class="folders">${list.map(w=>button('folder',w.name+(w.available?'':' · unavailable'),'folder',w.id===current?'selected':'',w.id)).join('')}${choose}${pick()}</div>
+ <div class="bar folderpath"><small>${esc(selection()?.root)}</small>${button('detach','Remove from rule','x','small text')}</div>`:
+  `<div class="folderPrompt"><span class="item-icon">${icon('folder-plus')}</span><div><strong>Choose a folder to share</strong><small>Only selected folders and their contents are included.</small></div><div class="buttons">${choose}${pick()}</div></div>`
+ const rows=keys.map(k=>{
+ const [symbol,title,desc]=actions[k]
+ const opts=alwaysAsk.includes(k)
+  ?[['off','Off'],['ask','Ask every time']].map(([v,label])=>`<label class="choice"><input type="radio" name="${k}" value="${v}" ${rule[k]===v?'checked':''}><span>${label}</span></label>`).join('')+'<span class="choice choice-locked" aria-hidden="true">Approval only</span>'
+  :[['off','Off'],['ask','Ask every time'],['allow','Allow']].map(([v,label])=>`<label class="choice"><input type="radio" name="${k}" value="${v}" ${rule[k]===v?'checked':''}><span>${label}</span></label>`).join('')
+  return `<div class="rule ${k}">${icon(symbol)}<div><strong>${title}</strong><small id="${k}-hint">${desc}</small></div>
+ <div class="choices" role="radiogroup" aria-label="${title}" aria-describedby="${k}-hint">${opts}</div></div>`
+ }).join('')
+ const saved=state.clients.find(c=>c.id===draft.id)
+ const hint=saved?.whole?'Choosing Selected folders removes whole-computer access immediately.':saved&&!Object.keys(saved.rules).length?'No access granted. Pick a preset or toggle permissions, then review and save.':saved?'Review and save to apply permission changes.':'New connection. Pick a folder and a preset (like Read only), then save.'
+ const noRuleYet=Object.keys(draft.rules).length&&!Object.values(rule).some(v=>v==='allow'||v==='ask')
+  return `${broadNotice(draft.id)}<section class="panel pad config">
+   <h2>Connection &amp; scope</h2>
+  ${!saved&&state.clients.length>1?`<div class="bar existing-access"><p>Changing an existing connection?</p>${button('nav','Choose connection','plug','text small','clients')}</div>`:''}
+  <small>${esc(hint)}</small>
+ <div class="setup"><label class="field" for="name">Connection name<span class="input">${icon('plug')}<input type="text" maxlength="64" id="name" value="${esc(draft.name)}" placeholder="e.g. Claude" required></span></label>
+ <div class="field">Access scope${scope}</div></div>${locations}</section>
+ <section class="panel permissions"><div class="bar"><h2>${current&&!whole?'Permissions for '+esc(selection()?.name):'File permissions'}</h2><div class="buttons">${button('readonly','Read only','eye','small')}${button('readwrite','Read & write','file-pen-line','small')}${button('full','Full (+ Terminal)','terminal','small')}${button('reset','Turn all off','lock-keyhole','small')}</div></div>${noRuleYet?'<div class="pad-hint"><small>All permissions are currently off. Click <strong>Read only</strong>, <strong>Read &amp; write</strong>, or <strong>Full (+ Terminal)</strong> above — or toggle individual rows below.</small></div>':''}${rows}</section>
+ ${limitsCard()}
+ <div class="actions"><div id="counts" role="status" aria-label="Current permissions">${counts()}</div>${button('review','Review access','arrow-right','primary')}</div>`
+}
+function summary(client){
+ if(client.whole&&!client.rules.all)return summary({...client,rules:{all:Object.values(client.rules)[0]||emptyRule()}})
+ return Object.entries(client.rules).map(([id,r])=>{
+ const w=state.folders.find(x=>x.id===id)||client.volumes?.find(x=>x.id===id)
+ const ops=value=>keys.filter(k=>r[k]===value).map(k=>actions[k][1]).join(', ')||'None'
+ return `<div class="summary"><h3>${icon(id==='all'?'monitor':'folder')}${esc(id==='all'?'Whole computer':w?.name||'Unavailable folder')}</h3><small class="path">${esc(id==='all'?(client.volumes?.length?client.volumes.map(v=>v.root):state.volumes).join(', '):w?.root)}</small><dl>${[['allow','Allowed'],['ask','Ask every time'],['off','Off']].map(([v,title])=>`<dt class="${v}">${title}</dt><dd>${ops(v)}</dd>`).join('')}</dl></div>`
+ }).join('')
+}
+function clients(){
+  return `<div class="bar space"><h2>Saved connections <span class="tag">${state.clients.length}</span></h2>${add()}</div>${webStatus()}`+
+  (state.clients.length?state.clients.map(c=>`<section class="panel pad connection"><div class="bar"><div class="item-title"><span class="item-icon">${icon('plug')}</span><div><h2>${esc(c.name)}</h2><small>${c.last?'Last request '+stamp(c.last):'No authenticated requests yet'}</small></div></div><div class="buttons"><span class="tag ${hasAccess(c)&&c.whole?'ask':''}">${!hasAccess(c)?'No file access':c.whole?'Whole computer':'Selected folders'}</span>${button('edit','Edit access','sliders-horizontal','small',c.id)}</div></div><div class="connection-rules">${summary(c)||'<p>No folders assigned</p>'}</div><div class="connection-footer">${options(c)}${button('revoke','Revoke','unplug','danger text small',c.id)}</div></section>`).join(''):empty('plug','No connections yet','Create a connection to choose folders and set file permissions.'))
+}
+function options(c){
+ if(!hasAccess(c))return `<div class="warn"><div><strong>No file access.</strong> Enable Read only in one click or edit permissions before connecting.</div>${Object.keys(c.rules).length?button('quickRead','Enable Read only','eye','primary small',c.id):button('edit','Edit access','sliders-horizontal','primary small',c.id)}</div>`
+ if(!state.local||state.error)return '<p>Open Server setup to check the local server.</p>'
+ const ready=state.web?.phase==='ready'
+ return `<div class="buttons">${permanent()?button('pair','Get pairing code','link-2','primary',c.id):''}${button('web',ready?'Get temporary code':'Start temporary setup','globe',permanent()?'':'primary',c.id)}${button('local','Create local key','key-round','',c.id)}${!permanent()?button('setupRouteNav','Set up a permanent connection','link-2','text','permanent'):''}</div>
+ <small class="routeHint">Temporary (recommended): no domain needed, URL changes on restart. Permanent: keeps one URL using your own domain and a named tunnel. Local key: for apps on this PC.</small>`
+}
+function webStatus(){
+ const web=state.web
+ if(!web||web.phase==='off')return ''
+ if(web.phase==='error')return `<div class="warn" role="alert">${icon('shield-alert')}<div><strong>Temporary connection stopped</strong><br>${esc(web.detail)}</div></div>`
+ const ready=web.phase==='ready'
+ return `<section class="panel pad web"><div class="bar"><h2>${icon('globe')} ${ready?'Temporary connection verified':esc(web.detail)}</h2>${button('webStop',ready?'Stop connection':'Cancel setup','x','small')}</div>${ready?`${copyField('webURL','MCP URL',web.origin+'/mcp')}<small>Keep PC Use open while connected. Stopping or restarting creates a new URL.</small>`:'<p role="status">Waiting for Cloudflare to publish and verify your address. This can take 1–2 minutes.</p>'}</section>`
+}
+function folders(){
+  return `<div class="bar space"><h2>Saved folders <span class="tag">${state.folders.length}</span></h2>${pick()}</div>`+(state.folders.length?`<section class="panel">${state.folders.map(w=>`<div class="row"><div class="item-title"><span class="item-icon">${icon('folder')}</span><div><h3>${esc(w.name)}</h3><small class="path">${esc(w.root)}</small><small>${w.available?'Assigned to '+state.clients.filter(c=>c.rules[w.id]).length+' connections':'Unavailable. Remove and select again.'}</small></div></div><div class="buttons">${button('rename','Rename','','small',w.id)}${button('remove','Remove','','danger small',w.id)}</div></div>`).join('')}</section>`:empty('folders','No folders selected','Use Add folder to select a folder with your system file picker.'))
+}
+function requests(){
+  return state.pending.map(r=>`<section class="panel pad approval"><div class="bar"><div class="item-title"><span class="item-icon ask">${icon(actions[r.op]?.[0]||'clipboard-check')}</span><div><h2>${esc(actions[r.op]?.[1]||'Get version for '+r.forOperation)}</h2><small>Requested by ${esc(r.client)}</small></div></div><span class="tag ask">${icon('clock-3')} Expires ${stamp(r.expires)}</span></div><p class="request-path">${esc(r.workspace)} / <bdi>${esc(r.path)}</bdi></p>
+ ${r.op==='delete'?'<div class="warn">Move this file to Trash or Recycle Bin?</div>':''}
+ ${r.op==='execute_command'?`<div class="warn">Run this terminal command inside ${esc(r.workspace)}/${esc(r.cwd||'.')}?</div><pre>$ ${esc(r.command)}</pre>`:''}
+ ${r.destination?`<p>Destination: ${r.destWorkspace?esc(r.destWorkspace)+' / ':''}<bdi>${esc(r.destination)}</bdi></p>`:''}
+ ${r.newName?`<p>New name: <bdi>${esc(r.newName)}</bdi></p>`:''}
+ ${r.folder?'<p>Create an empty folder.</p>':''}
+ ${r.query?`<p>Search ${r.content?'contents':'names'} for “${esc(r.query)}”</p>`:''}
+ ${r.diff?`<pre>${esc(r.diff)}</pre>`:''}
+  <div class="buttons approval-actions">${button('deny','Deny','x','',r.key)}${button('approve','Approve once','check','primary',r.key)}</div></section>`).join('')||empty('check-check','Nothing waiting','Actions set to Ask every time appear here for two minutes.')
+}
+function history(limit=1000){
+ return state.log.length?`<section class="panel event-list">${state.log.slice(0,limit).map(r=>`<div class="row event"><div class="item-title"><span class="item-icon">${icon(actions[r.op]?.[0]||'activity')}</span><div><h3>${esc(actions[r.op]?.[1]||r.op)} <span class="muted">by ${esc(r.client)}</span></h3><small>${esc(r.workspace)} / <bdi>${esc(r.path)}</bdi></small></div></div><div class="event-result"><strong class="tag ${['Allowed','Approved','Completed before cancellation'].includes(r.outcome)?'outcome':r.outcome==='Pending'?'ask':'muted'}">${esc(r.outcome)}</strong><small>${stamp(r.time)}</small></div></div>`).join('')}</section>`:empty('history','No activity yet','File requests and their outcomes will appear here.')
+}
+const sharingUnavailable=()=>!state.local||state.error
+const sharingName=()=>sharingUnavailable()?'Sharing unavailable':state.paused?'Sharing paused':'Sharing enabled'
+const sharingButton=(cls='')=>sharingUnavailable()?button('nav','Server setup','settings-2',cls,'setup'):button('pause',state.paused?'Resume sharing':'Pause sharing',state.paused?'play':'pause',cls)
+function roadmap(){
+ const hasFolder=state.folders.length>0||state.clients.some(c=>c.whole)
+ const hasConn=state.clients.some(hasAccess)
+ const firstNoAccess=state.clients.find(c=>!hasAccess(c)&&Object.keys(c.rules).length)
+ const hasLink=Boolean(permanent()||state.web?.phase==='ready'||state.clients.some(c=>c.last))
+ const isLive=!sharingUnavailable()&&!state.paused
+ const steps=[
+  {
+   done:hasFolder,
+   title:'Choose a folder to share',
+   desc:'Pick a folder on this PC that your AI assistant can access (start with a test folder).',
+   action:hasFolder?button('nav','Manage folders','folder','text small','folders'):button('pick','Add folder','plus','primary small')
+  },
+  {
+   done:hasConn,
+   title:'Create a connection & permissions',
+   desc:'Choose Read only, Read & write, or custom permissions for your assistant.',
+   action:hasConn
+    ?button('nav','Manage connections','plug','text small','clients')
+    :(firstNoAccess
+      ?button('quickRead','Enable Read only','eye','primary small',firstNoAccess.id)+button('edit','Edit access','sliders-horizontal','small',firstNoAccess.id)
+      :button('new','Create connection','plus',hasFolder?'primary small':'small'))
+  },
+  {
+   done:hasLink,
+   title:'Connect your AI assistant',
+   desc:'Use a Temporary connection (instant, no domain) or a Permanent connection (Tailscale Funnel or Cloudflare).',
+   action:button('nav',hasLink?'Open Server setup':'Set up connection','settings-2',hasConn&&!hasLink?'primary small':'small','setup')
+  },
+  {
+   done:isLive,
+   title:'Resume sharing',
+   desc:'Turn on sharing once paired so your assistant can use its allowed file tools.',
+   action:isLive?'':sharingButton(hasConn&&hasLink?'primary small':'small')
+  }
+ ]
+ const doneCount=steps.filter(s=>s.done).length
+ if(doneCount===steps.length)return ''
+ const nextIdx=steps.findIndex(s=>!s.done)
+ return `<section class="panel pad roadmap" aria-labelledby="roadmap-title">
+  <div class="bar">
+   <div><h2 id="roadmap-title">${icon('list-checks')} Quick start roadmap</h2><small>Follow these 4 steps to connect your AI assistant to this computer.</small></div>
+   <span class="tag ${doneCount?'accent':''}">${doneCount} / ${steps.length} complete</span>
+  </div>
+  <ol class="roadmap-list space">
+   ${steps.map((s,i)=>`<li class="roadmap-item ${s.done?'is-done':i===nextIdx?'is-active':''}">
+    <span class="step-num ${s.done?'is-done':i===nextIdx?'is-active':''}" aria-hidden="true">${s.done?icon('check'):i+1}</span>
+    <div class="roadmap-copy"><strong>${esc(s.title)}</strong><small>${esc(s.desc)}</small></div>
+    <div class="buttons">${s.action}</div>
+   </li>`).join('')}
+  </ol>
+ </section>`
+}
+function overview(){
+  const unavailable=sharingUnavailable(),live=!unavailable&&!state.paused
+ const pending=state.pending.length
+ const publicURL=permanent()?state.origin+'/mcp':null
+ const readyTemp=state.web?.phase==='ready'
+ const stats=[
+   ['clipboard-check',pending,'Pending approvals','requests'],
+   ['plug',state.clients.length,'Saved connections','clients'],
+   ['folder',state.folders.length,'Saved folders','folders']
+ ]
+  return `<section class="sharing-console ${unavailable?'is-offline':live?'is-live':''}" aria-labelledby="sharing-title">
+   <div class="console-copy"><div class="console-kicker"><i class="dot"></i> File sharing</div><h2 id="sharing-title">${sharingName()}</h2>
+   <p>${unavailable?'Open Server setup to check the local server.':live?'Assistants can request only what their saved permissions allow.':'Assistants can still sign in, but file requests are blocked until you resume sharing.'}</p>
+   <div class="buttons">${state.clients.some(hasAccess)||live||unavailable?sharingButton('primary'):add()}${!unavailable?button('nav','Server setup','settings-2','','setup'):''}</div></div>
+   <div class="console-map" aria-hidden="true">
+    <div class="relay"><span>${icon('bot')}</span><b>Assistants</b></div><div class="trace"></div>
+    <div class="relay gate"><span>${icon(unavailable?'shield-alert':live?'shield-check':'shield-x')}</span><b>${unavailable?'Offline':live?'Permissions':'Blocked'}</b></div>
+    <div class="trace far"></div><div class="relay"><span>${icon('monitor')}</span><b>This PC</b></div>
+   </div>
+  </section>
+  ${roadmap()}
+  <section class="stats" aria-label="At a glance">${stats.map(([symbol,value,label,id])=>`<button type="button" class="stat" data-act="nav" data-id="${id}"><span class="item-icon ${id==='requests'&&value?'ask':''}">${icon(symbol)}</span><span class="stat-copy"><small>${label}</small><strong>${value}</strong></span>${icon('chevron-right')}</button>`).join('')}</section>
+  <div class="dashboard-grid"><section class="panel activity-panel"><div class="section-heading"><h2>Recent activity</h2>${button('nav','View all','arrow-right','text small','history')}</div>${history(4)}</section>
+  <section class="panel route-list"><div class="section-heading"><h2>Server &amp; connections</h2>${button('nav','Manage','arrow-right','text small','setup')}</div>
+  <div class="route">${icon('monitor')}<div><h3>Local server</h3><p>${state.local?esc(state.local+'/mcp'):'Not listening'}</p></div><span class="tag ${state.local?'outcome':'denied'}">${state.local?'Online':'Offline'}</span></div>
+ <div class="route">${icon('link-2')}<div><h3>Permanent connection</h3><p>${publicURL?esc(publicURL):'Not configured'}</p></div></div>
+ <div class="route">${icon('globe')}<div><h3>Temporary connection</h3><p>${readyTemp?esc(state.web.origin+'/mcp'):'Not running'}</p></div></div>
+  </section></div>`
+}
+let setupClient='',setupRoute='temporary',setupRouteChosen=false,setupProvider='ChatGPT',permMethod='tailscale'
+let originDraft='',originDirty=false,originError=''
+let checkedLink=false,linkStatus='',linkTone=''
+let localOpen=false,verifyOpen=false,aiPreviewOpen=false,setupSnapshot=''
+
+function hydrateSetupPreferences(){
+ const savedRoute=store.get('setupRoute')
+ if(savedRoute==='temporary'||savedRoute==='permanent'){setupRoute=savedRoute;setupRouteChosen=true}
+ else setupRoute=permanent()&&state.web?.phase!=='ready'?'permanent':'temporary'
+ const savedProvider=store.get('setupProvider')
+ if(providers.includes(savedProvider))setupProvider=savedProvider
+ const savedClient=store.get('setupClient')
+ if(savedClient)setupClient=savedClient
+ const savedOrigin=store.get('originDraft')
+ if(savedOrigin!==null){originDraft=savedOrigin;originDirty=true}
+ else originDraft=permanent()?state.origin:''
+ localOpen=store.get('localOpen')==='1'
+ verifyOpen=store.get('verifyOpen')==='1'
+}
+
+function setupRenderKey(){
+ const clients=state.clients.filter(hasAccess).map(c=>`${c.id}:${c.name}:${c.whole?1:0}:${Object.keys(c.rules).length}`).join('|')
+ return JSON.stringify([state.local||'',state.error||'',state.paused,state.origin||'',state.web?.phase||'',state.web?.detail||'',state.web?.origin||'',clients])
+}
+
+const failureNotes={
+ offline:'Current issue: The local PC Use server is currently offline or unreachable on the loopback port.',
+ 'temp-failed':'Current issue: Starting or verifying the built-in temporary Cloudflare Quick Tunnel failed or stopped.',
+ 'origin-invalid':'Current issue: The permanent HTTPS address I entered was rejected by PC Use URL validation.',
+ 'permanent-verify-failed':'Current issue: PC Use could not verify my permanent HTTPS link (/mcp challenge or OAuth discovery).',
+ 'pair-failed':'Current issue: Preparing a pairing code or verifying the web link before pairing failed.'
+}
+
+function aiHelpBrief({route='temporary',stage='setup',provider=setupProvider,failure=''}={}){
+ const local=localBase(),hostPort=localHost()
+ const isPerm=route==='permanent'
+ const chosenProvider=providers.includes(provider)?provider:'a web AI assistant'
+ const serverState=state?.local&&!state?.error?'online':'offline'
+ const sharingState=state?.paused?'paused':'enabled'
+ const routeStatus=isPerm
+  ?(permanent()?(checkedLink?'permanent address saved and verified':'permanent address saved, not yet verified'):'no permanent address saved yet')
+  :(state?.web?.phase==='ready'?'temporary tunnel verified and ready':state?.web?.phase==='error'?'temporary tunnel failed or stopped':state?.web?.phase==='starting'||state?.web?.phase==='checking'?'temporary tunnel starting or verifying':'temporary tunnel not started yet')
+ const issueLine=failure&&failureNotes[failure]?`\n${failureNotes[failure]}\n`:''
+ const routeGuidance=isPerm
+  ?`Route details (permanent Cloudflare Named Tunnel):
+- Confirm my operating system and verify my domain is active in Cloudflare DNS before creating routes.
+- Check for an existing cloudflared connector on this PC before proposing a new one.
+- Tunnel route: publish an unused subdomain on my domain, leave the Path blank, choose service type HTTP, and point it to ${hostPort} (do not append /mcp to the tunnel service URL).
+- Save the HTTPS origin in PC Use Server setup, then run Check link.
+- Verification expectations: /mcp returns HTTP 401 with a resource_metadata challenge; /.well-known/oauth-protected-resource/mcp and /.well-known/oauth-authorization-server return HTTP 200 JSON with my HTTPS origin (no HTML login pages, challenges, or redirects).`
+  :`Route details (temporary Cloudflare Quick Tunnel):
+- PC Use starts and verifies its own built-in temporary tunnel when I click Start temporary setup. Do not start a second tunnel or modify DNS.
+- Keep PC Use running while using the temporary connection; restarting the tunnel creates a new URL that must be updated in ${chosenProvider}.`
+ const troubleHint=failure
+  ?`\nTroubleshooting goal: diagnose the current issue step by step (for example local port availability, network/firewall/DNS propagation, tunnel connector health, service URL format, or OAuth discovery rules) and tell me the exact next check or fix.`
+  :(stage==='pair'?`\nGoal right now: help me finish adding the /mcp URL with OAuth in ${chosenProvider}, complete the PC Use pairing page, and run a safe read-only test.`:`\nGoal right now: walk me through the remaining steps to connect ${chosenProvider} and run a safe read-only test.`)
+ return `Help me connect ${chosenProvider} to the PC Use desktop app using a ${isPerm?'permanent Cloudflare Named Tunnel':'temporary Cloudflare Quick Tunnel'}.
+
+Current status (safe summary):
+- Local loopback endpoint: ${local}/mcp (${serverState})
+- Selected route: ${isPerm?'Permanent connection':'Temporary connection'} (${routeStatus})
+- File sharing: ${sharingState}${issueLine}
+How to help (works in ordinary chat or as a local agent):
+- If you are an ordinary chat assistant without access to my PC: ask one short question at a time, give me exact commands or clicks to run myself, and interpret what I report back without claiming you verified my PC.
+- If you are an agent with local tools: check status safely before suggesting changes (for example confirming ${local}/mcp returns HTTP 401 locally without a token), and never modify DNS, install services, or edit files without my approval.
+
+${routeGuidance}${troubleHint}
+
+Privacy and safety boundaries:
+- Never ask for or display my passwords, local keys, pairing codes, tunnel tokens, private file paths, or file contents.
+- I will choose folder permissions (starting with a disposable test folder and Read only), sign in to Cloudflare or ${chosenProvider} myself, enter the single-use pairing code only on my own PC Use pairing page, and resume sharing only when ready.
+- Give me the exact next step.`
+}
+
+function aiHelpCard({route,stage='setup',provider=setupProvider,failure='',key='aiHelpBrief',compact=false}={}){
+ const alert=Boolean(failure&&failureNotes[failure])
+ const title=alert
+  ?(route==='permanent'?'Need help fixing your permanent connection?':'Need help fixing your temporary connection?')
+  :(stage==='pair'?'Need help finishing pairing?':`Get AI help with ${route==='permanent'?'permanent':'temporary'} setup`)
+ const intro=alert
+  ?'Copy this troubleshooting prompt into any AI chat or local agent. It describes only the current failure type — no secrets, hostnames, paths, identifiers, or raw errors.'
+  :'Copy this prompt into an ordinary AI chat or an agent with terminal access. No secrets, pairing codes, local keys, file paths, connection names, hostnames, or raw errors are included.'
+ const brief=aiHelpBrief({route,stage,provider,failure})
+ return `<section class="panel pad ai-help ${alert?'is-alert':''} ${compact?'is-compact':''}" aria-labelledby="${key}-title">
+  <div class="ai-help-head">
+   <span class="item-icon ${alert?'ask':''}">${icon(alert?'shield-alert':'bot')}</span>
+   <div><h3 id="${key}-title">${esc(title)}</h3><p>${esc(intro)}</p></div>
+  </div>
+  <div class="ai-help-actions">
+   ${copyButton(key,alert?'troubleshooting AI prompt':'AI help prompt',alert?'primary small':'small')}
+   <span class="tag">${alert?'Troubleshooting context':'Ordinary chat or agent'}</span>
+  </div>
+  <details class="agent-help" id="details-${key}" ${!compact&&aiPreviewOpen?'open':''}><summary>Preview prompt before copying</summary><pre id="${key}">${esc(brief)}</pre></details>
+ </section>`
+}
+
+function providerSwitcher(inModal=false){
+ const act=inModal?'modalProvider':'setupProvider'
+ return `<div class="provider-bar"><span class="field-label" id="${inModal?'modal-':''}provider-label">Choose your assistant</span>
+  <div class="scope provider-tabs" role="group" aria-labelledby="${inModal?'modal-':''}provider-label">${providers.map(p=>`<button type="button" data-act="${act}" data-id="${p}" aria-pressed="${setupProvider===p}">${esc(p)}</button>`).join('')}</div></div>`
+}
+
+function providerGuide(provider,inModal=false){
+ const p=providers.includes(provider)?provider:'ChatGPT'
+ const meta=providerMeta[p]
+ if(meta.custom){
+  return `<div class="provider-panel">
+   <ol class="compact-steps">
+    <li>${esc(meta.path)} (Works with Cursor, VS Code, Windsurf, Antigravity, OpenCode, or any MCP-compatible agent.)</li>
+    <li>Paste your full URL ending in <code class="inline">/mcp</code> and select <strong>OAuth</strong> if prompted — or use a <strong>Local key</strong> under <em>Local app &amp; advanced options</em> for Bearer token auth on this PC.</li>
+    <li>On the <strong>PC Use pairing page</strong>, check the browser address matches your link. ${esc(meta.callback)} Enter your 5-minute single-use pairing code — never paste it into chat.</li>
+   </ol>
+   ${inModal?'':'<small>Any client supporting MCP Streamable HTTP with OAuth 2.1 (PKCE) or Bearer tokens can connect.</small>'}
+  </div>`
+ }
+ return `<div class="provider-panel">
+  <ol class="compact-steps">
+   <li>Click <strong>Open ${esc(p)}</strong> below. ${esc(meta.path)}</li>
+   <li>Paste your full URL ending in <code class="inline">/mcp</code> and select <strong>OAuth</strong> if prompted.</li>
+   <li>On the <strong>PC Use pairing page</strong>, check the browser address matches your link. ${esc(meta.callback)} Enter your 5-minute single-use pairing code — never paste it into chat.</li>
+  </ol>
+  <div class="buttons">${button('connector','Open '+p,'link-2','small',p)}${button('help',p+' official guide','link-2','small text',p)}</div>
+  ${inModal?'':'<small>Providers control sign-in, plan eligibility, and workspace policies.</small>'}
+ </div>`
+}
+
+function stepCard({num,title,status='',tone='',stateClass='',body}){
+ return `<li class="panel pad step-card ${stateClass}">
+  <div class="step-head">
+   <span class="step-num ${stateClass}" aria-hidden="true">${stateClass==='is-done'?icon('check'):num}</span>
+   <h3><span class="sr-only">Step ${num}: </span>${esc(title)}</h3>
+   ${status?`<span class="tag ${tone}">${esc(status)}</span>`:''}
+  </div>
+  <div class="step-body">${body}</div>
+ </li>`
+}
+
+function connectionScopeSummary(c){
+ if(!c)return ''
+ const folderCount=Object.keys(c.rules).length
+ const allowsWrite=Object.values(c.rules).some(r=>['create','write','modify','delete','copy_file','move_file','rename_file','execute_command'].some(op=>r[op]&&r[op]!=='off'))
+ const scopeText=c.whole?'Whole computer':'Selected folders ('+folderCount+')'
+ const permText=allowsWrite?'Includes edit/write permissions':'Read-only permissions'
+ return `${scopeText} · ${permText}.`
+}
+
+function setup(){
+ const ready=permanent()
+ const clients=state.clients.filter(hasAccess)
+ if(!clients.some(c=>c.id===setupClient))setupClient=clients[0]?.id||''
+ const chosenClient=clients.find(c=>c.id===setupClient)
+ const serverOk=Boolean(state.local&&!state.error)
+ const canStart=Boolean(setupClient&&serverOk)
+ const local=localBase(),hostPort=localHost()
+ const tempPhase=state.web?.phase||'off'
+ const tempReady=tempPhase==='ready'
+ const tempBusy=tempPhase==='starting'||tempPhase==='checking'
+ const tempErr=tempPhase==='error'
+ const route=setupRoute==='permanent'?'permanent':'temporary'
+ const tempFailure=!serverOk?'offline':tempErr?'temp-failed':''
+ const permFailure=!serverOk?'offline':originError?'origin-invalid':linkTone==='error'?'permanent-verify-failed':''
+ const actionGateHint=!serverOk
+  ?'Local server is offline. Restart PC Use or check port availability first.'
+  :!clients.length?'Create and save a connection with folder permissions above first.':''
+
+ const firstNoAccess=state.clients.find(c=>!hasAccess(c)&&Object.keys(c.rules).length)
+ const connectionSection=`<section class="panel pad setup-connection">
+  <div class="bar">
+   <div><h2>Connection</h2><small id="setup-client-hint">${clients.length?esc(connectionScopeSummary(chosenClient)):'Start with a disposable test folder and Read only permissions before connecting.'}</small></div>
+   <div class="buttons">${chosenClient?button('edit','Edit access','sliders-horizontal','small',chosenClient.id):''}${add()}</div>
+  </div>
+  ${clients.length?`<div class="setup-client-row"><label class="field" for="setup-client">Assistant connection<select id="setup-client" aria-describedby="setup-client-hint">${clients.map(c=>`<option value="${esc(c.id)}" ${c.id===setupClient?'selected':''}>${esc(c.name)}${c.whole?' (whole computer)':''}</option>`).join('')}</select></label></div>`
+  :`<div class="buttons space">${firstNoAccess?button('quickRead','Enable Read only for '+firstNoAccess.name,'eye','primary small',firstNoAccess.id):''}${state.clients.length?button('nav','Review saved connections','plug','small','clients'):''}</div>`}
+ </section>`
+
+ const routePicker=`<section class="route-section" aria-labelledby="route-heading">
+  <div class="route-heading-row"><h2 id="route-heading">Choose a connection</h2><button type="button" class="small" data-act="showSetupHelp">${icon('bot')}Get AI help</button></div>
+  <div class="route-picker" role="group" aria-labelledby="route-heading">
+   <button type="button" class="route-card" data-act="setupRoute" data-id="temporary" aria-pressed="${route==='temporary'}" aria-describedby="route-temporary-desc">
+    <span class="route-card-top"><span class="route-card-title">${icon('globe')}<strong>Temporary connection</strong></span><span class="tag ${tempReady?'outcome':'accent'}">${tempReady?'Running':'Recommended'}</span></span>
+    <span class="route-card-desc" id="route-temporary-desc">Start without a domain or account. Update the link in your assistant each time the tunnel restarts.</span>
+   </button>
+   <button type="button" class="route-card" data-act="setupRoute" data-id="permanent" aria-pressed="${route==='permanent'}" aria-describedby="route-permanent-desc">
+    <span class="route-card-top"><span class="route-card-title">${icon('link-2')}<strong>Permanent connection</strong></span><span class="tag ${ready&&checkedLink?'outcome':ready?'ask':''}">${ready&&checkedLink?'Verified':ready?'Saved':'Stable URL'}</span></span>
+    <span class="route-card-desc" id="route-permanent-desc">Keep the same URL after restarting. Works free with Tailscale Funnel (no domain needed) or Cloudflare Tunnel (your own domain).</span>
+   </button>
+  </div>
+ </section>`
+
+ const sharingStep=num=>stepCard({
+  num,
+  title:'Enable sharing and run a safe test',
+  status:!serverOk?'Offline':state.paused?'Paused':'Enabled',
+  tone:!serverOk?'denied':state.paused?'ask':'outcome',
+  stateClass:!serverOk?'is-error':!state.paused?'is-done':((route==='temporary'?tempReady:ready&&checkedLink)?'is-active':''),
+  body:`<p id="sharing-step-hint">${!serverOk?'Local server must be online before enabling sharing.':state.paused?'Pairing works while sharing is paused. Once your assistant is paired, click Resume sharing to allow file requests for all saved connections.':'Sharing is active. Your assistant can request only what its saved folder permissions allow.'}</p>
+   <div class="buttons space">${sharingButton(state.paused&&serverOk?'primary':'')}</div>
+   <div class="test-prompt"><small>Safe first test in ${esc(setupProvider)}:</small><p>“Use PC Use to list my workspaces, then read hello.txt.”</p></div>`
+ })
+
+ let routeContent=''
+ if(route==='temporary'){
+  const step1State=tempReady?'is-done':tempErr||!serverOk?'is-error':'is-active'
+  const step1Status=tempReady?'Verified':tempBusy?'Starting…':tempErr?'Failed':!serverOk?'Offline':'Next'
+  const step1Tone=tempReady?'outcome':tempErr||!serverOk?'denied':tempBusy?'ask':''
+  const tempBtnLabel=tempReady?'Get pairing code':'Start temporary setup'
+  const step1Body=`<p id="temp-start-hint">${tempReady?'Your link is ready. Keep PC Use open while using it.':'PC Use creates a link through Cloudflare and checks that it works. This usually takes 1–2 minutes.'}</p>
+   <div class="buttons space">
+    <button type="button" class="primary" data-act="setupStart" data-id="web" aria-describedby="${actionGateHint?'temp-gate-hint':'temp-start-hint'}" ${canStart?'':'disabled data-locked="true"'}>${icon('globe')}${esc(tempBtnLabel)}</button>
+    ${tempReady||tempBusy?button('webStop',tempReady?'Stop connection':'Cancel setup','x','small'):''}
+   </div>
+   ${actionGateHint?`<small class="gate-hint" id="temp-gate-hint">${esc(actionGateHint)}</small>`:''}
+   <div id="webStatus">${webStatus()}</div>`
+
+  const step2Body=`<p>Pick your assistant below, paste the temporary <code class="inline">/mcp</code> URL, and complete the PC Use pairing page with your 5-minute code.</p>
+   ${providerSwitcher(false)}
+   ${providerGuide(setupProvider,false)}`
+
+  routeContent=`<section class="route-workspace" aria-label="Temporary connection instructions">
+   <ol class="step-list">
+    ${stepCard({num:1,title:'Start and verify your temporary connection',status:step1Status,tone:step1Tone,stateClass:step1State,body:step1Body})}
+    ${stepCard({num:2,title:'Connect and pair in your assistant',status:tempReady?'Ready to pair':'After step 1',tone:tempReady?'':'',stateClass:tempReady&&state.paused?'is-active':'',body:step2Body})}
+    ${sharingStep(3)}
+   </ol>
+   ${aiHelpCard({route:'temporary',stage:'setup',provider:setupProvider,failure:tempFailure,key:'temporaryBrief'})}
+  </section>`
+ }else{
+  const methodTabs=`<div class="provider-bar"><span class="field-label" id="tunnel-method-label">Choose a tunnel method</span>
+   <div class="scope provider-tabs" role="group" aria-labelledby="tunnel-method-label">
+    <button type="button" data-act="permMethod" data-id="tailscale" aria-pressed="${permMethod==='tailscale'}">Tailscale Funnel (Free · No domain)</button>
+    <button type="button" data-act="permMethod" data-id="cloudflare" aria-pressed="${permMethod==='cloudflare'}">Cloudflare Tunnel (Own domain)</button>
+   </div></div>`
+  const portNum=hostPort.split(':')[1]||'47663'
+  const step1Body=permMethod==='tailscale'
+   ?`${methodTabs}<p>Get a free, permanent <code class="inline">https://&lt;device&gt;.&lt;tailnet&gt;.ts.net</code> URL with no domain required (<strong>requires installing Tailscale</strong>):</p>
+   <ol class="compact-steps">
+    <li>Install <strong>Tailscale</strong> on this PC, sign in, and enable <strong>HTTPS Certificates</strong> &amp; <strong>Funnel</strong> in your Tailscale admin console.</li>
+    <li>Run this command once in your terminal to expose PC Use permanently in the background:</li>
+   </ol>
+   ${copyField('tailscaleCmd','command','tailscale funnel --bg '+portNum)}
+   <ol class="compact-steps" start="3">
+    <li>Copy the <code class="inline">https://...ts.net</code> URL that Tailscale prints and paste it in <strong>Step 2</strong> below.</li>
+   </ol>
+   <div class="buttons space">${button('connector','Download Tailscale','link-2','small','Tailscale')}${button('connector','Tailscale Admin Console','link-2','small text','TailscaleAdmin')}</div>
+   <small>You cannot run <code class="inline">tailscale funnel</code> without Tailscale installed. Alternatively, use <strong>zrok</strong> (<code class="inline">zrok reserve public http://${esc(hostPort)}</code>) or any HTTPS reverse proxy on port 443.</small>`
+   :`${methodTabs}<p>Set up a remotely managed tunnel in Cloudflare so your subdomain forwards directly to this computer’s local PC Use server:</p>
+   <ol class="compact-steps">
+    <li>Open <strong>Cloudflare Tunnels</strong> and create or select a Cloudflared tunnel (for example, <code class="inline">pc-use</code>).</li>
+    <li>Install and run its <code class="inline">cloudflared</code> connector privately on this computer (never paste tunnel tokens into chat or screenshots), and wait until Cloudflare shows <strong>Healthy</strong>.</li>
+    <li>Open <strong>Routes → Add route → Published application</strong>. Choose an unused subdomain on your domain, leave <strong>Path</strong> blank, pick <strong>HTTP</strong>, and set the service URL to <code class="inline">${esc(hostPort)}</code> (do not add <code class="inline">/mcp</code>). Save the route.</li>
+   </ol>
+   <div class="buttons space">${button('connector','Open Cloudflare Tunnels','link-2','small','Cloudflare')}</div>
+   <small>Forward the entire hostname without login walls or HTML redirects so <code class="inline">/mcp</code> and <code class="inline">/.well-known/*</code> stay reachable.</small>`
+
+  const originDescribedBy=originError?'origin-error origin-hint':'origin-hint'
+  const step2State=originError?'is-error':ready&&!originDirty?'is-done':'is-active'
+  const step2Body=`<p>Save your public HTTPS origin (from Tailscale Funnel, Cloudflare Tunnel, zrok, or your reverse proxy). Changing this address pauses sharing and expires existing sign-ins.</p>
+   <label class="field space" for="origin">Public HTTPS address
+    <input type="url" id="origin" aria-invalid="${originError?'true':'false'}" aria-describedby="${originDescribedBy}" autocapitalize="none" spellcheck="false" placeholder="https://mcp.example.com" value="${esc(originDraft)}">
+   </label>
+   <small id="origin-hint" class="field-hint">Use your own HTTPS origin (for example, https://mcp.example.com). Do not enter a trycloudflare.com address.</small>
+   <p class="problem" id="origin-error" role="alert" ${originError?'':'hidden'}>${esc(originError)}</p>
+   ${state.origin&&!ready?'<p class="problem" role="alert">The currently saved address is temporary. Replace it with your own HTTPS hostname.</p>':''}
+   <div class="buttons address-actions">
+    ${button('endpoint','Save address','check',!ready||originDirty?'primary':'small')}
+    ${ready?button('clearEndpoint','Clear address','x','danger text small'):''}
+   </div>
+   ${ready?`<div class="saved-mcp-url"><small>Full MCP URL to paste in your assistant:</small>${copyField('permanentURL','MCP URL',state.origin+'/mcp')}</div>`:''}`
+
+  const canCheck=Boolean(ready&&serverOk)
+  const step3State=linkTone==='error'?'is-error':checkedLink?'is-done':ready?'is-active':''
+  const step3Status=checkedLink?'Verified':linkTone==='error'?'Check failed':ready?'Ready to verify':'After step 2'
+  const step3Tone=checkedLink?'outcome':linkTone==='error'?'denied':ready?'ask':''
+  const linkMsg=linkStatus||(checkedLink?'Link verified. You can pair while sharing is paused.':ready?'Run Check link to verify /mcp and OAuth discovery before pairing.':'Save your HTTPS address in Step 2 first.')
+  const step3Body=`<p id="check-link-hint">PC Use tests your public <code class="inline">/mcp</code> challenge (HTTP 401) and both OAuth discovery documents (HTTP 200 JSON) without sending credentials.</p>
+   <div class="buttons space">
+    <button type="button" class="${ready&&!checkedLink?'primary':'small'}" data-act="checkPermanent" aria-describedby="check-link-hint" ${canCheck?'':'disabled data-locked="true"'}>${icon('check')}Check link</button>
+   </div>
+   <p id="link-status" role="status" class="status-line ${linkTone==='ok'||checkedLink?'on':linkTone==='error'?'problem':''}">${esc(linkMsg)}</p>
+   <details class="sub-details" id="details-verify" ${verifyOpen?'open':''}><summary>Manual verification endpoints (optional)</summary>
+    <p>From another network without a token, these three paths on your HTTPS origin should return HTTP 401 (with <code class="inline">resource_metadata</code>) and HTTP 200 JSON:</p>
+    <pre>GET /mcp  →  401 Unauthorized (WWW-Authenticate: ... resource_metadata)
+GET /.well-known/oauth-protected-resource/mcp  →  200 OK (JSON)
+GET /.well-known/oauth-authorization-server  →  200 OK (JSON)</pre>
+   </details>`
+
+  const canPairPerm=Boolean(ready&&canStart)
+  const step4Body=`<p id="perm-pair-hint">Generate a 5-minute single-use pairing code, then add or update your permanent <code class="inline">/mcp</code> URL in your assistant.</p>
+   <div class="buttons space">
+    <button type="button" class="${checkedLink&&canPairPerm?'primary':''}" data-act="setupStart" data-id="pair" aria-describedby="${actionGateHint?'perm-gate-hint':'perm-pair-hint'}" ${canPairPerm?'':'disabled data-locked="true"'}>${icon('link-2')}Get pairing code</button>
+    ${!canStart&&firstNoAccess?button('quickRead','Enable Read only','eye','primary small',firstNoAccess.id):''}
+   </div>
+   ${actionGateHint?`<small class="gate-hint" id="perm-gate-hint">${esc(actionGateHint)}</small>`:!ready?'<small class="gate-hint">Save and verify your permanent HTTPS address first.</small>':''}
+   ${providerSwitcher(false)}
+   ${providerGuide(setupProvider,false)}`
+
+  const prereqText=permMethod==='tailscale'
+   ?'<strong>Prerequisites for Tailscale Funnel</strong><small>You must install <strong>Tailscale</strong> (free personal account) on this PC and enable HTTPS &amp; Funnel in the Tailscale admin console. No custom domain or router port forwarding is required.</small>'
+   :'<strong>Prerequisites for Cloudflare Tunnel</strong><small>You need a domain you control with active Cloudflare DNS and a separately running <code class="inline">cloudflared</code> connector on this PC. No router port forwarding or static IP is required.</small>'
+  routeContent=`<section class="route-workspace" aria-label="Permanent connection instructions">
+   <div class="prereq-note">${icon('shield-check')}<div>${prereqText}</div></div>
+   <ol class="step-list">
+    ${stepCard({num:1,title:'Create a permanent HTTPS tunnel',status:ready?'Configured':'Required',tone:ready?'outcome':'',stateClass:ready?'is-done':'is-active',body:step1Body})}
+    ${stepCard({num:2,title:'Save your public HTTPS address',status:originError?'Fix address':ready?'Saved':'Required',tone:originError?'denied':ready?'outcome':'',stateClass:step2State,body:step2Body})}
+    ${stepCard({num:3,title:'Verify the route and OAuth discovery',status:step3Status,tone:step3Tone,stateClass:step3State,body:step3Body})}
+    ${stepCard({num:4,title:'Connect and pair in your assistant',status:checkedLink?'Ready to pair':'After verification',tone:'',stateClass:checkedLink&&state.paused?'is-active':'',body:step4Body})}
+    ${sharingStep(5)}
+   </ol>
+   ${aiHelpCard({route:'permanent',stage:'setup',provider:setupProvider,failure:permFailure,key:'permanentBrief'})}
+  </section>`
+ }
+
+ const localSection=`<details class="panel pad advanced-panel" id="details-local" ${localOpen?'open':''}>
+  <summary><span class="summary-title">${icon('key-round')} Local app &amp; advanced options</span><span class="summary-meta"><span class="tag">Loopback only · No tunnel</span><span class="chevron" aria-hidden="true">${icon('chevron-right')}</span></span></summary>
+  <div class="advanced-body">
+   <p id="local-hint">Use this for MCP clients running directly on this computer (Streamable HTTP). Web assistants cannot reach your loopback address directly. Local keys expire after one hour or when PC Use closes.</p>
+   ${state.local?`${copyField('localURL','local URL',state.local+'/mcp')}<small>Authenticate requests with header <code class="inline">Authorization: Bearer &lt;local-key&gt;</code>.</small>`:'<p class="problem">Local server is offline.</p>'}
+   <div class="buttons space"><button type="button" data-act="setupStart" data-id="local" aria-describedby="local-hint" ${canStart?'':'disabled data-locked="true"'}>${icon('key-round')}Create local key</button></div>
+   <div class="advanced-links"><strong>All provider settings &amp; docs</strong>${shortcuts()}<div class="buttons">${help()}</div></div>
+  </div>
+ </details>`
+
+ setupSnapshot=setupRenderKey()
+ return `<div class="setup-flow">${connectionSection}${routePicker}${routeContent}${localSection}</div>`
+}
+function chrome(){
+ const focus=document.activeElement?.closest('aside button, header button')
+ const nav=k=>{
+  const count=k==='requests'?state.pending.length:0
+  return `<button type="button" data-act="nav" data-id="${k}" ${k===page?'aria-current="page"':''}${count?` aria-label="Approvals, ${count} pending"`:''}>${icon(pages[k][0])}${pages[k][1]}${count?`<b aria-hidden="true">${count}</b>`:''}</button>`
+ }
+ const group=(label,ids)=>`<div class="nav-group" role="group" aria-label="${label}"><div class="nav-label" aria-hidden="true">${label}</div>${ids.map(nav).join('')}</div>`
+ $('nav').innerHTML=nav('overview')+group('Access',['clients','folders','edit'])+group('Monitoring',['requests','history'])
+ $('#server').innerHTML=nav('setup')+`<div class="serverState">${icon('server')}<div><strong>Local server</strong><small><i class="dot ${state.local?'on':'bad'}"></i>${state.local?'Online':'Offline'}</small></div></div>`
+ $('header').innerHTML=`<div class="page-heading"><span class="page-icon">${icon(pages[page][0])}</span><div><h1 tabindex="-1">${pages[page][1]}</h1><p>${pages[page][2]}</p></div></div>${page==='overview'?'':`<div class="sharing"><span class="status ${sharingUnavailable()?'bad':state.paused?'':'on'}"><i class="dot"></i>${sharingName()}</span>${sharingButton()}</div>`}`
+ if(focus)$(focus.dataset.act==='pause'?'header [data-act=pause]':`aside [data-id="${focus.dataset.id}"]`)?.focus({preventScroll:true})
+}
+function draw(){
+ chrome()
+ const keepFocus=page==='overview'&&document.activeElement?.matches('.sharing-console [data-act=pause]')
+ $('#content').innerHTML=(state.error?`<div class="warn">${esc(state.error)}</div>`:'')+(page==='folders'?broadNotice():'')+({edit:editor,clients,requests,folders,history,overview,setup})[page]()
+ if(keepFocus)$('.sharing-console [data-act=pause]')?.focus({preventScroll:true})
+}
+function redrawPreservingFocus(){
+ const active=document.activeElement
+ const inContent=active&&$('#content')?.contains(active)
+ let restore=null
+ if(inContent){
+  if(active.id)restore={id:active.id,start:active.selectionStart,end:active.selectionEnd}
+  else if(active.dataset?.act)restore={act:active.dataset.act,dataId:active.dataset.id||''}
+  else if(active.tagName==='SUMMARY'&&active.parentElement?.id)restore={summaryOf:active.parentElement.id}
+ }
+ draw()
+ if(restore){
+  let target=null
+  if(restore.id)target=document.getElementById(restore.id)
+  else if(restore.summaryOf)target=document.getElementById(restore.summaryOf)?.querySelector('summary')
+  else if(restore.act)target=$('#content')?.querySelector(`[data-act="${restore.act}"]`+(restore.dataId?`[data-id="${restore.dataId}"]`:''))
+  if(target){
+   target.focus({preventScroll:true})
+   if(typeof restore.start==='number'&&typeof target.setSelectionRange==='function'){
+    try{target.setSelectionRange(restore.start,restore.end)}catch{}
+   }
+  }
+ }
+}
+async function sync(full=true){
+ const prevOrigin=state?.origin
+ const next=await api.invoke('state')
+ const initial=!state
+ state=next
+ if(initial){savedScope();hydrateSetupPreferences();page='overview'}
+ else{
+  if(!originDirty)originDraft=permanent()?state.origin:''
+  if(prevOrigin!==undefined&&prevOrigin!==state.origin){checkedLink=false;linkStatus='';linkTone=''}
+  if(!setupRouteChosen)setupRoute=state.web?.phase&&state.web.phase!=='off'?'temporary':permanent()?'permanent':'temporary'
+ }
+ if(draft.id&&!state.clients.some(c=>c.id===draft.id)||!draft.whole&&Object.keys(draft.rules).some(id=>!state.folders.some(w=>w.id===id))){
+  reset();modal.close();full=true
+ }
+ if(full||['history','requests','overview','clients','folders'].includes(page))draw()
+ else if(page==='setup'){
+  chrome()
+  const nextKey=setupRenderKey()
+  if(nextKey!==setupSnapshot)redrawPreservingFocus()
+ }else chrome()
+ if(modal.open&&pendingSetup?.quick&&$('#progress')&&state.web?.detail)$('#progress').textContent=state.web.detail
+ if(modal.open&&$('#quickResult')&&state.web?.phase!=='ready'){modal.close();notice(state.web?.detail||'Web link stopped.')}
+}
+function connect(id){
+ const c=state.clients.find(x=>x.id===id)
+ if(!hasAccess(c))return show('Saved without file access','<p>All permissions are off. You can keep this connection disabled, or choose which file operations to allow.</p>','Edit access','edit',id,'Done')
+ show('Connect '+c.name,`<p>Access saved. Choose how your assistant will connect.</p>${options(c)}<div id="secret"></div>`)
+}
+function copyField(key,label,value){
+ return `<div class="copyLine"><code id="${key}">${esc(value)}</code>${copyButton(key,label)}</div>`
+}
+const copyButton=(key,label,cls='small')=>`<button type="button" class="${cls}" command="--copy" commandfor="${key}">${icon('copy')}Copy ${esc(label)}</button><small role="status"></small>`
+const copyTimers=new WeakMap()
+document.addEventListener('command',async e=>{
+ if(e.command!=='--copy')return
+ const feedback=e.source.nextElementSibling
+ try{await navigator.clipboard.writeText(e.target.textContent);feedback.textContent='Copied'}
+ catch{feedback.textContent='Copy failed. Select the text to copy it manually.'}
+ clearTimeout(copyTimers.get(feedback))
+ copyTimers.set(feedback,setTimeout(()=>feedback.replaceChildren(),2800))
+},true)
+let pendingSetup,expiry,modalRoute='temporary'
+async function prepare(act,id){
+ const c=state.clients.find(c=>c.id===id)
+ if(!c||!hasAccess(c))throw Error('Choose a connection with saved permissions first.')
+ const local=act==='local',quick=act==='web',route=quick?'temporary':'permanent'
+ modalRoute=route
+ show('Connect '+c.name,`<p id="progress" role="status">${local?'Creating a local key…':quick?'Starting temporary Cloudflare tunnel and verifying OAuth…':'Checking the permanent MCP address and OAuth discovery…'}</p>`)
+ if(quick)modal.querySelector('[data-act=close]').textContent='Cancel'
+ const task=pendingSetup={quick,element:$('#progress')}
+ try{
+  const result=await api.invoke(act,id)
+  if(!modal.open||task.element!==$('#progress'))return
+  if(!local&&!quick){checkedLink=true;linkTone='ok';linkStatus='Link verified. You can pair while sharing is paused.'}
+  await sync(false)
+  if(!modal.open||task.element!==$('#progress'))return
+  if(quick&&state.web.phase!=='ready')throw Error('Web link stopped. Start again.')
+  const address=quick?result.address:(local?state.local:state.origin)+'/mcp'
+  const until=Date.now()+(local?3600000:300000)
+  const label=local?'key':'code'
+  const modalBody=local
+   ?`<div>
+    <p class="on">${icon('check-check')} Local key ready</p>
+    <h3 class="space">1. Use Streamable HTTP on this PC</h3>
+    ${copyField('address','URL',address)}
+    <h3>2. Use this key as the bearer token</h3>
+    <div id="secret">${copyField('credential',label,result)}</div>
+    <small>Keep the key private. Expires at ${new Date(until).toLocaleTimeString()}.</small>
+    <div class="bar space"><strong>${state.paused?'Sharing paused':'Sharing enabled'}</strong>${state.paused?button('resume','Resume sharing','play','primary'):''}</div>
+    ${state.paused?'<small>Resume after connecting to allow file requests for all saved connections.</small>':''}
+    <div class="buttons">${button(act,`New ${label}`,'key-round','small',id)}</div>
+   </div>`
+   :`<div ${quick?'id="quickResult"':''}>
+    <p class="on">${icon('check-check')} Link verified. Sign-in is next.</p>
+    <h3 class="space">1. Copy this MCP URL and open your assistant</h3>
+    ${copyField('address','URL',address)}
+    ${providerSwitcher(true)}
+    <div id="modal-provider-guide">${providerGuide(setupProvider,true)}</div>
+    <h3 class="space">2. Enter this code on the PC Use pairing page</h3>
+    <div id="secret">${copyField('credential',label,quick?result.secret:result)}</div>
+    <small>Single use. Check the hostname and callback before entering the code. Do not paste it into chat. Expires at ${new Date(until).toLocaleTimeString()}.</small>
+    <p>${quick?'Keep PC Use open. Update the URL in your assistant after restarting the tunnel.':'Keep PC Use and your named tunnel running. The URL stays the same; sign in again if asked.'}</p>
+    <div class="bar space"><strong>${state.paused?'3. Sharing paused':'3. Sharing enabled'}</strong>${state.paused?button('resume','Resume sharing','play','primary'):''}</div>
+    ${state.paused?'<small>Resume after pairing to allow file requests for all saved connections.</small>':''}
+    <div class="buttons">${button(act,`New ${label}`,'key-round','small',id)}${quick?button('webStop','Stop connection','x','small'):''}</div>
+    ${aiHelpCard({route,stage:'pair',provider:setupProvider,key:'pairingBrief',compact:true})}
+   </div>`
+   show(c.name+(local?' · Local setup':quick?' · Temporary connection':' · Permanent connection'),modalBody)
+  clearTimeout(expiry)
+  const secret=$('#secret')
+  expiry=setTimeout(()=>secret.replaceChildren('Expired. Generate a new '+label+'.'),until-Date.now())
+ }catch(err){
+  if(task.element!==$('#progress')||!modal.open)return
+  if(!local&&!quick){checkedLink=false;linkTone='error';linkStatus=cleanError(err)}
+  const failure=!state.local||state.error?'offline':quick?'temp-failed':'pair-failed'
+  const failHelp=local?'':aiHelpCard({route,stage:'troubleshoot',provider:setupProvider,failure,key:'failureBrief',compact:true})
+  show('Could not connect',`<p role="alert">${esc(cleanError(err))}</p>
+   <div class="buttons">${button(act,'Try again','','primary',id)}${!local?button('setupRouteNav','Open Server setup','settings-2','',route):''}${!local?button('local','Create local key','key-round','',id):''}</div>
+   ${failHelp}`)
+ }finally{if(task===pendingSetup)pendingSetup=null}
+}
+
+
+document.addEventListener('input',e=>{
+ if(e.target.id==='name')draft.name=e.target.value
+ if(e.target.id==='origin'){
+  originDraft=e.target.value
+  originDirty=originDraft.trim()!==(permanent()?state.origin:'')
+  store.set('originDraft',originDirty?originDraft:'')
+  if(originError||e.target.getAttribute('aria-invalid')==='true'){
+   originError=''
+   e.target.setAttribute('aria-invalid','false')
+   e.target.setAttribute('aria-describedby','origin-hint')
+   const errEl=$('#origin-error')
+   if(errEl){errEl.textContent='';errEl.hidden=true}
+  }
+ }
+})
+document.addEventListener('change',e=>{
+ if(e.target.id==='setup-client'){
+  setupClient=e.target.value
+  store.set('setupClient',setupClient)
+  redrawPreservingFocus()
+ }
+ if(e.target.type==='radio'){
+  rule[e.target.name]=e.target.value
+  $('#counts').innerHTML=counts()
+ }
+ if(e.target.id==='confirm'&&e.target.checked){
+  e.target.removeAttribute('aria-invalid')
+  modal.querySelector('.problem').textContent=''
+ }
+})
+document.addEventListener('toggle',e=>{
+ const el=e.target
+ if(el.id==='details-local'){localOpen=el.open;store.set('localOpen',el.open?'1':'')}
+ if(el.id==='details-verify'){verifyOpen=el.open;store.set('verifyOpen',el.open?'1':'')}
+ if(el.id==='details-temporaryBrief'||el.id==='details-permanentBrief')aiPreviewOpen=el.open
+},true)
+document.addEventListener('click',async e=>{
+ const btn=e.target.closest('button[data-act]')
+ if(!btn||btn.disabled)return
+ const {act,id}=btn.dataset
+ const invoke=(cmd,p=id)=>api.invoke(cmd,p)
+ if((act==='new'||act==='edit'&&id!==draft.id)&&draftChanged())
+  return show('Discard unsaved changes?','<p>These edits won’t be saved. Choose Keep editing to return to your draft.</p>','Discard changes','discard',act==='edit'?id:'','Keep editing')
+ try{
+ btn.disabled=true;btn.dataset.busy='true'
+ switch(act){
+ case 'close':{
+  const keepEditing=modal.querySelector('[data-act=discard]')
+  modal.close()
+  if(!keepEditing)return
+  page='edit';draw();$('#name').focus();return}
+ case 'nav':{
+  const fromSidebar=btn.closest('aside')
+  page=id
+  if(id==='edit'&&!draft.id&&state.clients.length&&!draftChanged())savedScope()
+  await sync()
+  $('main').scrollTop=0
+  if(!fromSidebar)$('header h1').focus({preventScroll:true})
+  return}
+ case 'new':openEditor();break
+ case 'edit':modal.close();if(id===draft.id&&draftChanged())page='edit';else openEditor(id);break
+ case 'discard':modal.close();openEditor(id);break
+ case 'pick':{
+ const w=await invoke('pick')
+ if(!w)return
+ if(page==='edit')selectFolder(w.id)
+ await sync();return}
+ case 'existing':return show('Choose a workspace',`<div class="stack">${state.folders.filter(w=>!draft.rules[w.id]).map(w=>button('folder',w.name+' · '+w.root,'folder','',w.id)).join('')}</div>`)
+ case 'folder':modal.close();if(!draft.rules[id])rule=emptyRule();selectFolder(id);break
+ case 'detach':delete draft.rules[current];current=null;rule=emptyRule();if(Object.keys(draft.rules).length)selectFolder(Object.keys(draft.rules)[0]);break
+ case 'whole':case 'limited':{
+ if(draft.whole===(act==='whole'))return
+ if(act==='limited'&&state.clients.some(c=>c.id===draft.id&&c.whole)){
+  const editing=draft
+  await invoke('restrict',editing.id)
+  if(draft!==editing)return
+  const savedName=state.clients.find(c=>c.id===editing.id)?.name||editing.name
+  draft.volumes=[]
+  draft.whole=false;current=null;rule=emptyRule();draft.rules={}
+  draftBase=draftSnapshot(savedName)
+  await sync()
+  notice('Whole-computer access removed. Choose folders, review and save.')
+  $('[data-act=limited]')?.focus({preventScroll:true})
+  return
+ }
+ draft.whole=act==='whole';current=null;rule=emptyRule();draft.rules=draft.whole?{all:rule}:{};break}
+ case 'readonly':case 'readwrite':case 'full':case 'reset':Object.assign(rule,emptyRule(),presets[act]||{});break
+ case 'quickRead':{
+  const target=state.clients.find(c=>c.id===id)
+  if(!target)throw Error('Connection no longer exists.')
+  const next=structuredClone(target)
+  const folderIds=Object.keys(next.rules)
+  if(!folderIds.length)throw Error('Add a folder in Edit access first.')
+  for(const fid of folderIds)next.rules[fid]=Object.assign(emptyRule(),presets.readonly)
+  const saved=await invoke('save',{...next,confirmed:next.whole})
+  if(saved?.id){setupClient=saved.id;store.set('setupClient',setupClient)}
+  await sync()
+  notice('Read-only access enabled for '+target.name+'. You can get a pairing code now.')
+  return}
+ case 'review':
+ if(!draft.name.trim()){$('#name').focus();throw Error('Enter a connection name.')}
+ if(!Object.keys(draft.rules).length){$('[data-act=pick]').focus();throw Error('Add a folder or choose Whole computer.')}
+ return show('Review access for '+draft.name,summary(draft)+(hasAccess(draft)?'<p>Authorized names, search results and file contents can be sent to the assistant. Pausing cannot recall data already sent.</p>':`<div class="warn"><div><strong>All permissions are off.</strong> Saving this way keeps the connection without file access.</div>${button('commitReadonly','Enable Read only & save','eye','primary small')}</div>`)+(draft.whole?`<div class="warn">Includes personal files on the listed volumes. System restrictions apply. App data, known key folders and special files are blocked. Other private files may still be exposed. Editing scripts can affect other programs.</div><label class="check"><input type="checkbox" id="confirm">I understand and want to grant whole-computer access to ${esc(draft.name)}.</label>`:''),'Save connection','commit')
+ case 'commitReadonly':{
+  for(const fid of Object.keys(draft.rules))draft.rules[fid]=Object.assign(emptyRule(),presets.readonly)
+  if(draft.whole&&!$('#confirm').checked){
+   $('#confirm').setAttribute('aria-invalid','true')
+   $('#confirm').focus()
+   throw Error('Confirm whole-computer access to continue.')
+  }
+  const saved=await invoke('save',{...draft,confirmed:draft.whole})
+  modal.close();reset();page='clients';await sync();if(saved?.id)connect(saved.id);return}
+ case 'commit':{
+ if(draft.whole&&!$('#confirm').checked){
+  $('#confirm').setAttribute('aria-invalid','true')
+  $('#confirm').focus()
+  throw Error('Confirm whole-computer access to continue.')
+ }
+ const saved=await invoke('save',{...draft,confirmed:draft.whole})
+ modal.close();reset();page='clients';await sync();if(saved?.id)connect(saved.id);return}
+ case 'rename':return show('Rename workspace',`<label class="field">Display name<input type="text" id="label" maxlength="64" value="${esc(state.folders.find(w=>w.id===id).name)}"></label>`,'Save name','saveName',id)
+ case 'saveName':if(!$('#label').value.trim())throw Error('Enter a name.');await invoke('rename',{name:$('#label').value,id});modal.close();await sync();return
+ case 'remove':{
+ const broad=state.clients.filter(v=>v.whole).map(v=>v.name)
+ return show('Remove workspace?',`<p>This removes direct access to this folder. Your files stay where they are.</p>${broad.length?`<div class="warn">Whole-computer access stays active for ${esc(broad.join(', '))}. Revoke those connections to stop their access.</div>`:''}`,'Remove workspace','removeNow',id)}
+ case 'removeNow':await invoke('remove');if(draft.rules[id])reset();modal.close();await sync();return
+ case 'revoke':return show('Revoke this connection?','<p>This stops future access and cancels pending requests. Other connections keep their permissions.</p>','Revoke access','revokeNow',id)
+ case 'revokeNow':await invoke('revoke');if(draft.id===id)reset();modal.close();await sync();return
+ case 'pause':await invoke('pause',!state.paused);await sync(false);return
+ case 'editLimits':editingLimits=true;draw();return
+ case 'cancelLimits':editingLimits=false;draw();return
+ case 'saveLimits':{
+  const next={
+   textMB:Number($('#lim-text')?.value),
+   imageMB:Number($('#lim-image')?.value),
+   binaryMB:Number($('#lim-binary')?.value),
+   docMB:Number($('#lim-doc')?.value),
+   copyMB:Number($('#lim-copy')?.value)
+  }
+  await invoke('limits',next)
+  editingLimits=false
+  await sync(true)
+  notice('File size limits saved.')
+  return}
+ case 'resetLimits':{
+  await invoke('limits',{textMB:1,imageMB:10,binaryMB:4,docMB:20,copyMB:4096})
+  editingLimits=false
+  await sync(true)
+  notice('File size limits reset to defaults.')
+  return}
+ case 'web':case 'pair':case 'local':return await prepare(act,id)
+ case 'setupStart':return await prepare(id,setupClient)
+  case 'showSetupHelp':{
+   const help=$('.setup-flow .ai-help'),main=$('main')
+   if(help&&main){
+    const top=help.getBoundingClientRect().top-main.getBoundingClientRect().top+main.scrollTop-24
+    main.scrollTo?.({top:Math.max(0,top),behavior:'smooth'})
+    help.querySelector('button')?.focus({preventScroll:true})
+   }
+   return
+  }
+  case 'setupRoute':
+  setupRoute=id==='permanent'?'permanent':'temporary'
+  setupRouteChosen=true
+  store.set('setupRoute',setupRoute)
+  draw()
+  $(`[data-act="setupRoute"][data-id="${setupRoute}"]`)?.focus({preventScroll:true})
+  return
+ case 'setupRouteNav':
+  modal.close()
+  setupRoute=id==='permanent'?'permanent':'temporary'
+  setupRouteChosen=true
+  store.set('setupRoute',setupRoute)
+  page='setup'
+  await sync()
+  $('main').scrollTop=0
+  $('header h1').focus({preventScroll:true})
+  return
+ case 'setupProvider':
+  if(providers.includes(id)){setupProvider=id;store.set('setupProvider',id)}
+  draw()
+  $(`[data-act="setupProvider"][data-id="${setupProvider}"]`)?.focus({preventScroll:true})
+  return
+ case 'permMethod':
+  if(['tailscale','cloudflare'].includes(id))permMethod=id
+  draw()
+  $(`[data-act="permMethod"][data-id="${permMethod}"]`)?.focus({preventScroll:true})
+  return
+ case 'modalProvider':
+  if(providers.includes(id)){setupProvider=id;store.set('setupProvider',id)}
+  for(const tab of modal.querySelectorAll('[data-act="modalProvider"]'))tab.setAttribute('aria-pressed',String(tab.dataset.id===setupProvider))
+  if($('#modal-provider-guide'))$('#modal-provider-guide').innerHTML=providerGuide(setupProvider,true)
+  if($('#pairingBrief'))$('#pairingBrief').textContent=aiHelpBrief({route:modalRoute,stage:'pair',provider:setupProvider})
+  modal.querySelector(`[data-act="modalProvider"][data-id="${setupProvider}"]`)?.focus({preventScroll:true})
+  return
+ case 'webStop':await invoke('webStop');modal.close();await sync(false);return
+ case 'resume':await invoke('pause',false);modal.close();await sync(false);return
+ case 'checkPermanent':{
+  const result=$('#link-status')
+  linkStatus='Checking the public link and OAuth discovery…'
+  linkTone=''
+  if(result){result.textContent=linkStatus;result.className='status-line'}
+  try{
+   await invoke('checkPermanent')
+   checkedLink=true;linkTone='ok';linkStatus='Link verified. You can pair while sharing is paused.'
+  }catch(e){
+   checkedLink=false;linkTone='error';linkStatus=cleanError(e)
+  }
+  redrawPreservingFocus()
+  return}
+ case 'clearEndpoint':{
+  checkedLink=false;linkStatus='';linkTone='';originError=''
+  await invoke('endpoint','')
+  originDraft='';originDirty=false;store.set('originDraft','')
+  await sync()
+  notice('Permanent address cleared.')
+  return}
+ case 'endpoint':{
+  checkedLink=false;linkStatus='';linkTone=''
+  const field=$('#origin'),value=field?field.value:originDraft
+  originDraft=value
+  try{await invoke('endpoint',value)}
+  catch(err){
+   originError=cleanError(err)
+   originDirty=true
+   store.set('originDraft',originDraft)
+   await sync(false)
+   draw()
+   const fresh=$('#origin')
+   if(fresh)fresh.focus()
+   return
+  }
+  originError='';originDirty=false;store.set('originDraft','')
+  await sync()
+  originDraft=permanent()?state.origin:''
+  draw()
+  notice(state.origin?'Address saved. Run Check link before pairing.':'Permanent address cleared.')
+  return}
+ case 'connector':case 'help':await invoke(act);return
+ case 'approve':case 'deny':{const result=await invoke('decide',{key:id,yes:act==='approve'});notice(result.error||'Approved');await sync();return}
+ }
+  draw()
+  if(['new','edit','discard'].includes(act)&&page==='edit'){
+   $('main').scrollIntoView?.({block:'start'})
+   $('main').scrollTop=0
+   $('header h1').focus()
+  }
+ if(['readonly','readwrite','full','reset','limited','whole','folder'].includes(act))$(`[data-act="${act}"][data-id="${id}"]`)?.focus({preventScroll:true})
+ }catch(err){
+ const msg=cleanError(err)
+ if(modal.open)modal.querySelector('.problem').textContent=msg;else notice(msg)
+ }finally{delete btn.dataset.busy;if(btn.isConnected&&!btn.hasAttribute('data-locked'))btn.disabled=false}
+})
+modal.addEventListener('close',()=>{
+ if(modal.open)return
+ clearTimeout(expiry)
+ if(pendingSetup?.quick&&pendingSetup.element===$('#progress')&&state.web?.phase!=='ready')api.invoke('webStop').catch(e=>notice(e.message))
+ modal.replaceChildren()
+})
+api.onChange(()=>sync(false).catch(e=>notice(e.message)))
+sync().catch(e=>notice(e.message))

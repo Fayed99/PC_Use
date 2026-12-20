@@ -1,0 +1,56 @@
+{
+  "name": "pc-use",
+  "version": "0.4.0",
+  "private": true,
+  "description": "Control AI access to local files",
+  "author": "PC Use",
+  "productName": "PC Use",
+  "desktopName": "pc-use.desktop",
+  "homepage": "https://github.com/Fayed99/PC_Use",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Fayed99/PC_Use.git"
+  },
+  "main": "main.cjs",
+  "scripts": {
+    "build": "node build.cjs",
+    "start": "node prepare-tunnel.cjs && node launch.cjs",
+    "test": "node build.cjs && node --test test/*.test.cjs",
+    "test:live": "node build.cjs && node --test test/live.cjs test/tunnel.cjs",
+    "test:browser": "node --test test/pair-browser.cjs",
+    "test:web": "node build.cjs && node prepare-tunnel.cjs && node --test test/web-setup.cjs",
+    "test:desktop": "node build.cjs && node --test test/desktop.cjs",
+    "dist": "node build.cjs && node prepare-tunnel.cjs && electron-builder --publish never && node test/package.cjs native",
+    "dist:win": "node build.cjs win32 && node prepare-tunnel.cjs win32 && electron-builder --win --x64 --publish never && node test/package.cjs win-x64",
+    "dist:mac": "node build.cjs darwin && node prepare-tunnel.cjs darwin && electron-builder --mac zip --arm64 --publish never && node test/package.cjs mac-arm64"
+  },
+  "build": {
+    "appId": "app.pcuse.desktop",
+    "asar": true,
+    "fileOptions": {
+      "files": ["main.cjs", "control.cjs", "server.cjs", "tunnel.cjs", "files.cjs", "preload.cjs", "ui/**"],
+      "extraResources": [{"from":"bin/${os}-${arch}", "to":"bin"}]
+    },
+    "linux": {"target":["AppImage","pacman","deb"], "category":"Utility","maintainer":"PC Use <build@pc-use.invalid>"},
+    "pacman": {"depends":["gtk3","nss","libxss","alsa-lib","libxkbcommon","libdrm","libxrandr","libxcomposite","libxdamage","libxfixes","mesa","libxtst"],"synopsis":"Control AI access to local files"},
+    "mac": {"target":["dmg","zip"], "category":"public.app-category.utilities","sign":{"binaries":["Contents/Resources/bin/files","Contents/Resources/bin/cloudflared"]}},
+    "win": {"target":"nsis"},
+    "nsis": {"perMachine":false,"oneClick":true,"allowElevation":false}
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "diff": "9.0.0",
+    "express": "5.3.0",
+    "zod": "4.6.7"
+  },
+  "overrides": {
+    "node-gyp": {"tar": "8.1.10"}
+  },
+  "devDependencies": {
+    "@electron/asar": "4.3.4",
+    "electron": "45.8.2",
+    "electron-builder": "27.0.0-alpha.18",
+    "linkedom": "0.18.13",
+    "playwright-core": "1.66.1"
+  }
+}

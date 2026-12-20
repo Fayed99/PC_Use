@@ -947,8 +947,9 @@ async function prepare(act,id){
  const c=state.clients.find(c=>c.id===id)
  if(!c||!hasAccess(c))throw Error('Choose a connection with saved permissions first.')
  const local=act==='local',quick=act==='web',route=quick?'temporary':'permanent'
+ const routeTitle=local?'Local setup':quick?'Temporary connection':'External connection'
  modalRoute=route
- show('Connect '+c.name,`<p id="progress" role="status">${local?'Creating a local key…':quick?'Starting temporary Cloudflare tunnel and verifying OAuth…':'Checking the external MCP address and OAuth discovery…'}</p>`)
+ show(routeTitle,`<p id="progress" role="status">${local?'Creating a local key…':quick?'Starting temporary Cloudflare tunnel and verifying OAuth…':'Checking the external MCP address and OAuth discovery…'}</p>`)
  if(quick)modal.querySelector('[data-act=close]').textContent='Cancel'
  const task=pendingSetup={quick,element:$('#progress')}
  try{
@@ -961,8 +962,10 @@ async function prepare(act,id){
   const address=quick?result.address:(local?state.local:state.origin)+'/mcp'
   const until=Date.now()+(local?3600000:300000)
   const label=local?'key':'code'
+  const profileNote=`<div class="summary" id="permission-profile"><strong>Permission profile: ${esc(c.name)}</strong><small>Assistants paired with this profile share its saved permissions.</small></div>`
   const modalBody=local
    ?`<div>
+    ${profileNote}
     <p class="on">${icon('check-check')} Local key ready</p>
     <h3 class="space">1. Use Streamable HTTP on this PC</h3>
     ${copyField('address','URL',address)}
@@ -974,6 +977,7 @@ async function prepare(act,id){
     <div class="buttons">${button(act,`New ${label}`,'key-round','small',id)}</div>
    </div>`
    :`<div ${quick?'id="quickResult"':''}>
+    ${profileNote}
     <p class="on">${icon('check-check')} Link verified. Sign-in is next.</p>
     <h3 class="space">1. Copy this MCP URL and open your assistant</h3>
     ${copyField('address','URL',address)}
@@ -988,7 +992,7 @@ async function prepare(act,id){
     <div class="buttons">${button(act,`New ${label}`,'key-round','small',id)}${quick?button('webStop','Stop connection','x','small'):''}</div>
     ${aiHelpCard({route,stage:'pair',provider:setupProvider,key:'pairingBrief',compact:true})}
    </div>`
-   show(c.name+(local?' · Local setup':quick?' · Temporary connection':' · External connection'),modalBody)
+   show(routeTitle,modalBody)
   clearTimeout(expiry)
   const secret=$('#secret')
   expiry=setTimeout(()=>secret.replaceChildren('Expired. Generate a new '+label+'.'),until-Date.now())

@@ -286,7 +286,18 @@ document.addEventListener('input',e=>{
  $('#matches').innerHTML=history(1000,filterText)
 })
 function monitor(){
- return '<section id="readings" class="panel pad">Reading system resources…</section><h2>Terminal sessions</h2><section id="tasks" class="panel"></section><pre id="terminalOutput" hidden></pre><h2>Scheduled requests</h2><section id="scheduled" class="panel"></section>'
+ return `<div class="monitor-layout">
+  <section id="readings" class="panel pad">Reading system resources…</section>
+  <section class="monitor-section" aria-labelledby="terminal-heading">
+   <h2 id="terminal-heading">Terminal sessions</h2>
+   <div id="tasks" class="panel"></div>
+   <pre id="terminalOutput" hidden></pre>
+  </section>
+  <section class="monitor-section" aria-labelledby="schedule-heading">
+   <h2 id="schedule-heading">Scheduled requests</h2>
+   <div id="scheduled" class="panel"></div>
+  </section>
+ </div>`
 }
 async function refreshMonitor(){
  const target=$('#tasks')
@@ -298,9 +309,9 @@ async function refreshMonitor(){
   const percent=n=>n==null?'—':n+'%'
   const readings=[['CPU',percent(s.cpuPercent)],['Memory',gb(s.ramUsed)+' / '+gb(s.ramTotal)],['Disk free',gb(s.diskFree)+' / '+gb(s.diskTotal)],['Battery',percent(s.batteryPercent)]]
   $('#readings').innerHTML=`<h2>${esc(s.hostname)} · ${esc(s.platform)}</h2><div class="resource-grid">${readings.map(([k,v])=>`<div><small>${k}</small><strong>${esc(v)}</strong></div>`).join('')}</div><small>${esc((s.gpus||[]).join(' · ')||'GPU unavailable')} · Up ${s.uptime==null?'—':Math.floor(s.uptime/60)+' min'}</small>`
-  const html=tasks.map(t=>`<div class="row"><div><h3>${esc(t.client)} · ${esc(t.folder)}</h3><small>${esc(t.status)} · PID ${esc(t.pid)} · ${esc(t.command.slice(0,100))}</small></div><div class="buttons">${button('viewSession','Output','terminal','small',t.session)}${t.status==='running'?button('stopSession','Stop','x','danger small',t.session):''}</div></div>`).join('')||'<p class="pad">No terminal sessions. Approve a session in Approvals to see it here.</p>'
+  const html=tasks.map(t=>`<div class="row"><div><h3>${esc(t.client)} · ${esc(t.folder)}</h3><small>${esc(t.status)} · PID ${esc(t.pid)} · ${esc(t.command.slice(0,100))}</small></div><div class="buttons">${button('viewSession','Output','terminal','small',t.session)}${t.status==='running'?button('stopSession','Stop','x','danger small',t.session):''}</div></div>`).join('')||'<p class="pad">No terminal sessions yet.</p>'
   if(target.innerHTML!==html)target.innerHTML=html
-  const scheduled=schedules.map(s=>`<div class="row"><div><h3>${esc(s.client)} · ${esc(s.event||stamp(s.nextRunAt))}</h3><small>${esc(s.command.slice(0,100))}</small></div>${button('stopSchedule','Cancel','x','small',s.id+':'+s.key)}</div>`).join('')||'<p class="pad">No scheduled requests.</p>'
+  const scheduled=schedules.map(s=>`<div class="row"><div><h3>${esc(s.client)} · ${esc(s.event||stamp(s.nextRunAt))}</h3><small>${esc(s.command.slice(0,100))}</small></div>${button('stopSchedule','Cancel','x','small',s.id+':'+s.key)}</div>`).join('')||'<p class="pad">No scheduled requests yet.</p>'
   if($('#scheduled').innerHTML!==scheduled)$('#scheduled').innerHTML=scheduled
   const pre=$('#terminalOutput')
   pre.hidden=!tasks.some(t=>t.session===selectedSession)

@@ -144,12 +144,12 @@ function authorization(c,origin,app,store,pairOrigins,marker){
   *{box-sizing:border-box}
   html{min-height:100%;background:#111218;background-image:radial-gradient(ellipse at 50% 0%,#2a2352 0%,#111218 65%);color:#f1effa;font:15px/1.55 system-ui,-apple-system,Segoe UI,sans-serif;color-scheme:dark}
   body{min-height:100vh;margin:0;display:grid;place-items:center;padding:24px}
-  .card{width:100%;max-width:28rem;padding:30px;background:#1b1e2a;border:1px solid #34384c;border-radius:18px;box-shadow:inset 0 1px rgba(224,227,255,.1),0 20px 50px rgba(0,0,0,.45)}
+  .card{width:100%;max-width:28rem;padding:30px;background:#1b1e2a;border-radius:18px;box-shadow:0 20px 50px rgba(0,0,0,.45)}
   .head{display:flex;align-items:center;gap:14px;margin-bottom:18px}
   .head img{width:48px;height:48px;border-radius:12px;display:block;flex:none}
   .head h1{margin:0;font-size:1.35rem;line-height:1.2;letter-spacing:-.02em}
   .head small{display:block;color:#b1b5ca;font-size:.82rem;margin-top:2px}
-  .dest{background:#232637;border:1px solid #34384c;border-radius:11px;padding:12px 14px;margin:14px 0}
+  .dest{background:#232637;border-radius:11px;padding:12px 14px;margin:14px 0}
   .dest span{display:block;font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:#b1b5ca;margin-bottom:3px}
   .dest b{display:block;color:#b8b9ff;font-size:.86rem;overflow-wrap:anywhere;font-weight:600}
   p{margin:12px 0;color:#b1b5ca;font-size:.9rem}

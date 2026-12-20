@@ -69,7 +69,18 @@ test('redesigned screens fit compact windows and overview shortcuts support keyb
     const narrow=await page.locator('.rule > div:first-of-type').evaluateAll(rows=>rows.filter(row=>row.getBoundingClientRect().width<140).map(row=>row.querySelector('strong').textContent))
     a.deepEqual(narrow,[],`Permission labels squeezed at ${width}px: ${narrow.join(', ')}`)
    }
-   if(screen==='monitor')await page.locator('.resource-grid').waitFor()
+   if(screen==='monitor'){
+    await page.locator('.resource-grid').waitFor()
+    for(const id of ['tasks','scheduled']){
+     const gap=await page.locator('#'+id).evaluate(el=>el.getBoundingClientRect().top-el.previousElementSibling.getBoundingClientRect().bottom)
+     a.ok(gap>=10&&gap<=16,`${id} heading gap is ${gap}px at ${width}px`)
+    }
+   }
+   const framed=await page.locator('.panel,.sharing-console,.serverState,dialog,.step-num').evaluateAll(nodes=>nodes.filter(el=>{
+    const style=getComputedStyle(el)
+    return ['Top','Bottom','Left','Right'].some(side=>parseFloat(style['border'+side+'Width'])>0)
+   }).map(el=>el.className||el.tagName))
+   a.deepEqual(framed,[],`Unexpected panel borders on ${screen} at ${width}px`)
    const fits=await page.evaluate(()=>[document.documentElement,document.querySelector('main')].every(el=>el.scrollWidth<=el.clientWidth+1))
     a.ok(fits,`${screen} overflows at ${width}px`)
     const headingIcon=page.locator('header .page-icon svg')
@@ -89,7 +100,7 @@ test('redesigned screens fit compact windows and overview shortcuts support keyb
     a.equal(sidebar.toastPosition,'fixed','Empty notifications must stay out of the app grid')
    }
    const screenshots=process.env.FP_UI_SCREENSHOTS
-    if(screenshots&&['overview','folders','history','requests','edit'].includes(screen)&&width!==430){
+    if(screenshots&&['overview','folders','history','requests','edit','monitor','setup'].includes(screen)&&width!==430){
     await page.screenshot({path:path.join(screenshots,`${screen}-${width}.png`),scale:'css'})
    }
   }

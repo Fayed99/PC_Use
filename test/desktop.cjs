@@ -81,7 +81,9 @@ test('redesigned screens fit compact windows and overview shortcuts support keyb
    if(screen==='monitor'){
     await page.locator('.resource-grid').waitFor()
     const report=page.locator('#capabilities-report')
-    await report.locator('summary').click()
+    // The previous viewport may have left the report expanded.
+    if(!await report.evaluate(el=>el.open))await report.locator('summary').click()
+    await page.locator('#capabilities-report[open] [data-act=refreshCapabilities]').waitFor()
     const items=report.locator('[data-cap]')
     const capabilities=await page.evaluate(async()=> (await window.api.invoke('state')).capabilities)
     a.ok(capabilities.length>0,'Packaged app must provide a compatibility report')
@@ -92,6 +94,7 @@ test('redesigned screens fit compact windows and overview shortcuts support keyb
     a.ok(await report.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Report fits the available width')
     if(process.env.FP_UI_SCREENSHOTS&&width===1440)await page.screenshot({path:path.join(process.env.FP_UI_SCREENSHOTS,'compatibility.png')})
     await report.locator('summary').click()
+    await page.locator('#capabilities-report:not([open])').waitFor()
     for(const id of ['tasks','scheduled']){
      const gap=await page.locator('#'+id).evaluate(el=>el.getBoundingClientRect().top-el.previousElementSibling.getBoundingClientRect().bottom)
      a.ok(gap>=10&&gap<=16,`${id} heading gap is ${gap}px at ${width}px`)
@@ -104,8 +107,8 @@ test('redesigned screens fit compact windows and overview shortcuts support keyb
    a.deepEqual(framed,[],`Unexpected panel borders on ${screen} at ${width}px`)
    const fits=await page.evaluate(()=>[document.documentElement,document.querySelector('main')].every(el=>el.scrollWidth<=el.clientWidth+1))
     a.ok(fits,`${screen} overflows at ${width}px`)
-    const headingIcon=page.locator('header .page-icon svg')
-    a.ok((await headingIcon.boundingBox()).width>=24,`Missing page icon on ${screen} at ${width}px`)
+    // A state update replaces the header. Resolve and measure in one browser task.
+    await page.waitForFunction(()=>document.querySelector('header .page-icon svg')?.getBoundingClientRect().width>=24)
     if(screen==='overview'){
      const map=page.locator('.console-map')
      a.ok(await map.isVisible(),`Missing gradient panel at ${width}px`)

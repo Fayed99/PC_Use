@@ -214,8 +214,14 @@ function options(c){
  if(!hasAccess(c))return `<div class="warn"><div><strong>No file access.</strong> Enable Read only in one click or edit permissions before connecting.</div>${Object.keys(c.rules).length?button('quickRead','Enable Read only','eye','primary small',c.id):button('edit','Edit access','sliders-horizontal','primary small',c.id)}</div>`
  if(!state.local||state.error)return '<p>Open Server setup to check the local server.</p>'
  const ready=state.web?.phase==='ready'
- return `<div class="buttons">${permanent()?button('pair','Get pairing code','link-2','primary',c.id):''}${button('web',ready?'Get temporary code':'Start temporary setup','globe',permanent()?'':'primary',c.id)}${button('local','Create local key','key-round','',c.id)}${button('chooseProvider','Choose another provider','link-2','text',c.id)}</div>
- <small class="routeHint">Start temporary setup uses Cloudflare. Choose another provider for an external tunnel or relay. Use a local key for apps on this computer.</small>`
+ const configured=permanent()
+ return `<div class="buttons">
+  ${configured?button('pair','Get pairing code','link-2','primary',c.id):''}
+  ${button('chooseProvider','Permanent setup','link-2',configured?'':'primary',c.id)}
+  ${button('web',ready?'Get temporary code':'Temporary setup','globe','',c.id)}
+  ${button('local','Local setup','key-round','',c.id)}
+ </div>
+ <small class="routeHint">Use a stable URL for remote access, a temporary Cloudflare link for a quick test, or a local key for apps on this computer.</small>`
 }
 function webStatus(){
  const web=state.web
@@ -1088,7 +1094,14 @@ document.addEventListener('click',async e=>{
  case 'chooseProvider':
  case 'setupRouteNav':
   modal.close()
-  if(act==='chooseProvider'){setupClient=id;store.set('setupClient',id)}
+  if(act==='chooseProvider'){
+   setupClient=id
+   store.set('setupClient',id)
+   if(!permanent()&&!originDirty&&!connectionMethods()[permMethod].category){
+    permMethod='tailscale'
+    store.set('connectionMethod',permMethod)
+   }
+  }
   setupRoute=act==='chooseProvider'||id==='permanent'?'permanent':'temporary'
   setupRouteChosen=true
   store.set('setupRoute',setupRoute)

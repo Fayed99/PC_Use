@@ -1,6 +1,6 @@
 {
   "name": "pc-use",
-  "version": "0.5.6",
+  "version": "0.5.7",
   "private": true,
   "description": "Control AI access to local files",
   "author": "PC Use",
@@ -30,7 +30,7 @@
     "updateManifest": false,
     "publish": null,
     "fileOptions": {
-      "files": ["main.cjs", "control.cjs", "server.cjs", "tunnel.cjs", "files.cjs", "tasks.cjs", "developer.cjs", "search.cjs", "automation.cjs", "input.cjs", "system.cjs", "browser.cjs", "desktop.cjs", "preload.cjs", "ui/**"],
+      "files": ["main.cjs", "capabilities.cjs", "control.cjs", "server.cjs", "tunnel.cjs", "files.cjs", "tasks.cjs", "developer.cjs", "search.cjs", "automation.cjs", "input.cjs", "system.cjs", "browser.cjs", "desktop.cjs", "preload.cjs", "ui/**"],
       "extraResources": [{"from":"bin/${os}-${arch}", "to":"bin"}]
     },
     "linux": {"target":["AppImage","pacman","deb"], "category":"Utility","maintainer":"PC Use <build@pc-use.invalid>"},

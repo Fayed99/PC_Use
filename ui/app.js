@@ -14,7 +14,7 @@ const pages={
  setup:['settings-2','Server setup','Connect your assistant to this computer.']
 }
 const actions={
- input:['monitor','Mouse, keyboard and apps','Control the desktop. PC Use hides briefly for mouse and keyboard input.'],
+ input:['monitor','Mouse, keyboard and apps','System-wide OS mouse and keyboard control across all apps. PC Use hides briefly during input; individual external native apps cannot be targeted. Use Browser automation for isolated PC Use browser windows only.'],
  schedule:['clock-3','Scheduled requests','Schedule commands. Both this rule and Run commands apply at each run.'],
  find_files:['search','Filter files','Search recursively by name, size, extension and date.'],
  semantic_search:['search','Semantic search','Rank small text files by related terms. Also requires Read.'],
@@ -46,6 +46,7 @@ const sensitiveTools=['input','schedule','compress_zip','extract_zip','upload_bi
 const presets={
  readonly:{browse:'allow',search:'allow',read:'allow',read_image:'allow',extract_document:'allow'},
  readwrite:{browse:'allow',search:'allow',read:'allow',read_image:'allow',read_binary:'allow',extract_document:'allow',create:'allow',write:'allow',modify:'allow',copy_file:'allow',move_file:'allow',rename_file:'allow',delete:'ask'},
+ browseronly:{browser:'ask'},
  full:{browse:'allow',search:'allow',read:'allow',read_image:'allow',read_binary:'allow',extract_document:'allow',create:'allow',write:'allow',modify:'allow',copy_file:'allow',move_file:'allow',rename_file:'allow',delete:'ask',execute_command:'ask',find_files:'allow',semantic_search:'ask',snapshot:'allow',schedule:'ask',input:'ask',compress_zip:'ask',extract_zip:'ask',upload_binary:'ask',desktop:'ask',metadata:'allow',duplicates:'ask',browser:'ask',terminal_start:'ask'}
 }
 const keys=Object.keys(actions),emptyRule=()=>Object.fromEntries(keys.map(k=>[k,'off']))
@@ -166,6 +167,22 @@ function limitsCard(){
   <div class="buttons space">${button('saveLimits','Save limits','check','primary small')}${button('cancelLimits','Cancel','','small')}${button('resetLimits','Reset defaults','','text small')}</div>
  </section>`
 }
+function unavailableByOp(){
+ const map=new Map()
+ for(const cap of Array.isArray(state?.capabilities)?state.capabilities:[]){
+  if(!cap||!Array.isArray(cap.tools)||!cap.tools.length)continue
+  if(cap.status!=='unavailable'&&cap.status!=='limited')continue
+  const detail=String(cap.detail||'Unavailable on this computer.').trim()
+  for(const op of cap.tools){
+   if(!op)continue
+   const prev=map.get(op)
+   if(!prev||(cap.status==='unavailable'&&prev.status!=='unavailable')){
+    map.set(op,{status:cap.status,name:String(cap.name||cap.id||''),detail})
+   }
+  }
+ }
+ return map
+}
 function editor(){
  const whole=draft.whole
  const scope=`<div class="scope" role="group" aria-label="Access scope">${[['limited','Selected folders','folder',!whole],['whole','Whole computer','monitor',whole]].map(([act,label,symbol,on])=>`<button type="button" data-act="${act}" aria-pressed="${on}">${icon(symbol)}${label}</button>`).join('')}</div>`
@@ -177,11 +194,13 @@ function editor(){
  list.length?`<div class="folders">${list.map(w=>button('folder',w.name+(w.available?'':' · unavailable'),'folder',w.id===current?'selected':'',w.id)).join('')}${choose}${pick()}</div>
  <div class="bar folderpath"><small>${esc(selection()?.root)}</small>${button('detach','Remove from rule','x','small text')}</div>`:
   `<div class="folderPrompt"><span class="item-icon">${icon('folder-plus')}</span><div><strong>Choose a folder to share</strong><small>Only selected folders and their contents are included.</small></div><div class="buttons">${choose}${pick()}</div></div>`
+ const unavailableOps=unavailableByOp()
  const rows=keys.map(k=>{
  const [symbol,title,desc]=actions[k]
+ const unavail=unavailableOps.get(k)
  const opts=[['off','Off'],['ask','Ask every time'],['allow','Allow']].map(([v,label])=>`<label class="choice"><input type="radio" name="${k}" value="${v}" ${rule[k]===v?'checked':''}><span>${label}</span></label>`).join('')
-  return `<div class="rule ${k}">${icon(symbol)}<div><strong>${title}</strong><small id="${k}-hint">${desc}</small></div>
- <div class="choices" role="radiogroup" aria-label="${title}" aria-describedby="${k}-hint">${opts}</div></div>`
+  return `<div class="rule ${k}${unavail?' is-unavailable':''}">${icon(symbol)}<div><div class="rule-title"><strong>${esc(title)}</strong>${unavail?'<span class="tag denied">Unavailable</span>':''}</div><small id="${k}-hint">${esc(desc)}</small>${unavail?`<small id="${k}-unavail" class="rule-unavail">${esc(unavail.detail)}</small>`:''}</div>
+ <div class="choices" role="radiogroup" aria-label="${esc(title)}" aria-describedby="${k}-hint${unavail?` ${k}-unavail`:''}">${opts}</div></div>`
  }).join('')
  const saved=state.clients.find(c=>c.id===draft.id)
  const hint=saved?.whole?'Choosing Selected folders removes whole-computer access immediately.':saved&&!Object.keys(saved.rules).length?'No access granted. Pick a preset or toggle permissions, then review and save.':saved?'Save to apply changes and end any trusted session.':'New connection. Pick a folder and a preset (like Read only), then save.'
@@ -192,7 +211,7 @@ function editor(){
   <small>${esc(hint)}</small>
  <div class="setup"><label class="field" for="name">Connection name<span class="name-input">${icon('plug')}<input type="text" maxlength="64" id="name" value="${esc(draft.name)}" placeholder="e.g. Claude" required></span></label>
  <div class="field">Access scope${scope}</div></div>${locations}</section>
- <section class="panel permissions"><div class="bar"><h2>${current&&!whole?'Permissions for '+esc(selection()?.name):'File permissions'}</h2><div class="buttons">${button('readonly','Read only','eye','small')}${button('readwrite','Read & write','file-pen-line','small')}${button('full','Full access','terminal','small')}${button('reset','Turn all off','lock-keyhole','small')}</div></div>${noRuleYet?'<div class="pad-hint"><small>All permissions are currently off. Click <strong>Read only</strong>, <strong>Read &amp; write</strong>, or <strong>Full access</strong> above — or toggle individual rows below.</small></div>':''}${rows}</section>
+ <section class="panel permissions"><div class="bar"><h2>${current&&!whole?'Permissions for '+esc(selection()?.name):'File permissions'}</h2><div class="buttons">${button('readonly','Read only','eye','small')}${button('readwrite','Read & write','file-pen-line','small')}${button('browseronly','Browser only','globe','small')}${button('full','Full access','terminal','small')}${button('reset','Turn all off','lock-keyhole','small')}</div></div><div class="pad-hint preset-hint"><small><strong>Browser only</strong> clears prior draft permissions across all folders and sets only Browser automation to Ask (PC Use browser windows only; no OS mouse or keyboard input — external native apps cannot be targeted individually). Nothing changes until you review and save.</small></div>${noRuleYet?'<div class="pad-hint"><small>All permissions are currently off. Click <strong>Read only</strong>, <strong>Read &amp; write</strong>, <strong>Browser only</strong>, or <strong>Full access</strong> above — or toggle individual rows below.</small></div>':''}${rows}</section>
  ${limitsCard()}
  <div class="actions"><div id="counts" role="status" aria-label="Current permissions">${counts()}</div>${button('review','Review access','arrow-right','primary')}</div>`
 }
@@ -204,7 +223,7 @@ function summary(client){
  return `<div class="summary"><h3>${icon(id==='all'?'monitor':'folder')}${esc(id==='all'?'Whole computer':w?.name||'Unavailable folder')}</h3><small class="path">${esc(id==='all'?(client.volumes?.length?client.volumes.map(v=>v.root):state.volumes).join(', '):w?.root)}</small><dl>${[['allow','Allowed'],['ask',state.trust?.[client.id]&&client!==draft?'Ask by default':'Ask every time'],['off','Off']].map(([v,title])=>`<dt class="${v}">${title}</dt><dd>${ops(v)}</dd>`).join('')}</dl></div>`
  }).join('')
 }
-const automaticWarning='Commands and terminal sessions can reach files outside the selected folder. Desktop input can control other apps. Screen, clipboard and browser access can expose secrets.'
+const automaticWarning='Commands and terminal sessions can reach files outside the selected folder. Desktop input is system-wide OS control (external native apps cannot be targeted individually; use Browser automation for isolated PC Use browser windows). Screen, clipboard and browser access can expose secrets.'
 function automaticReview(client){
  const allowed=sensitiveTools.filter(op=>Object.values(client.rules).some(rule=>rule[op]==='allow'))
  if(!allowed.length)return ''
@@ -266,7 +285,7 @@ function folders(){
 function requests(){
   return state.pending.map(r=>`<section class="panel pad approval"><div class="bar"><div class="item-title"><span class="item-icon ask">${icon(actions[r.op]?.[0]||'clipboard-check')}</span><div><h2>${esc(actions[r.op]?.[1]||(r.op==='bulk_files'?'Bulk file changes':null)||(r.op==='terminal_input'?'Send terminal input':null)||'Get version for '+r.forOperation)}</h2><small>Requested by ${esc(r.client)}</small></div></div><span class="tag ask">${icon('clock-3')} Expires ${stamp(r.expires)}</span></div><p class="request-path">${esc(r.workspace)} / <bdi>${esc(r.path)}</bdi></p>
  ${r.op==='delete'?'<div class="warn">Move this file to Trash or Recycle Bin?</div>':''}
- ${r.details?`<div class="warn">${r.op==='schedule'?'Each run checks Scheduled requests and Run commands.':r.op==='input'?'This action controls your computer. For mouse or keyboard actions, PC Use hides briefly and input goes to the underlying application.':r.op==='upload_binary'?'Binary file contents cannot be previewed. Only accept a file you expect.':r.op==='bulk_files'?'Review all changes. If a step fails, earlier changes remain.':r.op==='desktop'?'This action can expose private screen or clipboard data or replace your clipboard.':r.op==='browser'?'The website may receive data or change your account.':r.op==='terminal_input'?'Input may execute more commands.':r.details.sandbox?'Linux sandbox with write access to the working directory.':'Runs as your OS user with access outside the workspace.'}</div><pre>${esc(JSON.stringify(r.details,null,2))}</pre>`:''}
+ ${r.details?`<div class="warn">${r.op==='schedule'?'Each run checks Scheduled requests and Run commands.':r.op==='input'?'This action uses system-wide OS mouse and keyboard control and can affect any app. External native apps cannot be targeted individually; use Browser automation for isolated PC Use browser windows only.':r.op==='upload_binary'?'Binary file contents cannot be previewed. Only accept a file you expect.':r.op==='bulk_files'?'Review all changes. If a step fails, earlier changes remain.':r.op==='desktop'?'This action can expose private screen or clipboard data or replace your clipboard.':r.op==='browser'?'The website may receive data or change your account.':r.op==='terminal_input'?'Input may execute more commands.':r.details.sandbox?'Linux sandbox with write access to the working directory.':'Runs as your OS user with access outside the workspace.'}</div><pre>${esc(JSON.stringify(r.details,null,2))}</pre>`:''}
  ${r.op==='execute_command'?`<div class="warn">This command can access files outside the workspace. Run it in ${esc(r.workspace)}/${esc(r.cwd||'.')}?</div><pre>$ ${esc(r.command)}</pre>`:''}
  ${r.destination?`<p>Destination: ${r.destWorkspace?esc(r.destWorkspace)+' / ':''}<bdi>${esc(r.destination)}</bdi></p>`:''}
  ${r.newName?`<p>New name: <bdi>${esc(r.newName)}</bdi></p>`:''}
@@ -275,7 +294,7 @@ function requests(){
  ${r.diff?`<pre>${esc(r.diff)}</pre>`:''}
   <div class="buttons approval-actions">${button('deny','Deny','x','',r.key)}${button('approve','Approve once','check','primary',r.key)}</div></section>`).join('')||empty('check-check','Nothing waiting','Actions set to Ask every time appear here for two minutes.')
 }
-let filterText='',selectedSession='',refreshTimer
+let filterText='',selectedSession='',refreshTimer,capabilitiesOpen=false
 function activity(){
  const backups=state.backups||[]
  return `${backups.length?`<details class="panel pad"><summary>Undo text edits (${backups.length})</summary><p>In memory until you close PC Use. Restore the most recent edit first.</p>${backups.map(b=>`<div class="row"><div><h3>${esc(b.workspace)} / ${esc(b.path)}</h3><small>${esc(b.client)} · ${stamp(b.time)}</small></div>${button('undoText','Undo','','small',b.key)}</div>`).join('')}</details>`:''}<label class="field">Search activity<input type="search" id="activityFilter" placeholder="Connection, path, shortcut or outcome" value="${esc(filterText)}"></label><small class="activity-hint">Agent input shows requested clicks and shortcuts. Typed text stays hidden. The latest 1,000 events are kept.</small><div id="matches">${history(1000,filterText)}</div>`
@@ -285,9 +304,45 @@ document.addEventListener('input',e=>{
  filterText=e.target.value
  $('#matches').innerHTML=history(1000,filterText)
 })
+function capabilitiesReport(){
+ const caps=Array.isArray(state?.capabilities)?state.capabilities:[]
+ const counts={available:0,limited:0,unavailable:0}
+ for(const c of caps){
+  const st=Object.hasOwn(counts,c?.status)?c.status:'unavailable'
+  counts[st]++
+ }
+ const badges=caps.length
+  ?[
+   counts.available?`<span class="tag outcome">${counts.available} available</span>`:'',
+   counts.limited?`<span class="tag ask">${counts.limited} limited</span>`:'',
+   counts.unavailable?`<span class="tag denied">${counts.unavailable} unavailable</span>`:''
+  ].join('')
+  :'<span class="tag">Not checked</span>'
+ const rows=caps.length
+  ?`<div class="cap-list" role="list">${caps.map(c=>{
+   const st=Object.hasOwn(counts,c?.status)?c.status:'unavailable'
+   const cls=st==='available'?'outcome':st==='limited'?'ask':'denied'
+   const label=st==='available'?'Available':st==='limited'?'Limited':'Unavailable'
+   const affected=Array.isArray(c.tools)?c.tools.filter(Boolean).map(op=>actions[op]?.[1]||op):[]
+   return `<div class="cap-item" role="listitem" data-cap="${esc(c.id)}">
+    <div class="cap-head"><strong>${esc(c.name||c.id)}</strong><span class="tag ${cls}">${label}</span></div>
+    ${c.detail?`<small class="cap-detail">${esc(c.detail)}</small>`:''}
+    ${affected.length?`<small class="cap-tools">Affected permissions: ${esc(affected.join(', '))}</small>`:''}
+   </div>`
+  }).join('')}</div>`
+  :'<p class="cap-empty">No compatibility report yet. Choose Refresh to check this computer.</p>'
+ return `<details id="capabilities-report" class="panel pad advanced-panel capabilities-panel"${capabilitiesOpen?' open':''}>
+  <summary><span class="summary-title">${icon('list-checks')}<span>Feature compatibility</span></span><span class="summary-meta">${badges}<span class="chevron" aria-hidden="true">${icon('chevron-right')}</span></span></summary>
+  <div class="advanced-body">
+   <div class="bar cap-bar"><small>Informational check of system prerequisites on this computer — not your saved access grants.</small>${button('refreshCapabilities','Refresh','history','small')}</div>
+   ${rows}
+  </div>
+ </details>`
+}
 function monitor(){
  return `<div class="monitor-layout">
   <section id="readings" class="panel pad">Reading system resources…</section>
+  ${capabilitiesReport()}
   <section class="monitor-section" aria-labelledby="terminal-heading">
    <h2 id="terminal-heading">Terminal sessions</h2>
    <div id="tasks" class="panel"></div>
@@ -989,6 +1044,7 @@ document.addEventListener('toggle',e=>{
  if(el.id==='details-local'){localOpen=el.open;store.set('localOpen',el.open?'1':'')}
  if(el.id==='details-verify'){verifyOpen=el.open;store.set('verifyOpen',el.open?'1':'')}
  if(el.id==='details-temporaryBrief'||el.id==='details-permanentBrief')aiPreviewOpen=el.open
+ if(el.id==='capabilities-report')capabilitiesOpen=el.open
 },true)
 document.addEventListener('click',async e=>{
  const btn=e.target.closest('button[data-act]')
@@ -1017,6 +1073,14 @@ document.addEventListener('click',async e=>{
  case 'restoreText':await invoke('restore');modal.close();await sync();return
  case 'viewSession':selectedSession=id;draw();return
  case 'stopSession':await invoke('stopSession');draw();return
+ case 'refreshCapabilities':{
+  const updated=await invoke('refreshCapabilities')
+  if(Array.isArray(updated))state.capabilities=updated
+  else await sync(false)
+  capabilitiesOpen=true
+  redrawPreservingFocus()
+  notice('Feature compatibility updated.')
+  return}
  case 'close':{
   const keepEditing=modal.querySelector('[data-act=discard]')
   modal.close()
@@ -1057,6 +1121,14 @@ document.addEventListener('click',async e=>{
   return
  }
  draft.whole=act==='whole';current=null;rule=emptyRule();draft.rules=draft.whole?{all:rule}:{};break}
+ case 'browseronly':{
+  const ids=Object.keys(draft.rules)
+  if(ids.length){
+   for(const fid of ids)draft.rules[fid]=Object.assign(emptyRule(),presets.browseronly)
+   rule=draft.whole?draft.rules.all:(draft.rules[current]||Object.assign(emptyRule(),presets.browseronly))
+  }else Object.assign(rule,emptyRule(),presets.browseronly)
+  notice('Browser only applied to draft across all folders. Review and save to apply.')
+  break}
  case 'readonly':case 'readwrite':case 'full':case 'reset':Object.assign(rule,emptyRule(),presets[act]||{});break
  case 'quickRead':{
   const target=state.clients.find(c=>c.id===id)
@@ -1247,7 +1319,7 @@ document.addEventListener('click',async e=>{
    $('main').scrollTop=0
    $('header h1').focus()
   }
- if(['readonly','readwrite','full','reset','limited','whole','folder'].includes(act))$(`[data-act="${act}"][data-id="${id}"]`)?.focus({preventScroll:true})
+ if(['readonly','readwrite','browseronly','full','reset','limited','whole','folder'].includes(act))$(`[data-act="${act}"][data-id="${id}"]`)?.focus({preventScroll:true})
  }catch(err){
  const msg=cleanError(err)
  if(modal.open)modal.querySelector('.problem').textContent=msg;else notice(msg)

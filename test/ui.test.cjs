@@ -113,3 +113,186 @@ test('quickRead enables Read only in one click from Connections',async()=>{
  a.ok(document.querySelector('[data-act="pair"]'))
  a.equal(document.querySelector('[data-act="pair"]').textContent,'Get pairing code')
 })
+
+test('System & tasks compatibility report is collapsible, escaped, and refreshes via refreshCapabilities',async()=>{
+ const {window}=parseHTML(fs.readFileSync('ui/index.html','utf8')),document=window.document
+ const caps=[
+  {id:'files',name:'File helper',status:'available',detail:'Rooted file operations ready.',tools:[]},
+  {id:'desktop',name:'Screen & clipboard',status:'limited',detail:'Install tesseract for OCR.',tools:[]},
+  {id:'input',name:'Desktop <input>',status:'unavailable',detail:'Install xdotool <b>first</b>.',tools:['input']}
+ ]
+ const refreshed=[
+  {id:'files',name:'File helper',status:'available',detail:'Rooted file operations ready.',tools:[]},
+  {id:'desktop',name:'Screen & clipboard',status:'available',detail:'All desktop tools ready.',tools:[]},
+  {id:'input',name:'Desktop <input>',status:'available',detail:'xdotool detected.',tools:[]}
+ ]
+ const state={folders:[],clients:[],paused:true,log:[],pending:[],local:'http://127.0.0.1:47663',volumes:[],capabilities:caps}
+ const calls=[]
+ const api={async invoke(cmd,p){
+  calls.push({cmd,p})
+  if(cmd==='refreshCapabilities'){state.capabilities=refreshed;return structuredClone(refreshed)}
+  if(cmd==='resources')return {hostname:'box',platform:'linux',cpuPercent:10,ramUsed:1073741824,ramTotal:4294967296,diskFree:10737418240,diskTotal:21474836480,batteryPercent:null,gpus:[],uptime:3600}
+  if(cmd==='sessions'||cmd==='schedules')return []
+  return structuredClone(state)
+ },onChange(){}}
+ const dialog=document.querySelector('dialog')
+ dialog.showModal=function(){this.open=true}
+ dialog.close=function(){this.open=false}
+ const tick=()=>new Promise(r=>setImmediate(r))
+ const click=async selector=>{const el=document.querySelector(selector);a.ok(el,selector);el.click();await tick()}
+ const timers=[]
+ const trackTimeout=(fn,ms)=>{const t=setTimeout(fn,ms);timers.push(t);return t}
+ try{
+  vm.runInContext(fs.readFileSync('ui/app.js','utf8'),vm.createContext({document,window,api,setTimeout:trackTimeout,clearTimeout,structuredClone,console,navigator:{},Intl,URL}))
+  await tick()
+  await click('aside [data-id=monitor]')
+  const report=document.querySelector('#capabilities-report')
+  a.ok(report)
+  a.equal(report.hasAttribute('open'),false)
+  a.match(report.querySelector('summary').textContent,/1 available/)
+  a.match(report.querySelector('summary').textContent,/1 limited/)
+  a.match(report.querySelector('summary').textContent,/1 unavailable/)
+  a.equal(report.querySelector('b'),null)
+  a.match(report.textContent,/Install xdotool <b>first<\/b>\./)
+  a.match(report.textContent,/Mouse, keyboard and apps/)
+  a.match(report.textContent,/prerequisites/i)
+  a.doesNotMatch(report.textContent,/stay blocked even if granted/i)
+  a.ok(document.querySelector('.monitor-section #terminal-heading + #tasks'))
+  a.ok(document.querySelector('.monitor-section #schedule-heading + #scheduled'))
+  await click('[data-act="refreshCapabilities"]')
+  a.equal(calls.filter(c=>c.cmd==='refreshCapabilities').length,1)
+  const updated=document.querySelector('#capabilities-report')
+  a.equal(updated.hasAttribute('open'),true)
+  a.match(updated.querySelector('summary').textContent,/3 available/)
+  a.match(updated.textContent,/xdotool detected\./)
+ }finally{
+  for(const t of timers)clearTimeout(t)
+ }
+})
+
+test('Edit access shows unavailable reasons, preserves saved grants, allows turning off, and clarifies input scope',async()=>{
+ const {window}=parseHTML(fs.readFileSync('ui/index.html','utf8')),document=window.document
+ const folder={id:'abc',name:'Notes',root:'/notes',available:true}
+ const state={
+  folders:[folder],
+  clients:[{id:'c1',name:'My assistant',whole:false,rules:{abc:{browse:'allow',input:'ask',desktop:'allow'}}}],
+  paused:true,log:[],pending:[],local:'http://127.0.0.1:47663',volumes:[],
+  capabilities:[
+   {id:'input',name:'Desktop input',status:'unavailable',detail:'Wayland session blocks <input> synthesis.',tools:['input']},
+   {id:'desktop',name:'Screen & clipboard',status:'limited',detail:'Clipboard tool missing.',tools:['desktop']}
+  ]
+ }
+ let savedPayload=null
+ const api={async invoke(cmd,p){
+  if(cmd==='save'){savedPayload=structuredClone(p);state.clients=[savedPayload];return savedPayload}
+  return structuredClone(state)
+ },onChange(){}}
+ const dialog=document.querySelector('dialog')
+ dialog.showModal=function(){this.open=true}
+ dialog.close=function(){this.open=false}
+ const tick=()=>new Promise(r=>setImmediate(r))
+ const click=async selector=>{const el=document.querySelector(selector);a.ok(el,selector);el.click();await tick()}
+ vm.runInContext(fs.readFileSync('ui/app.js','utf8'),vm.createContext({document,window,api,setTimeout,clearTimeout,structuredClone,console,navigator:{},Intl,URL}))
+ await tick()
+ await click('aside [data-id=clients]')
+ await click('[data-act="edit"]')
+
+ // Wording for input clarifies system-wide vs separate Browser automation
+ const inputHint=document.querySelector('#input-hint').textContent
+ a.match(inputHint,/system-wide/i)
+ a.match(inputHint,/Browser automation/i)
+
+ // Unavailable reasons shown and escaped beside affected permissions
+ const inputReason=document.querySelector('#input-unavail')
+ a.ok(inputReason)
+ a.equal(inputReason.textContent,'Wayland session blocks <input> synthesis.')
+ a.equal(document.querySelector('#desktop-unavail').textContent,'Clipboard tool missing.')
+ a.match(document.querySelector('.rule.input .choices').getAttribute('aria-describedby'),/input-unavail/)
+
+ // Saved grants are preserved (never silently changed)
+ a.equal(document.querySelector('input[name="input"][value="ask"]').hasAttribute('checked'),true)
+ a.equal(document.querySelector('input[name="desktop"][value="allow"]').hasAttribute('checked'),true)
+
+ // Affected permissions can be turned off
+ const inputOff=document.querySelector('input[name="input"][value="off"]')
+ a.equal(inputOff.disabled,false)
+ inputOff.checked=true
+ inputOff.dispatchEvent(new window.Event('change',{bubbles:true}))
+ await tick()
+ await click('[data-act="review"]')
+ const confirmAuto=document.querySelector('#confirmAutomatic')
+ if(confirmAuto)confirmAuto.checked=true
+ await click('[data-act="commit"]')
+ a.equal(savedPayload.rules.abc.input,'off')
+ a.equal(savedPayload.rules.abc.desktop,'allow')
+})
+
+test('Browser only preset clears prior grants across all workspaces in draft, sets only browser to ask, and waits for review/save',async()=>{
+ const {window}=parseHTML(fs.readFileSync('ui/index.html','utf8')),document=window.document
+ const folders=[
+  {id:'abc',name:'Docs',root:'/docs',available:true},
+  {id:'xyz',name:'Code',root:'/code',available:true}
+ ]
+ const state={
+  folders,
+  clients:[{
+   id:'c1',
+   name:'My assistant',
+   whole:false,
+   rules:{
+    abc:{browse:'allow',read:'allow',write:'allow',input:'ask',execute_command:'ask'},
+    xyz:{browse:'allow',delete:'ask',desktop:'allow',browser:'allow'}
+   }
+  }],
+  paused:true,log:[],pending:[],local:'http://127.0.0.1:47663',volumes:[]
+ }
+ const saves=[]
+ const api={async invoke(cmd,p){
+  if(cmd==='save'){const s=structuredClone(p);saves.push(s);state.clients=[s];return s}
+  return structuredClone(state)
+ },onChange(){}}
+ const dialog=document.querySelector('dialog')
+ dialog.showModal=function(){this.open=true}
+ dialog.close=function(){this.open=false}
+ const tick=()=>new Promise(r=>setImmediate(r))
+ const click=async selector=>{const el=document.querySelector(selector);a.ok(el,selector);el.click();await tick()}
+ vm.runInContext(fs.readFileSync('ui/app.js','utf8'),vm.createContext({document,window,api,setTimeout,clearTimeout,structuredClone,console,navigator:{},Intl,URL}))
+ await tick()
+ await click('aside [data-id=clients]')
+ await click('[data-act="edit"]')
+
+ // Disclosure hint explains scope and no native per-app targeting
+ const hint=document.querySelector('.preset-hint')?.textContent||''
+ a.match(hint,/clears prior draft permissions across all folders/i)
+ a.match(hint,/PC Use browser windows only/i)
+ a.match(hint,/no OS mouse or keyboard input/i)
+ a.match(hint,/external native apps cannot be targeted individually/i)
+
+ // Apply Browser only preset
+ await click('[data-act="browseronly"]')
+ a.equal(saves.length,0,'must not save before review and commit')
+ a.equal(document.querySelectorAll('input[value=ask][checked]').length,1)
+ a.equal(document.querySelector('input[name="browser"][value="ask"]').hasAttribute('checked'),true)
+ a.equal(document.querySelectorAll('input[value=off][checked]').length,26)
+
+ // Switch to second workspace and verify prior grants were cleared there too
+ await click('[data-act="folder"][data-id="xyz"]')
+ a.equal(document.querySelectorAll('input[value=ask][checked]').length,1)
+ a.equal(document.querySelector('input[name="browser"][value="ask"]').hasAttribute('checked'),true)
+ a.equal(document.querySelectorAll('input[value=off][checked]').length,26)
+
+ // Saved state still untouched until review + commit
+ a.equal(state.clients[0].rules.abc.read,'allow')
+ a.equal(state.clients[0].rules.xyz.desktop,'allow')
+
+ await click('[data-act="review"]')
+ a.equal(saves.length,0)
+ await click('[data-act="commit"]')
+ a.equal(saves.length,1)
+ for(const fid of ['abc','xyz']){
+  a.equal(saves[0].rules[fid].browser,'ask')
+  for(const [op,val] of Object.entries(saves[0].rules[fid])){
+   if(op!=='browser')a.equal(val,'off',`expected ${fid}.${op} to be off`)
+  }
+ }
+})

@@ -80,6 +80,18 @@ test('redesigned screens fit compact windows and overview shortcuts support keyb
    }
    if(screen==='monitor'){
     await page.locator('.resource-grid').waitFor()
+    const report=page.locator('#capabilities-report')
+    await report.locator('summary').click()
+    const items=report.locator('[data-cap]')
+    const capabilities=await page.evaluate(async()=> (await window.api.invoke('state')).capabilities)
+    a.ok(capabilities.length>0,'Packaged app must provide a compatibility report')
+    a.equal(await items.count(),capabilities.length)
+    await report.locator('[data-act=refreshCapabilities]').click()
+    await page.getByText('Feature compatibility updated.',{exact:true}).waitFor()
+    a.ok(await items.first().isVisible())
+    a.ok(await report.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Report fits the available width')
+    if(process.env.FP_UI_SCREENSHOTS&&width===1440)await page.screenshot({path:path.join(process.env.FP_UI_SCREENSHOTS,'compatibility.png')})
+    await report.locator('summary').click()
     for(const id of ['tasks','scheduled']){
      const gap=await page.locator('#'+id).evaluate(el=>el.getBoundingClientRect().top-el.previousElementSibling.getBoundingClientRect().bottom)
      a.ok(gap>=10&&gap<=16,`${id} heading gap is ${gap}px at ${width}px`)

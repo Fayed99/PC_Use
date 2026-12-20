@@ -14,7 +14,7 @@ Apply this checklist to every change, including fixes to existing features. Revi
 
 ### Current verification coverage
 
-[Push and pull request checks](.github/workflows/checks.yml) run on Ubuntu. The [release workflow](.github/workflows/release.yml) also builds and exercises packaged apps on Windows x64 and macOS Apple Silicon. Its Linux desktop test uses Xvfb on Ubuntu x64. Other distributions, native Wayland sessions, additional architectures and mobile platforms need separate evidence before claiming support. See the [feature guide](docs/feature-preview.md) for current limitations.
+[Push and pull request checks](.github/workflows/checks.yml) are configured to run unit, Go, and portability checks on Ubuntu x64, Windows x64, and macOS Apple Silicon, plus `--network=none` Linux userland smoke tests in Alpine, Fedora, and Arch Linux containers. The [release workflow](.github/workflows/release.yml) builds and exercises packaged desktop apps on Ubuntu x64 (under Xvfb X11), Windows x64, and macOS Apple Silicon. A configured CI job is not proof of support until it has passed on the target environment; other distributions, native Wayland sessions, additional architectures, and mobile platforms remain unverified until separately tested. See [docs/platforms.md](docs/platforms.md) for the platform matrix and [docs/feature-preview.md](docs/feature-preview.md) for feature limits.
 
 ## Code map
 

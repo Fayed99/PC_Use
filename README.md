@@ -76,9 +76,9 @@ The [latest source](package.json) includes the new remote connection chooser. [R
 | 🖥️ Desktop | “Read the text on my screen.” | Screen and clipboard |
 | ⏰ Schedule | “Ask me to approve a build in 15 minutes.” | Scheduled requests and Run commands |
 
-Browser automation uses separate windows. OCR needs Tesseract. Mouse and keyboard control currently require Linux. Check **System & tasks** for running sessions and **Activity** for request history and recent text edits you can undo.
+Browser automation uses separate windows. OCR needs Tesseract. Mouse and keyboard control currently require Linux. Check **System & tasks → Feature compatibility report** to see which capabilities are available on your computer, **System & tasks** for running sessions, and **Activity** for request history and recent text edits you can undo.
 
-[Explore tools, limits and headless access →](docs/feature-preview.md)
+[Explore tools, limits and headless access →](docs/feature-preview.md) · [Platform support and verification matrix →](docs/platforms.md)
 
 ## 🛡️ Review before anything changes
 
@@ -143,4 +143,4 @@ npm test
 npm start
 ```
 
-[Contributing and testing](CONTRIBUTING.md) · [Security and recovery](SECURITY.md) · [Report a bug](https://github.com/Fayed99/PC_Use/issues/new) · [Back to top ↑](#pc-use)
+[Platform support](docs/platforms.md) · [Contributing and testing](CONTRIBUTING.md) · [Security and recovery](SECURITY.md) · [Report a bug](https://github.com/Fayed99/PC_Use/issues/new) · [Back to top ↑](#pc-use)

@@ -2,7 +2,12 @@ const {app,BrowserWindow,ipcMain,dialog,shell}=require('electron')
 const fs=require('node:fs'),path=require('node:path'),exec=require('node:util').promisify(require('node:child_process').execFile)
 const {Control}=require('./control.cjs'),{workspace,available,block}=require('./files.cjs'),{start}=require('./server.cjs')
 const {QuickTunnel,verify}=require('./tunnel.cjs')
+const {detectCapabilities,refreshCapabilities}=require('./capabilities.cjs')
 let win,c,service,config,status='',volumes=[],timer,tunnel,updateInfo={current:require('./package.json').version,available:false}
+function binDir(){
+ const platform=({darwin:'mac',win32:'win'})[process.platform]||process.platform
+ return app.isPackaged?path.join(process.resourcesPath,'bin'):path.join(__dirname,'bin',platform+'-'+process.arch)
+}
 const REPO='Fayed99/PC_Use'
 function newerVersion(latest,current){
  const parse=v=>String(v||'').replace(/^v/i,'').split('.').map(n=>parseInt(n,10)||0)
@@ -103,22 +108,30 @@ async function checkPermanent(){
  if(current!==service)throw Error('Address changed. Check again.')
 }
 const checks=new WeakMap()
-async function state(){
+ async function state(){
  const folders=c.data.folders
- await Promise.all(folders.map(async w=>{
-  if(!checks.has(w)){
-   const check=available(w)
-   checks.set(w,check)
-   check.then(()=>setTimeout(()=>checks.delete(w),2000).unref())
-  }
-  w.available=await checks.get(w)
- }))
-  return {...c.data,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state}
+ const [capabilities]=await Promise.all([
+  detectCapabilities({electron:require('electron'),binDir:binDir()}),
+  ...folders.map(async w=>{
+   if(!checks.has(w)){
+    const check=available(w)
+    checks.set(w,check)
+    check.then(()=>setTimeout(()=>checks.delete(w),2000).unref())
+   }
+   w.available=await checks.get(w)
+  })
+ ])
+  return {...c.data,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
 }
 async function handle(e,cmd,p){
  if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Desktop access only')
  switch(cmd){
  case 'state':return state()
+ case 'refreshCapabilities':{
+  const caps=await refreshCapabilities({electron:require('electron'),binDir:binDir()})
+  changed()
+  return caps
+ }
  case 'startTrust':return c.startTrust(p)
  case 'endTrust':return c.endTrust(p)
  case 'limitAccess':return c.limitAccess(p.id,p.minutes)
@@ -216,9 +229,7 @@ else{
     return await require('./input.cjs').input(r.args)
    }finally{if(direct&&!win.isDestroyed())win.showInactive()}
   }
-  const platform=({darwin:'mac',win32:'win'})[process.platform]||process.platform
-  const bin=app.isPackaged?path.join(process.resourcesPath,'bin'):path.join(__dirname,'bin',platform+'-'+process.arch)
-  tunnel=new QuickTunnel(c,path.join(bin,process.platform==='win32'?'cloudflared.exe':'cloudflared'),changed)
+  tunnel=new QuickTunnel(c,path.join(binDir(),process.platform==='win32'?'cloudflared.exe':'cloudflared'),changed)
  registrationsFile=path.join(dir,'oauth-clients.json')
  volumes=await discover().catch(()=>[])
  await listen()

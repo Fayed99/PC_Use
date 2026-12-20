@@ -23,4 +23,8 @@ Automatic access applies to every sign-in under the saved connection. Use a sepa
 
 Screen and clipboard requests can share secrets. For keyboard and mouse requests PC Use temporarily hides its window and the underlying application receives the input. Check the application and focus first. Browser windows can access localhost and make changes to accounts. Console and network redaction catches common credential patterns only. Terminal output, page text, screenshots, uploaded data and clipboard contents can contain unfiltered secrets.
 
+**Activity** keeps the most recent 1,000 events locally. It records input requested through PC Use, including pointer coordinates when supplied, mouse buttons, drags, scrolling, shortcuts and browser click or submit actions. Typing, browser fills and terminal input show character counts. Plain printable keys are hidden and normal modifier shortcuts such as Ctrl+C are named. Activity excludes form values, selectors, typed contents and utility errors. A pending approval can still show the submitted details so you can review them.
+
+This is a request history, not a recording of physical devices. It cannot establish which app received input or what a shell command did internally. A dispatch interrupted by shutdown is marked **Outcome unknown** on restart. OS shortcuts can launch apps or change settings, so keep desktop input on **Ask every time** unless you trust the connection.
+
 Text recovery data lives in desktop memory. Recent activity retains operation and path metadata. Keep independent backups before approving large changes. Read the [preview guide](docs/feature-preview.md) for limits and unsupported operations.

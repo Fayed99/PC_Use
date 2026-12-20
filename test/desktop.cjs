@@ -16,6 +16,8 @@ test('redesigned screens fit compact windows and overview shortcuts support keyb
  fs.mkdirSync(profile);fs.mkdirSync(folder)
  const c=new Control(),w=await c.add(folder)
  await c.save({name:'Writing assistant',rules:{[w.id]:{browse:'allow',read:'allow',modify:'ask'}}})
+ // Simulate a blocked request in the isolated profile without sending OS input.
+ await a.rejects(c.call(c.data.clients[0].id,'input',{workspace:w.id,action:'shortcut',keys:['super','shift','backspace']},'test'),/paused/)
  fs.writeFileSync(path.join(profile,'access.json'),JSON.stringify(c.data))
  const packed=process.env.FP_PACKED
  const app=await _electron.launch({executablePath:packed||require('electron'),chromiumSandbox:true,
@@ -68,6 +70,13 @@ test('redesigned screens fit compact windows and overview shortcuts support keyb
    if(screen==='edit'){
     const narrow=await page.locator('.rule > div:first-of-type').evaluateAll(rows=>rows.filter(row=>row.getBoundingClientRect().width<140).map(row=>row.querySelector('strong').textContent))
     a.deepEqual(narrow,[],`Permission labels squeezed at ${width}px: ${narrow.join(', ')}`)
+   }
+   if(screen==='history'){
+    await page.locator('#activityFilter').fill('BACKSPACE')
+    a.equal(await page.locator('#matches .event').count(),1)
+    a.match(await page.locator('#matches').innerText(),/Super \+ Shift \+ Backspace/)
+    a.match(await page.locator('#matches').innerText(),/Blocked/)
+    await page.locator('#activityFilter').fill('')
    }
    if(screen==='monitor'){
     await page.locator('.resource-grid').waitFor()

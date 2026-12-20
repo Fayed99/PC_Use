@@ -204,3 +204,24 @@ test('launch only allows fixed app aliases and falls through missing candidates'
     /No installed application found for alias "calculator"/
   )
 })
+
+test('agent input summaries distinguish pointer actions and shortcuts without copying secrets',()=>{
+ const {auditInput}=require('../input.cjs')
+ const detail=args=>auditInput('input',args)
+ a.equal(detail({action:'click',x:0,y:-8,button:'right'}),'Right click at (0, -8)')
+ a.equal(detail({action:'click'}),'Left click at current pointer')
+ a.equal(detail({action:'drag',x:1,y:2,toX:3,toY:4}),'Left drag from (1, 2) to (3, 4)')
+ a.equal(detail({action:'move',x:0,y:20}),'Move to (0, 20)')
+ a.equal(detail({action:'scroll',delta:-2}),'Scroll up 2 at current pointer')
+ a.equal(detail({action:'shortcut',keys:['super','shift','backspace']}),'Shortcut · Super + Shift + Backspace')
+ a.equal(detail({action:'shortcut',keys:['ctrl','c']}),'Shortcut · Ctrl + C')
+ a.equal(detail({action:'shortcut',keys:['p','i','n']}),'Shortcut · 3 printable keys hidden')
+ a.equal(detail({action:'type',text:'🔑abc'}),'Type · 4 characters hidden')
+ a.equal(detail({action:'launch',app:'terminal'}),'Launch terminal')
+ for(const args of [{action:'shortcut',keys:['Secret']},{action:'click',button:'Secret'},{action:'type',text:'Secret'},{action:'launch',app:'Secret'}]){
+  a.doesNotMatch(detail(args),/Secret/i)
+ }
+ a.equal(auditInput('browser',{action:'fill',selector:'Secret',value:'Secret'}),'Browser fill · 6 characters hidden')
+ a.equal(auditInput('browser',{action:'click',selector:'Secret'}),'Browser click')
+ a.equal(auditInput('terminal_input',{input:'Secret'}),'Terminal input · 6 characters hidden')
+})

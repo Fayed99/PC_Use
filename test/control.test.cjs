@@ -205,3 +205,39 @@ test('confirmed automatic tools, session scope, expiration and emergency stop',a
  c.startTrust(grant);c.revoke(y.id)
  assert.equal(c.trust.size,0)
 })
+
+test('agent input audit is saved before dispatch and tracks outcomes without recording text',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pc-audit-'))
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+ let disk
+ const c=new Control(undefined,()=>{disk=JSON.parse(JSON.stringify(c.data))})
+ const w=await c.add(dir),{id}=await c.save({name:'Example',confirmAutomatic:true,rules:{[w.id]:{input:'allow'}}})
+ const send=args=>c.call(id,'input',{workspace:w.id,...args},'local')
+ c.desktopInput=async()=>{
+  assert.equal(disk.log[0].outcome,'Started')
+  assert.equal(disk.log[0].inputDetail,'Type · 6 characters hidden')
+  const restarted=new Control(structuredClone(disk))
+  assert.equal(restarted.data.log[0].outcome,'Outcome unknown')
+  return {ok:true}
+ }
+ c.pause(false)
+ await send({action:'type',text:'Secret'})
+ assert.equal(disk.log[0].outcome,'Allowed')
+ assert.equal(disk.log.filter(x=>x.inputDetail).length,1)
+ assert.doesNotMatch(JSON.stringify(disk),/Secret/)
+ c.desktopInput=async()=>{throw Error('Secret utility error')}
+ await assert.rejects(send({action:'type',text:'Secret'}))
+ assert.equal(disk.log[0].outcome,'Failed')
+ assert.doesNotMatch(JSON.stringify(disk),/Secret/)
+ await c.save({id,name:'Example',rules:{[w.id]:{input:'ask'}}})
+ const {pending}=await send({action:'click',x:42,y:15})
+ assert.equal(disk.log[0].outcome,'Pending')
+ await c.decide(pending,false)
+ assert.equal(disk.log[0].outcome,'Denied')
+ assert.equal(disk.log[0].inputDetail,'Left click at (42, 15)')
+ assert.equal(disk.log.filter(x=>x.inputDetail?.includes('click')).length,1)
+ c.pause(true)
+ await assert.rejects(send({action:'shortcut',keys:['ctrl','v']}),/paused/)
+ assert.equal(disk.log[0].outcome,'Blocked')
+ assert.equal(disk.log[0].inputDetail,'Shortcut · Ctrl + V')
+})

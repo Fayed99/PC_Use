@@ -374,6 +374,7 @@ summary{cursor:pointer;font-weight:650}
 #terminalOutput{max-height:42vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 #terminalOutput[hidden]{display:none}
 #matches{margin-block:16px}
+.activity-hint{display:block;margin-top:10px}
 .method-group h4{margin:14px 0 7px;font-size:13px;color:var(--muted)}
 .method-group:first-child h4{color:var(--accent)}
 .method-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:8px;margin-bottom:14px}

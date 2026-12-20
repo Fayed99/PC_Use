@@ -524,8 +524,54 @@ async function input(args = {}, deps = {}) {
   return handleWayland(args, run, env)
 }
 
+// Only summarize explicit tool requests. Never serialize input text, form values,
+// arbitrary selectors, window titles or utility errors into the activity file.
+function auditInput(op, args) {
+  const hidden = value => {
+    if (typeof value !== 'string') return 'text hidden'
+    const count = Array.from(value).length
+    return count + (count === 1 ? ' character hidden' : ' characters hidden')
+  }
+  if (op === 'terminal_input') return 'Terminal input · ' + hidden(args.input) + (args.eof ? ' · EOF' : '')
+  const { action } = args
+  if (op === 'browser') {
+    if (action === 'fill') return 'Browser fill · ' + hidden(args.value)
+    if (action === 'click' || action === 'submit') return 'Browser ' + action
+  }
+  if (op !== 'input' || !ACTIONS.has(action)) return
+  const title = s => s[0].toUpperCase() + s.slice(1)
+  const point = (x, y) => '(' + validateCoord(x, 'x') + ', ' + validateCoord(y, 'y') + ')'
+  const position = () => args.x === undefined && args.y === undefined ? 'current pointer' : point(args.x, args.y)
+  try {
+    switch (action) {
+      case 'click': return title(validateButton(args.button)) + ' click at ' + position()
+      case 'move': return 'Move to ' + point(args.x, args.y)
+      case 'drag': return title(validateButton(args.button)) + ' drag from ' + point(args.x, args.y) + ' to ' + point(args.toX, args.toY)
+      case 'scroll': {
+        const delta = validateDelta(args.delta)
+        return 'Scroll ' + (delta < 0 ? 'up ' : 'down ') + Math.abs(delta) + ' at ' + position()
+      }
+      case 'type': return 'Type · ' + hidden(args.text)
+      case 'shortcut': {
+        const keys = validateKeys(args.keys)
+        const printable = keys.filter(k => /^[a-z0-9]$/.test(k.token))
+        const chord = keys.some(k => k.wtypeMod && k.token !== 'shift')
+        const redact = printable.length > 1 || !chord
+        const names = keys.filter(k => !redact || !printable.includes(k)).map(k => title(k.token))
+        if (redact && printable.length) names.push(printable.length + (printable.length === 1 ? ' printable key hidden' : ' printable keys hidden'))
+        return 'Shortcut · ' + names.join(' + ')
+      }
+      case 'windows': return 'List windows'
+      case 'focus': case 'close': return title(action) + ' window'
+      case 'launch': return 'Launch ' + validateAppAlias(args.app)
+    }
+  } catch {
+    return title(action) + ' · invalid parameters'
+  }
+}
+
 module.exports = {
-  input,
+  input, auditInput,
   _internal: {
     ACTIONS,
     APP_ALIASES,

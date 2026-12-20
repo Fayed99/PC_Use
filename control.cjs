@@ -3,6 +3,7 @@ const {randomUUID}=require('node:crypto')
 const path=require('node:path')
 const {createTwoFilesPatch}=require('diff')
 const {Tasks}=require('./tasks.cjs')
+const {auditInput}=require('./input.cjs')
 const terminalOps=['terminal_start','terminal_input','terminal_read','terminal_list','terminal_cancel']
 const scopeOf=r=>({id:r.id,channel:r.channel,workspace:r.args.workspace})
 const operations=['find_files','semantic_search','snapshot','input','schedule','compress_zip','extract_zip','upload_binary','desktop','metadata','duplicates','terminal_start','browser','browse','search','read','read_image','read_binary','extract_document','create','write','modify','copy_file','move_file','rename_file','delete','execute_command']
@@ -31,6 +32,11 @@ class Control{
  constructor(data,notify=()=>{},trash){
  this.data=data||{folders:[],clients:[],log:[],origin:''}
  this.notify=notify;this.trash=trash;this.paused=true;this.queue=new Map();this.done=new Map()
+ // An interrupted dispatch may have reached the OS before the app exited.
+ for(const entry of this.data.log)if(entry.inputDetail){
+  if(entry.outcome==='Started')entry.outcome='Outcome unknown'
+  if(entry.outcome==='Pending')entry.outcome='Cancelled'
+ }
  this.trust=new Map()
  this.snapshots=new Map()
  this.automations=new (require('./automation.cjs').Automations)({request:(scope,command,cwd)=>this.call(scope.id,'execute_command',{workspace:scope.workspace,command,cwd},scope.channel,true)})
@@ -115,7 +121,19 @@ class Control{
  }
  log(r,outcome,notify=true){
  if(r.completedDuringChange)outcome='Completed during policy change'
- this.data.log.unshift({time:Date.now(),client:r.client,workspace:r.workspace,path:r.args.path||r.args.cwd||'.',op:r.op,outcome})
+ const inputDetail=r.inputDetail
+ const entry={time:Date.now(),client:r.client,workspace:r.workspace,path:inputDetail?'.':r.args.path||r.args.cwd||'.',op:r.op,outcome}
+ if(inputDetail){
+  // A single row follows this request through approval and dispatch.
+  entry.inputDetail=inputDetail
+  if(r.audit){
+   const index=this.data.log.indexOf(r.audit)
+   if(index>=0)this.data.log.splice(index,1)
+   if(outcome!=='Started')entry.time=r.audit.time
+  }
+  r.audit=entry
+ }
+ this.data.log.unshift(entry)
  this.data.log.length=Math.min(this.data.log.length,1000);if(notify)this.notify()
  }
  startTrust({id,minutes,tools}){
@@ -207,8 +225,12 @@ class Control{
  }
  async call(id,op,args,channel,scheduled=false){
  this.expire()
- if(this.active.size>=10)throw Error('Server busy')
  const r={id,op,channel,scheduled,args:structuredClone(args),client:this.client(id).name,workspace:'Restricted',expires:Date.now()+120000}
+ r.inputDetail=auditInput(op,r.args)
+ if(this.active.size>=10){
+  if(r.inputDetail)this.log(r,'Busy')
+  throw Error('Server busy')
+ }
  const pending=randomUUID()
  this.active.set(pending,r)
  try{
@@ -231,7 +253,7 @@ class Control{
  return {pending,instruction:'Wait for desktop approval, then call approval_result with this request ID.'}
  }
  const result=await this.run(r);this.log(r,'Allowed');return result
- }catch(e){this.log(r,'Blocked');throw e}finally{this.active.delete(pending)}
+ }catch(e){this.log(r,r.audit?.outcome==='Started'?'Failed':'Blocked');throw e}finally{this.active.delete(pending)}
  }
  history(){
   return this.backups.map(({key,time,path,w,client})=>({key,time,path,workspace:w.name,client}))
@@ -312,6 +334,10 @@ class Control{
  if(r.cancelled)throw Error('Permissions changed')
  if(this.check(r)&&!r.approved)throw Error('Approval required. Retry the request.')
  if(Date.now()>=r.expires)throw Error('Timed out')
+ if(r.inputDetail){
+  this.log(r,'Started')
+  if(r.cancelled||this.paused)throw Error('Sharing paused before input')
+ }
  const out=['find_files','semantic_search'].includes(r.op)?await require('./search.cjs').search(r,this.limits())
   :r.op==='snapshot'?await this.snapshot(r)
   :r.op==='schedule'?this.automations.add(scopeOf(r),r.args)

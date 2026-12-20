@@ -278,7 +278,7 @@ function requests(){
 let filterText='',selectedSession='',refreshTimer
 function activity(){
  const backups=state.backups||[]
- return `${backups.length?`<details class="panel pad"><summary>Undo text edits (${backups.length})</summary><p>In memory until you close PC Use. Restore the most recent edit first.</p>${backups.map(b=>`<div class="row"><div><h3>${esc(b.workspace)} / ${esc(b.path)}</h3><small>${esc(b.client)} · ${stamp(b.time)}</small></div>${button('undoText','Undo','','small',b.key)}</div>`).join('')}</details>`:''}<label class="field">Search activity<input type="search" id="activityFilter" placeholder="Connection, path, action or outcome" value="${esc(filterText)}"></label><div id="matches">${history(1000,filterText)}</div>`
+ return `${backups.length?`<details class="panel pad"><summary>Undo text edits (${backups.length})</summary><p>In memory until you close PC Use. Restore the most recent edit first.</p>${backups.map(b=>`<div class="row"><div><h3>${esc(b.workspace)} / ${esc(b.path)}</h3><small>${esc(b.client)} · ${stamp(b.time)}</small></div>${button('undoText','Undo','','small',b.key)}</div>`).join('')}</details>`:''}<label class="field">Search activity<input type="search" id="activityFilter" placeholder="Connection, path, shortcut or outcome" value="${esc(filterText)}"></label><small class="activity-hint">Agent input shows requested clicks and shortcuts. Typed text stays hidden. The latest 1,000 events are kept.</small><div id="matches">${history(1000,filterText)}</div>`
 }
 document.addEventListener('input',e=>{
  if(e.target.id!=='activityFilter')return
@@ -323,9 +323,9 @@ async function refreshMonitor(){
  if(target===$('#tasks'))refreshTimer=setTimeout(refreshMonitor,1500)
 }
 function history(limit=1000,query=''){
- const rows=state.log.filter(r=>[r.client,r.workspace,r.path,r.op,actions[r.op]?.[1],r.outcome].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+ const rows=state.log.filter(r=>[r.client,r.workspace,r.path,r.op,actions[r.op]?.[1],r.inputDetail,r.outcome].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
  if(query&&!rows.length)return '<p>No matching requests.</p>'
- return rows.length?`<section class="panel event-list">${rows.slice(0,limit).map(r=>`<div class="row event"><div class="item-title"><span class="item-icon">${icon(actions[r.op]?.[0]||'activity')}</span><div><h3>${esc(actions[r.op]?.[1]||r.op)} <span class="muted">by ${esc(r.client)}</span></h3><small>${esc(r.workspace)} / <bdi>${esc(r.path)}</bdi></small></div></div><div class="event-result"><strong class="tag ${['Allowed','Approved','Completed before cancellation'].includes(r.outcome)?'outcome':r.outcome==='Pending'?'ask':'muted'}">${esc(r.outcome)}</strong><small>${stamp(r.time)}</small></div></div>`).join('')}</section>`:empty('history','No activity yet','File requests and their outcomes will appear here.')
+ return rows.length?`<section class="panel event-list">${rows.slice(0,limit).map(r=>`<div class="row event"><div class="item-title"><span class="item-icon">${icon(actions[r.op]?.[0]||'activity')}</span><div><h3>${esc(r.inputDetail||actions[r.op]?.[1]||r.op)} <span class="muted">by ${esc(r.client)}</span></h3><small>${esc(r.workspace)}${r.inputDetail?' · '+esc(actions[r.op]?.[1]||'Terminal input'):' / <bdi>'+esc(r.path)+'</bdi>'}</small></div></div><div class="event-result"><strong class="tag ${['Allowed','Approved','Completed before cancellation'].includes(r.outcome)?'outcome':r.outcome==='Pending'?'ask':'muted'}">${esc(r.outcome)}</strong><small>${r.inputDetail?new Date(r.time).toLocaleString([],{dateStyle:'medium',timeStyle:'medium'}):stamp(r.time)}</small></div></div>`).join('')}</section>`:empty('history','No activity yet','File requests and their outcomes will appear here.')
 }
 const sharingUnavailable=()=>!state.local||state.error
 const sharingName=()=>sharingUnavailable()?'Sharing unavailable':state.paused?'Sharing paused':'Sharing enabled'

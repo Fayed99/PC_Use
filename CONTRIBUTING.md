@@ -29,6 +29,10 @@ XDG_CURRENT_DESKTOP=XFCE XDG_SESSION_TYPE=x11 WAYLAND_DISPLAY='' FP_NATIVE=1 \
 
 Set `FP_PACKED` to the absolute unpacked executable to test a packaged build. Do not run `test:web` on shared CI: it creates a public tunnel.
 
+## Commit versions
+
+Enable automatic patch bumps once per clone with `git config --local core.hooksPath .githooks`. Check for existing custom hooks before switching. Each ordinary local commit increments the patch from HEAD and includes the new version in both npm manifests. For example, 0.5.1 becomes 0.5.2. Stage or stash any pending manifest edits first. GitHub web edits and clones without the hook skip this step. A commit does not create a release tag.
+
 ## Release preparation
 
 Build on the target OS where possible. Linux packaging may need `ar` and `libcrypt.so.1`; cross-building Windows installers may require Wine. Verify native installation, restore from Trash, and removal before claiming platform support. Use trusted signing credentials for distribution and notarize macOS builds.

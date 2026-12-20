@@ -373,3 +373,14 @@ summary{cursor:pointer;font-weight:650}
 #terminalOutput{max-height:42vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 #terminalOutput[hidden]{display:none}
 #matches,#readings{margin-block:16px}
+.method-group h4{margin:14px 0 7px;font-size:13px;color:var(--muted)}
+.method-group:first-child h4{color:var(--accent)}
+.method-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:8px;margin-bottom:14px}
+.method-grid button{display:grid;text-align:left;justify-content:stretch;align-content:center;gap:3px;padding:12px}
+.method-grid button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.method-grid small{font-weight:450}
+.method-guide{padding:12px 16px;border-radius:10px;background:var(--tint)}
+.method-guide .bar{flex-wrap:wrap}
+.method-guide p{margin-block:8px}
+.method-guide code{white-space:pre-wrap}
+.saved-mcp-url[hidden]{display:none}

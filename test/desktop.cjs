@@ -120,6 +120,9 @@ test('guided setup keeps temporary and permanent links separate and exports only
   await page.setViewportSize({width,height:690})
   a.ok(await page.evaluate(()=>document.querySelector('main').scrollWidth<=document.querySelector('main').clientWidth))
  }
+ a.equal(await page.locator('[data-act=setupRoute][aria-pressed=true]').getAttribute('data-id'),'permanent')
+ a.equal(await page.locator('[data-act=permMethod][aria-pressed=true]').getAttribute('data-id'),'tailscale')
+ await click('[data-act=setupRoute][data-id=temporary]')
  a.equal(await page.locator('[data-act=setupStart][data-id=web]').count(),1)
  a.equal(await page.locator('[data-act=setupStart][data-id=pair]').count(),0)
  a.match(await page.locator('#temporaryBrief').textContent(),/Do not start a second tunnel/)
@@ -131,9 +134,37 @@ test('guided setup keeps temporary and permanent links separate and exports only
  }
  await capture('guided-setup')
  await click('[data-act=setupRoute][data-id=permanent]')
+ const choose=id=>click('[data-act=permMethod][data-id='+id+']')
+ const upstream=(await fromMain()).local
+ const host=new URL(upstream).host
+ a.equal(await page.locator('[data-act=permMethod]').count(),7)
+ const recommended=page.getByRole('group',{name:'Recommended for remote access',exact:true})
+ a.deepEqual(await recommended.locator('button').evaluateAll(bs=>bs.map(b=>b.dataset.id)),['tailscale','cloudflare'])
+ a.deepEqual(await page.locator('[data-act=permMethod]').evaluateAll(bs=>bs.slice(0,2).map(b=>b.dataset.id)),['tailscale','cloudflare'])
+ for(const width of [860,1180]){
+  await page.setViewportSize({width,height:690})
+  a.ok(await page.evaluate(()=>document.querySelector('main').scrollWidth<=document.querySelector('main').clientWidth))
+ }
+ if(process.env.PC_SETUP_PREVIEW){
+  await page.setViewportSize({width:1180,height:900})
+  await page.locator('.route-section').evaluate(el=>el.scrollIntoView({block:'start'}))
+ }
  await capture('permanent-setup')
+ for(const [method,key,part] of [
+  ['ngrok','ngrokCmd','ngrok http '+upstream],['localhostrun','localhostRunCmd',host+' nokey@localhost.run'],
+  ['pinggy','pinggyCmd',host+' free.pinggy.io'],['tailscale','tailscaleCmd','--bg '+new URL(upstream).port],
+  ['caddy','vpsCmd','47664:'+host],['relay','relayUpstream',upstream],['cloudflare','cloudflareService',host]
+ ]){
+  await choose(method)
+  a.equal(await page.locator('[data-act=permMethod][aria-pressed=true]').getAttribute('data-id'),method)
+  a.ok((await page.locator('#'+key).textContent()).includes(part))
+  a.ok((await page.locator('#permanentBrief').textContent()).includes(await page.locator('.method-guide h3').textContent()))
+ }
  a.equal(await page.locator('#temporaryBrief').count(),0)
  await page.locator('#origin').fill('https://draft.example.com')
+ await choose('pinggy')
+ a.equal(await page.locator('#origin').inputValue(),'')
+ await choose('cloudflare')
  await click('[data-act=setupRoute][data-id=temporary]')
  await click('[data-act=setupRoute][data-id=permanent]')
  a.equal(await page.locator('#origin').inputValue(),'https://draft.example.com')
@@ -151,6 +182,15 @@ test('guided setup keeps temporary and permanent links separate and exports only
  a.equal(await page.locator('#permanentURL').textContent(),'https://mcp.example.com/mcp')
  a.equal(JSON.parse(fs.readFileSync(filename)).origin,'https://mcp.example.com')
 
+ a.equal(JSON.parse(fs.readFileSync(filename)).connectionMethod,'cloudflare')
+ await choose('ngrok')
+ a.equal(await page.locator('[data-act=checkPermanent]').isDisabled(),true)
+ a.equal(await page.locator('[data-act=setupStart][data-id=pair]').isDisabled(),true)
+ a.equal((await fromMain()).origin,'https://mcp.example.com')
+ await choose('cloudflare')
+ await page.locator('#origin').fill('https://other.example.com')
+ a.equal(await page.locator('[data-act=setupStart][data-id=pair]').isDisabled(),true)
+ await page.locator('#origin').fill('https://mcp.example.com')
  // Route the public verification to the real isolated server; no external tunnel or account is used.
  const {local}=await fromMain()
  await app.evaluate((_,local)=>{

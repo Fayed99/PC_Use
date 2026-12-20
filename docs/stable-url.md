@@ -4,7 +4,7 @@ Use a **named Cloudflare Tunnel** and a hostname on a domain you control. A rand
 
 ## Handoff to an AI chat or agent
 
-You can copy a tailored prompt directly from **Server setup → Permanent link** (or from any connection-error dialog). It works in both ordinary AI chat and agents with local terminal tools, and includes no secrets, identifiers, file paths, hostnames, or raw errors:
+You can copy a tailored prompt directly from **Server setup → External connection → Cloudflare Named Tunnel** (or from any connection-error dialog). It works in both ordinary AI chat and agents with local terminal tools, and includes no secrets, identifiers, file paths, hostnames, or raw errors:
 
 > Help me configure a permanent MCP URL for the PC Use desktop app using a remotely managed Cloudflare Named Tunnel on a domain I control. Ask for my operating system and confirm my domain is active in Cloudflare DNS first. If you are in ordinary chat, guide me one step at a time without assuming you can see my PC; if you have local tools, check safely before suggesting changes. Never ask for passwords, local keys, pairing codes, tunnel tokens, or private files. I will run connector install commands, choose permissions (starting with a test folder and Read only), complete OAuth, and resume sharing myself.
 
@@ -24,11 +24,11 @@ The expected local response is **401** because no bearer token was supplied. If 
 2. Open [Cloudflare Tunnels](https://dash.cloudflare.com/?to=/:account/tunnels) (or **Networking → Tunnels**) and create or select a Cloudflared tunnel (for example, `pc-use`).
 3. In **Install and run a connector**, select your operating system and CPU architecture. Install `cloudflared` through your OS package manager or official installer if needed, then run the dashboard's connector installation command privately on your computer. The command contains a tunnel token: never paste it into chat, documentation, screenshots, or Git. Wait for the dashboard to show **Healthy**. This connector runs separately from PC Use's built-in temporary tunnel.
 4. Open the tunnel's **Routes → Add route → Published application**. Set the hostname to your chosen subdomain (for example, `mcp.example.com`), leave the **Path** blank, choose **HTTP**, and set the service address to the loopback host and port shown in PC Use **Server setup** (default `127.0.0.1:47663`, without `/mcp`). Save the route.
-5. In PC Use, open **Server setup → Permanent link**. Enter your HTTPS origin (for example, `https://mcp.example.com`) and click **Save address**. Changing the address pauses sharing and expires existing local and permanent sign-ins.
+5. In PC Use, open **Server setup → External connection → Cloudflare Named Tunnel**. Enter your HTTPS origin (for example, `https://mcp.example.com`) and click **Save address**. Changing the address pauses sharing and expires existing local and permanent sign-ins.
 6. Click **Check link** to [verify the route](#verify-the-route) without credentials while sharing is paused.
-7. Select your connection and assistant (**ChatGPT**, **Gemini**, or **Claude**) in **Server setup**, click **Use permanent link** to generate a five-minute single-use pairing code, then open [ChatGPT Plugins](https://chatgpt.com/plugins), [Gemini Connected Apps](https://gemini.google.com/apps), or [Claude Connectors](https://claude.ai/customize/connectors). Paste your full `https://<your-hostname>/mcp` URL and choose **OAuth**. Verify the browser hostname and callback before entering the code on the PC Use pairing page, then click **Resume sharing** when ready.
+7. Select your connection and assistant (**ChatGPT**, **Gemini**, or **Claude**) in **Server setup**, click **Get pairing code** to generate a five-minute single-use pairing code, then open [ChatGPT Plugins](https://chatgpt.com/plugins), [Gemini Connected Apps](https://gemini.google.com/apps), or [Claude Connectors](https://claude.ai/customize/connectors). Paste your full `https://<your-hostname>/mcp` URL and choose **OAuth**. Verify the browser hostname and callback before entering the code on the PC Use pairing page, then click **Resume sharing** when ready.
 
-Replace `mcp.example.com` everywhere with your own hostname. Selecting **Temporary link → Start temporary setup** creates a separate temporary URL even if a permanent address is saved.
+Replace `mcp.example.com` everywhere with your own hostname. Selecting **Temporary connection → Start temporary setup** creates a separate temporary URL even if a permanent address is saved.
 
 | Where | Example |
 | --- | --- |

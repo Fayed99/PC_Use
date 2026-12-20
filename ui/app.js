@@ -214,8 +214,8 @@ function options(c){
  if(!hasAccess(c))return `<div class="warn"><div><strong>No file access.</strong> Enable Read only in one click or edit permissions before connecting.</div>${Object.keys(c.rules).length?button('quickRead','Enable Read only','eye','primary small',c.id):button('edit','Edit access','sliders-horizontal','primary small',c.id)}</div>`
  if(!state.local||state.error)return '<p>Open Server setup to check the local server.</p>'
  const ready=state.web?.phase==='ready'
- return `<div class="buttons">${permanent()?button('pair','Get pairing code','link-2','primary',c.id):''}${button('web',ready?'Get temporary code':'Start temporary setup','globe',permanent()?'':'primary',c.id)}${button('local','Create local key','key-round','',c.id)}${!permanent()?button('setupRouteNav','Set up a permanent connection','link-2','text','permanent'):''}</div>
- <small class="routeHint">Temporary (recommended): no domain needed, URL changes on restart. Permanent: keeps one URL using your own domain and a named tunnel. Local key: for apps on this PC.</small>`
+ return `<div class="buttons">${permanent()?button('pair','Get pairing code','link-2','primary',c.id):''}${button('web',ready?'Get temporary code':'Start temporary setup','globe',permanent()?'':'primary',c.id)}${button('local','Create local key','key-round','',c.id)}${button('chooseProvider','Choose another provider','link-2','text',c.id)}</div>
+ <small class="routeHint">Start temporary setup uses Cloudflare. Choose another provider for an external tunnel or relay. Use a local key for apps on this computer.</small>`
 }
 function webStatus(){
  const web=state.web
@@ -309,7 +309,7 @@ function roadmap(){
   {
    done:hasLink,
    title:'Connect your AI assistant',
-   desc:'Use a Temporary connection (instant, no domain) or a Permanent connection (Tailscale Funnel or Cloudflare).',
+   desc:'Use the built-in Cloudflare link, an external provider or a local key.',
    action:button('nav',hasLink?'Open Server setup':'Set up connection','settings-2',hasConn&&!hasLink?'primary small':'small','setup')
   },
   {
@@ -361,71 +361,147 @@ function overview(){
   <div class="dashboard-grid"><section class="panel activity-panel"><div class="section-heading"><h2>Recent activity</h2>${button('nav','View all','arrow-right','text small','history')}</div>${history(4)}</section>
   <section class="panel route-list"><div class="section-heading"><h2>Server &amp; connections</h2>${button('nav','Manage','arrow-right','text small','setup')}</div>
   <div class="route">${icon('monitor')}<div><h3>Local server</h3><p>${state.local?esc(state.local+'/mcp'):'Not listening'}</p></div><span class="tag ${state.local?'outcome':'denied'}">${state.local?'Online':'Offline'}</span></div>
- <div class="route">${icon('link-2')}<div><h3>Permanent connection</h3><p>${publicURL?esc(publicURL):'Not configured'}</p></div></div>
+ <div class="route">${icon('link-2')}<div><h3>External connection</h3><p>${publicURL?esc(publicURL):'Not configured'}</p></div></div>
  <div class="route">${icon('globe')}<div><h3>Temporary connection</h3><p>${readyTemp?esc(state.web.origin+'/mcp'):'Not running'}</p></div></div>
   </section></div>`
 }
-let setupClient='',setupRoute='temporary',setupRouteChosen=false,setupProvider='ChatGPT',permMethod='tailscale'
+function connectionMethods(){
+ const host=localHost(),port=host.split(':')[1]
+ return {
+  ngrok:{
+   name:'ngrok',hint:'Stable development URL · Account required',link:'Ngrok',
+   steps:[
+    'Install ngrok and configure your account token privately using the ngrok dashboard. Never paste it into PC Use or chat.',
+    'Run this command on this computer. Keep the terminal open while connected.',
+    {key:'ngrokCmd',value:'ngrok http http://'+host},
+    'Copy the HTTPS forwarding address. Your assigned development domain stays with your account. A browser warning can interrupt sign-in.'
+   ]},
+  localhostrun:{
+   name:'localhost.run',hint:'Quick test · SSH without an account',link:'LocalhostRun',
+   steps:[
+    'Use an OpenSSH client on this computer. The free route needs no account. Check the SSH host fingerprint before accepting a new host.',
+    {key:'localhostRunCmd',value:'ssh -o ExitOnForwardFailure=yes -R 80:'+host+' nokey@localhost.run'},
+    'Keep SSH running and copy the HTTPS address. Free hostnames rotate. When the address changes, save the new one and reconnect your assistant.'
+   ]},
+  pinggy:{
+   name:'Pinggy',hint:'SSH · limited sessions',link:'Pinggy',
+   steps:[
+    'Use OpenSSH on this computer. Verify the SSH fingerprint before accepting a new host. If the free service prompts for a password, press Enter without typing a password.',
+    {key:'pinggyCmd',value:'ssh -p 443 -o ExitOnForwardFailure=yes -R 0:'+host+' free.pinggy.io'},
+    'Keep SSH running and copy the HTTPS link. Free sessions expire. After restarting, update the URL and pair again.'
+   ]},
+  tailscale:{
+   name:'Tailscale Funnel',category:'remote',hint:'Stable URL · No domain needed',link:'Tailscale',
+   steps:[
+    'Install Tailscale and sign in. Enable HTTPS certificates and Funnel in the admin console. You do not need your own domain.',
+    {key:'tailscaleCmd',value:'tailscale funnel --bg '+port},
+    'Use the HTTPS address ending in .ts.net. With --bg, Funnel resumes after reboot. Keep PC Use running on the same local port.'
+   ]},
+  cloudflare:{
+   name:'Cloudflare Named Tunnel',category:'remote',hint:'Your domain · Background service',link:'Cloudflare',
+   steps:[
+    'Use a domain on Cloudflare DNS. Create or select a tunnel and install its cloudflared connector as a service on this computer. Keep the connector token private.',
+    'Under Routes → Add route → Published application, choose an unused hostname. Leave Path blank, select HTTP and enter this service address.',
+    {key:'cloudflareService',value:host,label:'address'},
+    'Wait for the connector to show Healthy. Use the public HTTPS address below.'
+   ]},
+  caddy:{
+   name:'VPS + Caddy',category:'managed',hint:'Your VPS · Keep SSH connected',link:'Caddy',
+   steps:[
+    'Point a hostname you own at your VPS. Install Caddy there and allow inbound HTTPS and HTTP. Keep TCP port 47664 private.',
+    'On this computer, replace user and vps.example.com with your SSH account and server. Verify the host fingerprint. Keep this session running.',
+    {key:'vpsCmd',value:'ssh -N -o ExitOnForwardFailure=yes -R 127.0.0.1:47664:'+host+' user@vps.example.com'},
+    'On the VPS, add this site to your Caddyfile with your real hostname. Validate and reload Caddy. Use that hostname below.',
+    {key:'caddyConfig',value:'mcp.example.com {\n    reverse_proxy 127.0.0.1:47664\n}',label:'Caddyfile'}
+   ]},
+  relay:{
+   name:'Custom HTTPS relay',category:'managed',hint:'Your existing proxy or relay',
+   steps:[
+    'Use a relay you trust that provides a dedicated HTTPS hostname for this device. Connect its local agent or reverse proxy to this upstream.',
+    {key:'relayUpstream',value:'http://'+host,label:'upstream'},
+    'Forward every path, including /mcp, /.well-known/* and the OAuth routes. Preserve Authorization, WWW-Authenticate and X-PC-Use-Instance. Use the public hostname or the loopback upstream as Host.',
+    'Use a root hostname on HTTPS port 443. Relays that require a path prefix or a second login are incompatible.'
+   ]}
+ }
+}
+function methodGuide(methods){
+ const selected=methods[permMethod]
+ const group=(title,category)=>{
+  const choices=Object.entries(methods).filter(([,m])=>m.category===category).map(([id,m])=>
+  `<button type="button" data-act="permMethod" data-id="${id}" aria-pressed="${permMethod===id}"><strong>${esc(m.name)}</strong><small>${esc(m.hint)}</small></button>`).join('')
+  return `<div class="method-group" role="group" aria-label="${title}"><h4>${title}</h4><div class="method-grid">${choices}</div></div>`
+ }
+ let index=0
+ const steps=selected.steps.map(s=>typeof s==='string'?`<p><strong>${++index}.</strong> ${esc(s)}</p>`:copyField(s.key,s.label||'command',s.value)).join('')
+ return `${group('Recommended for remote access','remote')}${group('Your own infrastructure','managed')}${group('Development and quick tests')}
+  <div class="method-guide"><div class="bar"><h3>${esc(selected.name)}</h3><div class="buttons">
+  ${selected.link?button('connector',({tailscale:'Download Tailscale',cloudflare:'Cloudflare dashboard'})[permMethod]||'Provider guide','link-2','text small',selected.link):''}
+  ${permMethod==='tailscale'?button('connector','Admin console','link-2','text small','TailscaleAdmin'):''}</div></div>
+  ${steps}</div>`
+}
+
+let setupClient='',setupRoute='permanent',setupRouteChosen=false,setupProvider='ChatGPT',permMethod='tailscale'
+const addressDrafts=new Map()
 let originDraft='',originDirty=false,originError=''
 let checkedLink=false,linkStatus='',linkTone=''
 let localOpen=false,verifyOpen=false,aiPreviewOpen=false,setupSnapshot=''
 
+function defaultRoute(){return state.web?.phase&&state.web.phase!=='off'?'temporary':'permanent'}
 function hydrateSetupPreferences(){
+ const preferred=store.get('connectionMethod')||state.connectionMethod||(state.origin?'relay':'tailscale')
+ if(Object.hasOwn(connectionMethods(),preferred))permMethod=preferred
  const savedRoute=store.get('setupRoute')
  if(savedRoute==='temporary'||savedRoute==='permanent'){setupRoute=savedRoute;setupRouteChosen=true}
- else setupRoute=permanent()&&state.web?.phase!=='ready'?'permanent':'temporary'
+ else setupRoute=defaultRoute()
  const savedProvider=store.get('setupProvider')
  if(providers.includes(savedProvider))setupProvider=savedProvider
  const savedClient=store.get('setupClient')
  if(savedClient)setupClient=savedClient
- const savedOrigin=store.get('originDraft')
- if(savedOrigin!==null){originDraft=savedOrigin;originDirty=true}
- else originDraft=permanent()?state.origin:''
+ originDraft=permanent()&&(state.connectionMethod||'relay')===permMethod?state.origin:''
  localOpen=store.get('localOpen')==='1'
  verifyOpen=store.get('verifyOpen')==='1'
 }
 
 function setupRenderKey(){
  const clients=state.clients.filter(hasAccess).map(c=>`${c.id}:${c.name}:${c.whole?1:0}:${Object.keys(c.rules).length}`).join('|')
- return JSON.stringify([state.local||'',state.error||'',state.paused,state.origin||'',state.web?.phase||'',state.web?.detail||'',state.web?.origin||'',clients])
+ return JSON.stringify([state.local||'',state.error||'',state.paused,state.origin||'',state.connectionMethod||'',state.web?.phase||'',state.web?.detail||'',state.web?.origin||'',clients])
 }
 
 const failureNotes={
  offline:'Current issue: The local PC Use server is currently offline or unreachable on the loopback port.',
  'temp-failed':'Current issue: Starting or verifying the built-in temporary Cloudflare Quick Tunnel failed or stopped.',
- 'origin-invalid':'Current issue: The permanent HTTPS address I entered was rejected by PC Use URL validation.',
- 'permanent-verify-failed':'Current issue: PC Use could not verify my permanent HTTPS link (/mcp challenge or OAuth discovery).',
+ 'origin-invalid':'Current issue: The public HTTPS address I entered was rejected by PC Use URL validation.',
+ 'permanent-verify-failed':'Current issue: PC Use could not verify my public HTTPS link (/mcp challenge or OAuth discovery).',
  'pair-failed':'Current issue: Preparing a pairing code or verifying the web link before pairing failed.'
 }
 
 function aiHelpBrief({route='temporary',stage='setup',provider=setupProvider,failure=''}={}){
  const local=localBase(),hostPort=localHost()
  const isPerm=route==='permanent'
+ const method=connectionMethods()[stage==='pair'?(state.connectionMethod||'relay'):permMethod]||connectionMethods().relay
  const chosenProvider=providers.includes(provider)?provider:'a web AI assistant'
  const serverState=state?.local&&!state?.error?'online':'offline'
  const sharingState=state?.paused?'paused':'enabled'
  const routeStatus=isPerm
-  ?(permanent()?(checkedLink?'permanent address saved and verified':'permanent address saved, not yet verified'):'no permanent address saved yet')
+  ?(permanent()&&((state.connectionMethod||'relay')===permMethod||stage==='pair')?(checkedLink?'external address saved and verified':'external address saved, not yet verified'):'no address saved for this provider yet')
   :(state?.web?.phase==='ready'?'temporary tunnel verified and ready':state?.web?.phase==='error'?'temporary tunnel failed or stopped':state?.web?.phase==='starting'||state?.web?.phase==='checking'?'temporary tunnel starting or verifying':'temporary tunnel not started yet')
  const issueLine=failure&&failureNotes[failure]?`\n${failureNotes[failure]}\n`:''
  const routeGuidance=isPerm
-  ?`Route details (permanent Cloudflare Named Tunnel):
-- Confirm my operating system and verify my domain is active in Cloudflare DNS before creating routes.
-- Check for an existing cloudflared connector on this PC before proposing a new one.
-- Tunnel route: publish an unused subdomain on my domain, leave the Path blank, choose service type HTTP, and point it to ${hostPort} (do not append /mcp to the tunnel service URL).
-- Save the HTTPS origin in PC Use Server setup, then run Check link.
-- Verification expectations: /mcp returns HTTP 401 with a resource_metadata challenge; /.well-known/oauth-protected-resource/mcp and /.well-known/oauth-authorization-server return HTTP 200 JSON with my HTTPS origin (no HTML login pages, challenges, or redirects).`
+  ?`Route details (${method.name}):
+${method.steps.map(s=>'- '+(typeof s==='string'?s:s.value)).join('\n')}
+- Forward the whole hostname to ${hostPort}. Save the public HTTPS origin in PC Use and run Check link before pairing.
+- Verify /mcp returns a 401 resource_metadata challenge and both OAuth discovery documents return JSON without an intermediate login page.`
   :`Route details (temporary Cloudflare Quick Tunnel):
 - PC Use starts and verifies its own built-in temporary tunnel when I click Start temporary setup. Do not start a second tunnel or modify DNS.
 - Keep PC Use running while using the temporary connection; restarting the tunnel creates a new URL that must be updated in ${chosenProvider}.`
  const troubleHint=failure
   ?`\nTroubleshooting goal: diagnose the current issue step by step (for example local port availability, network/firewall/DNS propagation, tunnel connector health, service URL format, or OAuth discovery rules) and tell me the exact next check or fix.`
   :(stage==='pair'?`\nGoal right now: help me finish adding the /mcp URL with OAuth in ${chosenProvider}, complete the PC Use pairing page, and run a safe read-only test.`:`\nGoal right now: walk me through the remaining steps to connect ${chosenProvider} and run a safe read-only test.`)
- return `Help me connect ${chosenProvider} to the PC Use desktop app using a ${isPerm?'permanent Cloudflare Named Tunnel':'temporary Cloudflare Quick Tunnel'}.
+ return `Help me connect ${chosenProvider} to the PC Use desktop app using ${isPerm?method.name:'temporary Cloudflare Quick Tunnel'}.
 
 Current status (safe summary):
 - Local loopback endpoint: ${local}/mcp (${serverState})
-- Selected route: ${isPerm?'Permanent connection':'Temporary connection'} (${routeStatus})
+- Selected route: ${isPerm?'External connection':'Temporary connection'} (${routeStatus})
 - File sharing: ${sharingState}${issueLine}
 How to help (works in ordinary chat or as a local agent):
 - If you are an ordinary chat assistant without access to my PC: ask one short question at a time, give me exact commands or clicks to run myself, and interpret what I report back without claiming you verified my PC.
@@ -435,15 +511,15 @@ ${routeGuidance}${troubleHint}
 
 Privacy and safety boundaries:
 - Never ask for or display my passwords, local keys, pairing codes, tunnel tokens, private file paths, or file contents.
-- I will choose folder permissions (starting with a disposable test folder and Read only), sign in to Cloudflare or ${chosenProvider} myself, enter the single-use pairing code only on my own PC Use pairing page, and resume sharing only when ready.
+- I will choose folder permissions (starting with a disposable test folder and Read only), handle any provider sign-in myself, enter the single-use pairing code only on my own PC Use pairing page, and resume sharing only when ready.
 - Give me the exact next step.`
 }
 
 function aiHelpCard({route,stage='setup',provider=setupProvider,failure='',key='aiHelpBrief',compact=false}={}){
  const alert=Boolean(failure&&failureNotes[failure])
  const title=alert
-  ?(route==='permanent'?'Need help fixing your permanent connection?':'Need help fixing your temporary connection?')
-  :(stage==='pair'?'Need help finishing pairing?':`Get AI help with ${route==='permanent'?'permanent':'temporary'} setup`)
+  ?(route==='permanent'?'Need help fixing your external connection?':'Need help fixing your temporary connection?')
+  :(stage==='pair'?'Need help finishing pairing?':`Get AI help with ${route==='permanent'?'external':'temporary'} setup`)
  const intro=alert
   ?'Copy this troubleshooting prompt into any AI chat or local agent. It describes only the current failure type — no secrets, hostnames, paths, identifiers, or raw errors.'
   :'Copy this prompt into an ordinary AI chat or an agent with terminal access. No secrets, pairing codes, local keys, file paths, connection names, hostnames, or raw errors are included.'
@@ -512,7 +588,8 @@ function connectionScopeSummary(c){
 }
 
 function setup(){
- const ready=permanent()
+ const matching=permanent()&&(state.connectionMethod||'relay')===permMethod
+ const ready=matching&&!originDirty
  const clients=state.clients.filter(hasAccess)
  if(!clients.some(c=>c.id===setupClient))setupClient=clients[0]?.id||''
  const chosenClient=clients.find(c=>c.id===setupClient)
@@ -543,13 +620,13 @@ function setup(){
  const routePicker=`<section class="route-section" aria-labelledby="route-heading">
   <div class="route-heading-row"><h2 id="route-heading">Choose a connection</h2><button type="button" class="small" data-act="showSetupHelp">${icon('bot')}Get AI help</button></div>
   <div class="route-picker" role="group" aria-labelledby="route-heading">
-   <button type="button" class="route-card" data-act="setupRoute" data-id="temporary" aria-pressed="${route==='temporary'}" aria-describedby="route-temporary-desc">
-    <span class="route-card-top"><span class="route-card-title">${icon('globe')}<strong>Temporary connection</strong></span><span class="tag ${tempReady?'outcome':'accent'}">${tempReady?'Running':'Recommended'}</span></span>
-    <span class="route-card-desc" id="route-temporary-desc">Start without a domain or account. Update the link in your assistant each time the tunnel restarts.</span>
-   </button>
    <button type="button" class="route-card" data-act="setupRoute" data-id="permanent" aria-pressed="${route==='permanent'}" aria-describedby="route-permanent-desc">
-    <span class="route-card-top"><span class="route-card-title">${icon('link-2')}<strong>Permanent connection</strong></span><span class="tag ${ready&&checkedLink?'outcome':ready?'ask':''}">${ready&&checkedLink?'Verified':ready?'Saved':'Stable URL'}</span></span>
-    <span class="route-card-desc" id="route-permanent-desc">Keep the same URL after restarting. Works free with Tailscale Funnel (no domain needed) or Cloudflare Tunnel (your own domain).</span>
+    <span class="route-card-top"><span class="route-card-title">${icon('link-2')}<strong>External connection</strong></span><span class="tag ${ready&&checkedLink?'outcome':ready?'ask':''}">${ready&&checkedLink?'Verified':ready?'Saved':'Remote access'}</span></span>
+    <span class="route-card-desc" id="route-permanent-desc">Keep the same URL with Tailscale Funnel, a named Cloudflare tunnel or your own server. Compare all seven options.</span>
+   </button>
+   <button type="button" class="route-card" data-act="setupRoute" data-id="temporary" aria-pressed="${route==='temporary'}" aria-describedby="route-temporary-desc">
+    <span class="route-card-top"><span class="route-card-title">${icon('globe')}<strong>Temporary connection</strong></span><span class="tag ${tempReady?'outcome':'accent'}">${tempReady?'Running':'Quick test'}</span></span>
+    <span class="route-card-desc" id="route-temporary-desc">PC Use starts a Cloudflare Quick Tunnel. No account needed. The URL changes on restart.</span>
    </button>
   </div>
  </section>`
@@ -592,53 +669,29 @@ function setup(){
    ${aiHelpCard({route:'temporary',stage:'setup',provider:setupProvider,failure:tempFailure,key:'temporaryBrief'})}
   </section>`
  }else{
-  const methodTabs=`<div class="provider-bar"><span class="field-label" id="tunnel-method-label">Choose a tunnel method</span>
-   <div class="scope provider-tabs" role="group" aria-labelledby="tunnel-method-label">
-    <button type="button" data-act="permMethod" data-id="tailscale" aria-pressed="${permMethod==='tailscale'}">Tailscale Funnel (Free · No domain)</button>
-    <button type="button" data-act="permMethod" data-id="cloudflare" aria-pressed="${permMethod==='cloudflare'}">Cloudflare Tunnel (Own domain)</button>
-   </div></div>`
-  const portNum=hostPort.split(':')[1]||'47663'
-  const step1Body=permMethod==='tailscale'
-   ?`${methodTabs}<p>Get a free, permanent <code class="inline">https://&lt;device&gt;.&lt;tailnet&gt;.ts.net</code> URL with no domain required (<strong>requires installing Tailscale</strong>):</p>
-   <ol class="compact-steps">
-    <li>Install <strong>Tailscale</strong> on this PC, sign in, and enable <strong>HTTPS Certificates</strong> &amp; <strong>Funnel</strong> in your Tailscale admin console.</li>
-    <li>Run this command once in your terminal to expose PC Use permanently in the background:</li>
-   </ol>
-   ${copyField('tailscaleCmd','command','tailscale funnel --bg '+portNum)}
-   <ol class="compact-steps" start="3">
-    <li>Copy the <code class="inline">https://...ts.net</code> URL that Tailscale prints and paste it in <strong>Step 2</strong> below.</li>
-   </ol>
-   <div class="buttons space">${button('connector','Download Tailscale','link-2','small','Tailscale')}${button('connector','Tailscale Admin Console','link-2','small text','TailscaleAdmin')}</div>
-   <small>You cannot run <code class="inline">tailscale funnel</code> without Tailscale installed. Alternatively, use <strong>zrok</strong> (<code class="inline">zrok reserve public http://${esc(hostPort)}</code>) or any HTTPS reverse proxy on port 443.</small>`
-   :`${methodTabs}<p>Set up a remotely managed tunnel in Cloudflare so your subdomain forwards directly to this computer’s local PC Use server:</p>
-   <ol class="compact-steps">
-    <li>Open <strong>Cloudflare Tunnels</strong> and create or select a Cloudflared tunnel (for example, <code class="inline">pc-use</code>).</li>
-    <li>Install and run its <code class="inline">cloudflared</code> connector privately on this computer (never paste tunnel tokens into chat or screenshots), and wait until Cloudflare shows <strong>Healthy</strong>.</li>
-    <li>Open <strong>Routes → Add route → Published application</strong>. Choose an unused subdomain on your domain, leave <strong>Path</strong> blank, pick <strong>HTTP</strong>, and set the service URL to <code class="inline">${esc(hostPort)}</code> (do not add <code class="inline">/mcp</code>). Save the route.</li>
-   </ol>
-   <div class="buttons space">${button('connector','Open Cloudflare Tunnels','link-2','small','Cloudflare')}</div>
-   <small>Forward the entire hostname without login walls or HTML redirects so <code class="inline">/mcp</code> and <code class="inline">/.well-known/*</code> stay reachable.</small>`
-
+  const methods=connectionMethods()
+  const step1Body=methodGuide(methods)
+  const saved=ready
   const originDescribedBy=originError?'origin-error origin-hint':'origin-hint'
-  const step2State=originError?'is-error':ready&&!originDirty?'is-done':'is-active'
-  const step2Body=`<p>Save your public HTTPS origin (from Tailscale Funnel, Cloudflare Tunnel, zrok, or your reverse proxy). Changing this address pauses sharing and expires existing sign-ins.</p>
+  const step2State=originError?'is-error':saved?'is-done':'is-active'
+  const step2Body=`<p>Paste the public HTTPS address for ${esc(methods[permMethod].name)}. Saving a different address pauses sharing and expires existing sign-ins.</p>
    <label class="field space" for="origin">Public HTTPS address
     <input type="url" id="origin" aria-invalid="${originError?'true':'false'}" aria-describedby="${originDescribedBy}" autocapitalize="none" spellcheck="false" placeholder="https://mcp.example.com" value="${esc(originDraft)}">
    </label>
-   <small id="origin-hint" class="field-hint">Use your own HTTPS origin (for example, https://mcp.example.com). Do not enter a trycloudflare.com address.</small>
+   <small id="origin-hint" class="field-hint">Use the root address without a path or port. If your provider rotates the URL, save the new address and pair again.</small>
    <p class="problem" id="origin-error" role="alert" ${originError?'':'hidden'}>${esc(originError)}</p>
-   ${state.origin&&!ready?'<p class="problem" role="alert">The currently saved address is temporary. Replace it with your own HTTPS hostname.</p>':''}
+   ${state.origin&&!matching?'<p class="field-hint">The previous address stays configured until you save a replacement.</p>':''}
    <div class="buttons address-actions">
     ${button('endpoint','Save address','check',!ready||originDirty?'primary':'small')}
     ${ready?button('clearEndpoint','Clear address','x','danger text small'):''}
    </div>
-   ${ready?`<div class="saved-mcp-url"><small>Full MCP URL to paste in your assistant:</small>${copyField('permanentURL','MCP URL',state.origin+'/mcp')}</div>`:''}`
+   ${saved?`<div class="saved-mcp-url"><small>Full MCP URL to paste in your assistant:</small>${copyField('permanentURL','MCP URL',state.origin+'/mcp')}</div>`:''}`
 
-  const canCheck=Boolean(ready&&serverOk)
+  const canCheck=Boolean(saved&&serverOk)
   const step3State=linkTone==='error'?'is-error':checkedLink?'is-done':ready?'is-active':''
-  const step3Status=checkedLink?'Verified':linkTone==='error'?'Check failed':ready?'Ready to verify':'After step 2'
+  const step3Status=checkedLink?'Verified':linkTone==='error'?'Check failed':saved?'Ready to verify':'After step 2'
   const step3Tone=checkedLink?'outcome':linkTone==='error'?'denied':ready?'ask':''
-  const linkMsg=linkStatus||(checkedLink?'Link verified. You can pair while sharing is paused.':ready?'Run Check link to verify /mcp and OAuth discovery before pairing.':'Save your HTTPS address in Step 2 first.')
+  const linkMsg=linkStatus||(checkedLink?'Link verified. You can pair while sharing is paused.':saved?'Run Check link to verify /mcp and OAuth discovery before pairing.':'Save your HTTPS address in Step 2 first.')
   const step3Body=`<p id="check-link-hint">PC Use tests your public <code class="inline">/mcp</code> challenge (HTTP 401) and both OAuth discovery documents (HTTP 200 JSON) without sending credentials.</p>
    <div class="buttons space">
     <button type="button" class="${ready&&!checkedLink?'primary':'small'}" data-act="checkPermanent" aria-describedby="check-link-hint" ${canCheck?'':'disabled data-locked="true"'}>${icon('check')}Check link</button>
@@ -651,24 +704,22 @@ GET /.well-known/oauth-protected-resource/mcp  →  200 OK (JSON)
 GET /.well-known/oauth-authorization-server  →  200 OK (JSON)</pre>
    </details>`
 
-  const canPairPerm=Boolean(ready&&canStart)
-  const step4Body=`<p id="perm-pair-hint">Generate a 5-minute single-use pairing code, then add or update your permanent <code class="inline">/mcp</code> URL in your assistant.</p>
+  const canPairPerm=Boolean(saved&&canStart)
+  const step4Body=`<p id="perm-pair-hint">Generate a 5-minute single-use pairing code, then add or update your saved <code class="inline">/mcp</code> URL in your assistant.</p>
    <div class="buttons space">
     <button type="button" class="${checkedLink&&canPairPerm?'primary':''}" data-act="setupStart" data-id="pair" aria-describedby="${actionGateHint?'perm-gate-hint':'perm-pair-hint'}" ${canPairPerm?'':'disabled data-locked="true"'}>${icon('link-2')}Get pairing code</button>
     ${!canStart&&firstNoAccess?button('quickRead','Enable Read only','eye','primary small',firstNoAccess.id):''}
    </div>
-   ${actionGateHint?`<small class="gate-hint" id="perm-gate-hint">${esc(actionGateHint)}</small>`:!ready?'<small class="gate-hint">Save and verify your permanent HTTPS address first.</small>':''}
+   ${actionGateHint?`<small class="gate-hint" id="perm-gate-hint">${esc(actionGateHint)}</small>`:!ready?'<small class="gate-hint">Save and verify your public HTTPS address first.</small>':''}
    ${providerSwitcher(false)}
    ${providerGuide(setupProvider,false)}`
 
-  const prereqText=permMethod==='tailscale'
-   ?'<strong>Prerequisites for Tailscale Funnel</strong><small>You must install <strong>Tailscale</strong> (free personal account) on this PC and enable HTTPS &amp; Funnel in the Tailscale admin console. No custom domain or router port forwarding is required.</small>'
-   :'<strong>Prerequisites for Cloudflare Tunnel</strong><small>You need a domain you control with active Cloudflare DNS and a separately running <code class="inline">cloudflared</code> connector on this PC. No router port forwarding or static IP is required.</small>'
-  routeContent=`<section class="route-workspace" aria-label="Permanent connection instructions">
+  const prereqText='<strong>You manage this connection</strong><small>Keep this PC awake and PC Use open. You manage the tunnel separately. Only use providers you trust and verify the link before sharing.</small>'
+  routeContent=`<section class="route-workspace" aria-label="External connection instructions">
    <div class="prereq-note">${icon('shield-check')}<div>${prereqText}</div></div>
    <ol class="step-list">
-    ${stepCard({num:1,title:'Create a permanent HTTPS tunnel',status:ready?'Configured':'Required',tone:ready?'outcome':'',stateClass:ready?'is-done':'is-active',body:step1Body})}
-    ${stepCard({num:2,title:'Save your public HTTPS address',status:originError?'Fix address':ready?'Saved':'Required',tone:originError?'denied':ready?'outcome':'',stateClass:step2State,body:step2Body})}
+    ${stepCard({num:1,title:'Choose a provider',status:matching?'Configured':'Required',tone:matching?'outcome':'',stateClass:matching?'is-done':'is-active',body:step1Body})}
+    ${stepCard({num:2,title:'Save your public HTTPS address',status:originError?'Fix address':saved?'Saved':'Required',tone:originError?'denied':ready?'outcome':'',stateClass:step2State,body:step2Body})}
     ${stepCard({num:3,title:'Verify the route and OAuth discovery',status:step3Status,tone:step3Tone,stateClass:step3State,body:step3Body})}
     ${stepCard({num:4,title:'Connect and pair in your assistant',status:checkedLink?'Ready to pair':'After verification',tone:'',stateClass:checkedLink&&state.paused?'is-active':'',body:step4Body})}
     ${sharingStep(5)}
@@ -677,11 +728,11 @@ GET /.well-known/oauth-authorization-server  →  200 OK (JSON)</pre>
   </section>`
  }
 
- const upd=state.update||{current:state.version||'0.5.0',available:false}
+ const upd=state.update||{current:state.version,available:false}
  const updateSection=`<section class="panel pad update-panel" aria-labelledby="update-heading">
   <div class="bar">
    <div>
-    <h2 id="update-heading">${icon('globe')} App updates <span class="tag">v${esc(upd.current||state.version||'0.5.0')}</span></h2>
+    <h2 id="update-heading">${icon('globe')} App updates <span class="tag">${upd.current||state.version?'v'+esc(upd.current||state.version):'Unknown'}</span></h2>
     <small>${upd.available?`Version v${esc(upd.latest)} is available on GitHub Releases for Linux, Windows, and macOS.`:upd.checkedAt?`You are up to date (checked ${stamp(upd.checkedAt)}).`:'Check GitHub Releases for newer Linux, Windows, or macOS builds.'}</small>
    </div>
    <div class="buttons">
@@ -754,9 +805,9 @@ async function sync(full=true){
  state=next
  if(initial){savedScope();hydrateSetupPreferences();page='overview'}
  else{
-  if(!originDirty)originDraft=permanent()?state.origin:''
+  if(!originDirty)originDraft=permanent()&&(state.connectionMethod||'relay')===permMethod?state.origin:''
   if(prevOrigin!==undefined&&prevOrigin!==state.origin){checkedLink=false;linkStatus='';linkTone=''}
-  if(!setupRouteChosen)setupRoute=state.web?.phase&&state.web.phase!=='off'?'temporary':permanent()?'permanent':'temporary'
+  if(!setupRouteChosen)setupRoute=defaultRoute()
  }
  if(draft.id&&!state.clients.some(c=>c.id===draft.id)||!draft.whole&&Object.keys(draft.rules).some(id=>!state.folders.some(w=>w.id===id))){
   reset();modal.close();full=true
@@ -795,7 +846,7 @@ async function prepare(act,id){
  if(!c||!hasAccess(c))throw Error('Choose a connection with saved permissions first.')
  const local=act==='local',quick=act==='web',route=quick?'temporary':'permanent'
  modalRoute=route
- show('Connect '+c.name,`<p id="progress" role="status">${local?'Creating a local key…':quick?'Starting temporary Cloudflare tunnel and verifying OAuth…':'Checking the permanent MCP address and OAuth discovery…'}</p>`)
+ show('Connect '+c.name,`<p id="progress" role="status">${local?'Creating a local key…':quick?'Starting temporary Cloudflare tunnel and verifying OAuth…':'Checking the external MCP address and OAuth discovery…'}</p>`)
  if(quick)modal.querySelector('[data-act=close]').textContent='Cancel'
  const task=pendingSetup={quick,element:$('#progress')}
  try{
@@ -829,13 +880,13 @@ async function prepare(act,id){
     <h3 class="space">2. Enter this code on the PC Use pairing page</h3>
     <div id="secret">${copyField('credential',label,quick?result.secret:result)}</div>
     <small>Single use. Check the hostname and callback before entering the code. Do not paste it into chat. Expires at ${new Date(until).toLocaleTimeString()}.</small>
-    <p>${quick?'Keep PC Use open. Update the URL in your assistant after restarting the tunnel.':'Keep PC Use and your named tunnel running. The URL stays the same; sign in again if asked.'}</p>
+    <p>${quick?'Keep PC Use open. Update the URL in your assistant after restarting the tunnel.':'Keep PC Use and your tunnel or relay running. If the public URL changes, update it here and reconnect your assistant.'}</p>
     <div class="bar space"><strong>${state.paused?'3. Sharing paused':'3. Sharing enabled'}</strong>${state.paused?button('resume','Resume sharing','play','primary'):''}</div>
     ${state.paused?'<small>Resume after pairing to allow file requests for all saved connections.</small>':''}
     <div class="buttons">${button(act,`New ${label}`,'key-round','small',id)}${quick?button('webStop','Stop connection','x','small'):''}</div>
     ${aiHelpCard({route,stage:'pair',provider:setupProvider,key:'pairingBrief',compact:true})}
    </div>`
-   show(c.name+(local?' · Local setup':quick?' · Temporary connection':' · Permanent connection'),modalBody)
+   show(c.name+(local?' · Local setup':quick?' · Temporary connection':' · External connection'),modalBody)
   clearTimeout(expiry)
   const secret=$('#secret')
   expiry=setTimeout(()=>secret.replaceChildren('Expired. Generate a new '+label+'.'),until-Date.now())
@@ -854,9 +905,14 @@ async function prepare(act,id){
 document.addEventListener('input',e=>{
  if(e.target.id==='name')draft.name=e.target.value
  if(e.target.id==='origin'){
+  const wasDirty=originDirty
   originDraft=e.target.value
   originDirty=originDraft.trim()!==(permanent()?state.origin:'')
-  store.set('originDraft',originDirty?originDraft:'')
+  if(wasDirty!==originDirty&&permanent()){
+   checkedLink=false;linkStatus='';linkTone='';originError=''
+   redrawPreservingFocus()
+   return
+  }
   if(originError||e.target.getAttribute('aria-invalid')==='true'){
    originError=''
    e.target.setAttribute('aria-invalid','false')
@@ -1029,9 +1085,11 @@ document.addEventListener('click',async e=>{
   draw()
   $(`[data-act="setupRoute"][data-id="${setupRoute}"]`)?.focus({preventScroll:true})
   return
+ case 'chooseProvider':
  case 'setupRouteNav':
   modal.close()
-  setupRoute=id==='permanent'?'permanent':'temporary'
+  if(act==='chooseProvider'){setupClient=id;store.set('setupClient',id)}
+  setupRoute=act==='chooseProvider'||id==='permanent'?'permanent':'temporary'
   setupRouteChosen=true
   store.set('setupRoute',setupRoute)
   page='setup'
@@ -1045,7 +1103,13 @@ document.addEventListener('click',async e=>{
   $(`[data-act="setupProvider"][data-id="${setupProvider}"]`)?.focus({preventScroll:true})
   return
  case 'permMethod':
-  if(['tailscale','cloudflare'].includes(id))permMethod=id
+  if(!Object.hasOwn(connectionMethods(),id)||id===permMethod)return
+  addressDrafts.set(permMethod,originDraft)
+  permMethod=id
+  store.set('connectionMethod',id)
+  originDraft=addressDrafts.get(id)??((state.connectionMethod||'relay')===id?state.origin||'':'')
+  originDirty=originDraft!==state.origin
+  checkedLink=false;linkStatus='';linkTone='';originError=''
   draw()
   $(`[data-act="permMethod"][data-id="${permMethod}"]`)?.focus({preventScroll:true})
   return
@@ -1059,14 +1123,17 @@ document.addEventListener('click',async e=>{
  case 'webStop':await invoke('webStop');modal.close();await sync(false);return
  case 'resume':await invoke('pause',false);modal.close();await sync(false);return
  case 'checkPermanent':{
+  const verifying=permMethod
   const result=$('#link-status')
   linkStatus='Checking the public link and OAuth discovery…'
   linkTone=''
   if(result){result.textContent=linkStatus;result.className='status-line'}
   try{
    await invoke('checkPermanent')
+   if(verifying!==permMethod||originDirty)return
    checkedLink=true;linkTone='ok';linkStatus='Link verified. You can pair while sharing is paused.'
   }catch(e){
+   if(verifying!==permMethod||originDirty)return
    checkedLink=false;linkTone='error';linkStatus=cleanError(e)
   }
   redrawPreservingFocus()
@@ -1074,30 +1141,30 @@ document.addEventListener('click',async e=>{
  case 'clearEndpoint':{
   checkedLink=false;linkStatus='';linkTone='';originError=''
   await invoke('endpoint','')
-  originDraft='';originDirty=false;store.set('originDraft','')
+  originDraft='';originDirty=false;addressDrafts.delete(permMethod)
   await sync()
-  notice('Permanent address cleared.')
+  notice('External address cleared.')
   return}
  case 'endpoint':{
   checkedLink=false;linkStatus='';linkTone=''
   const field=$('#origin'),value=field?field.value:originDraft
   originDraft=value
-  try{await invoke('endpoint',value)}
+  if(!value.trim())throw Error('Enter the HTTPS address provided by your tunnel or relay.')
+  try{await invoke('endpoint',{address:value,method:permMethod})}
   catch(err){
    originError=cleanError(err)
    originDirty=true
-   store.set('originDraft',originDraft)
    await sync(false)
    draw()
    const fresh=$('#origin')
    if(fresh)fresh.focus()
    return
   }
-  originError='';originDirty=false;store.set('originDraft','')
+  originError='';originDirty=false;addressDrafts.delete(permMethod)
   await sync()
   originDraft=permanent()?state.origin:''
   draw()
-  notice(state.origin?'Address saved. Run Check link before pairing.':'Permanent address cleared.')
+  notice(state.origin?'Address saved. Run Check link before pairing.':'External address cleared.')
   return}
  case 'connector':case 'help':await invoke(act);return
  case 'checkUpdate':{

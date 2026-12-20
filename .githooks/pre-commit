@@ -1,0 +1,33 @@
+#!/usr/bin/env node
+const fs = require('node:fs')
+const {execFileSync} = require('node:child_process')
+const git = (...args) => execFileSync('git', args, {encoding:'utf8'})
+const files = ['package.json', 'package-lock.json']
+if (git('diff', '--name-only', '--', ...files)) {
+  console.error('Stage or stash unstaged manifest edits before committing.')
+  process.exit(1)
+}
+
+// Base the bump on HEAD so a retry after a cancelled commit is idempotent.
+const previous = JSON.parse(git('show', 'HEAD:package.json')).version
+const match = /^(\d+\.\d+)\.(\d+)$/.exec(previous)
+if (!match) throw Error('Expected a major.minor.patch version')
+const next = match[1] + '.' + (Number(match[2]) + 1)
+const updates = files.map(file => {
+  const source = fs.readFileSync(file, 'utf8')
+  const manifest = JSON.parse(source)
+  const targets = file === 'package.json' ? [manifest] : [manifest, manifest.packages['']]
+  for (const target of targets) {
+    if (![previous, next].includes(target.version)) throw Error('Unexpected version in ' + file)
+    target.version = next
+  }
+  // Keep custom formatting and verify that dependency versions were untouched.
+  let remaining = targets.length
+  const updated = source.replace(/("version"\s*:\s*")[^"]+"/g, (line, prefix) =>
+    remaining-- > 0 ? prefix + next + '"' : line)
+  require('node:assert/strict').deepEqual(JSON.parse(updated), manifest)
+  return updated
+})
+files.forEach((file, i) => fs.writeFileSync(file, updates[i]))
+git('add', '--', ...files)
+console.log('PC Use v' + next)

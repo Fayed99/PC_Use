@@ -48,6 +48,10 @@ const registrations={
 }
 const providers={Claude:'https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp',ChatGPT:'https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt',Gemini:'https://support.google.com/gemini/answer/17209137'}
 const connectors={
+ Ngrok:'https://ngrok.com/docs/getting-started/',
+ LocalhostRun:'https://localhost.run/docs/',
+ Pinggy:'https://pinggy.io/docs/',
+ Caddy:'https://caddyserver.com/docs/quick-starts/reverse-proxy',
  ChatGPT:'https://chatgpt.com/plugins',
  Gemini:'https://gemini.google.com/apps',
  Claude:'https://claude.ai/customize/connectors',
@@ -93,9 +97,9 @@ async function listen(){
 async function checkPermanent(){
  const current=service,origin=c.data.origin
  if(!current||status)throw Error('Local server is offline. Restart PC Use and try again.')
- if(!origin||new URL(origin).hostname.endsWith('.trycloudflare.com'))throw Error('Save your permanent HTTPS address first.')
+ if(!origin||new URL(origin).hostname.endsWith('.trycloudflare.com'))throw Error('Save your public HTTPS address first.')
  try{await verify(origin,current.marker,AbortSignal.timeout(9000))}
- catch{throw Error('Could not verify this address. Check that the named tunnel is running and forwards the entire hostname to '+current.local+' (leave the path blank).')}
+ catch{throw Error('Could not verify this address. Check that the tunnel or relay is running and forwards the entire hostname to '+current.local+' (leave the path blank).')}
  if(current!==service)throw Error('Address changed. Check again.')
 }
 const checks=new WeakMap()
@@ -166,6 +170,9 @@ async function handle(e,cmd,p){
   if(typeof p!=='string'||!Object.hasOwn(destinations,p))throw Error('Unknown destination')
   return shell.openExternal(destinations[p])}
  case 'endpoint':{
+  const method=typeof p==='string'?'relay':p?.method
+  if(!['ngrok','pinggy','localhostrun','tailscale','cloudflare','relay','caddy'].includes(method))throw Error('Unknown connection provider')
+  if(typeof p!=='string')p=p.address
   let origin=''
   if(p.trim()){
   let u
@@ -174,7 +181,8 @@ async function handle(e,cmd,p){
   if(u.hostname.endsWith('.trycloudflare.com'))throw Error('That is a temporary address. Use Start temporary setup instead.')
   origin=u.origin
   }
-   if(origin===c.data.origin&&service&&!status)return state()
+  c.data.connectionMethod=origin?method:undefined
+  if(origin===c.data.origin&&service&&!status){notify();return state()}
   c.pause(true);c.data.origin=origin;await listen();notify()
   if(status)throw Error(status)
   break}

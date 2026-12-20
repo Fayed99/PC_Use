@@ -19,6 +19,8 @@ PC Use runs a [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) s
 <a id="download"></a>
 ## 📦 Get PC Use
 
+The [latest source](package.json) includes the new remote connection chooser. [Run from source](#development) to try it.
+
 **v0.5.0 preview** · The packaged app passed desktop tests on all three platforms. Sign in to GitHub, download the ZIP for your computer, then extract it to find the installer. The app bundles its runtime, file helper and tunnel client.
 
 | Your computer | Download | Inside the ZIP |
@@ -40,16 +42,20 @@ PC Use runs a [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) s
 
 | Where is your assistant? | Choose in Server setup | What to do next |
 | --- | --- | --- |
-| On the web | **Temporary connection** | Click **Start temporary setup**. Once verified, copy the full URL ending in `/mcp`. No domain needed. |
+| Regular remote access | **External connection** | Start with Tailscale Funnel or Cloudflare Named Tunnel. [Compare all seven providers](docs/connections.md). Save the HTTPS address and click **Check link**. |
+| Quick web test | **Temporary connection** | Click **Start temporary setup**. Once verified, copy the full URL ending in `/mcp`. No domain needed. |
 | On this computer | **Local app & advanced options** | Create a local key. Configure Streamable HTTP with the displayed URL and `Authorization: Bearer <local-key>`. |
-| On the web, with a stable URL | **Permanent connection** | Use Tailscale Funnel or a [named Cloudflare tunnel](docs/stable-url.md). Save the URL and click **Check link**. |
 
 **For web assistants**, open [ChatGPT](https://chatgpt.com/plugins), [Claude](https://claude.ai/customize/connectors) or [Gemini](https://gemini.google.com/apps) and add the MCP URL. Choose OAuth if prompted. Verify the hostname and callback, then enter the five-minute pairing code **only on the PC Use pairing page**. Availability depends on your account and workspace settings.
 
 <details>
 <summary>🖼️ See the connection setup screen</summary>
 
-![Server setup with temporary, permanent and local connection options](docs/guided-setup.png)
+![Server setup with temporary, external and local connection options](docs/guided-setup.png)
+
+**Want to skip Cloudflare and Tailscale?** Choose ngrok, localhost.run, Pinggy, a VPS with Caddy or your own HTTPS relay. PC Use shows the commands for your local port.
+
+![Seven external providers with commands for the selected option](docs/connection-providers.png)
 
 </details>
 

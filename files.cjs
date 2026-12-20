@@ -24,7 +24,7 @@ async function available(w){
 }
 function worker(request){
  return new Promise((resolve,reject)=>{
-  const timeout=request.op==='inspect'?3000:['copy_file','move_file'].includes(request.op)?120000:request.op==='extract_document'?30000:12000
+  const timeout=request.op==='inspect'?3000:['copy_file','move_file','extract_zip','compress_zip'].includes(request.op)?120000:request.op==='extract_document'?30000:12000
   const lim=request.limits||{}
   const peakMB=Math.max(16,Number(lim.textMB)||1,Number(lim.imageMB)||10,Number(lim.binaryMB)||4)
   const maxBuffer=Math.max(32,Math.ceil(peakMB*1.5)+8)*1024*1024
@@ -34,9 +34,10 @@ function worker(request){
   child.stdin.on('error',()=>{});child.stdin.end(JSON.stringify(request))
  })
 }
-async function runCommand(w,{command,cwd='.',timeoutMs=30000}){
+async function runCommand(w,{command,cwd='.',timeoutMs=30000},signal){
  if(typeof command!=='string'||!command.trim()||command.length>8192)throw Error('Provide a command up to 8192 characters.')
  const resolved=await worker({op:'resolve_cwd',root:w.root,id:w.identity,path:cwd||'.',block})
+ signal?.throwIfAborted()
  const ms=Math.max(1000,Math.min(120000,Number(timeoutMs)||30000))
  const maxBytes=256*1024
  const shell=process.platform==='win32'?process.env.ComSpec||'cmd.exe':'/bin/sh'
@@ -44,11 +45,12 @@ async function runCommand(w,{command,cwd='.',timeoutMs=30000}){
  return new Promise((resolve,reject)=>{
   let stdout='',stderr='',total=0,truncated=false,timedOut=false,settled=false
   const child=spawn(shell,args,{cwd:resolved.cwd,windowsHide:true,detached:process.platform!=='win32',stdio:['ignore','pipe','pipe']})
-  const finish=res=>{if(settled)return;settled=true;clearTimeout(timer);resolve(res)}
+  const finish=res=>{if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',killTree);resolve(res)}
   const killTree=()=>{
    try{if(process.platform!=='win32')process.kill(-child.pid,'SIGKILL');else child.kill('SIGKILL')}catch{try{child.kill('SIGKILL')}catch{}}
   }
-  const timer=setTimeout(()=>{timedOut=true;killTree()},ms)
+  signal?.addEventListener('abort',killTree,{once:true})
+ const timer=setTimeout(()=>{timedOut=true;killTree()},ms)
   const collect=(which,chunk)=>{
    if(total>=maxBytes){truncated=true;return}
    const room=maxBytes-total

@@ -1,0 +1,206 @@
+'use strict'
+
+const { test } = require('node:test')
+const a = require('node:assert/strict')
+const { input, _internal } = require('../input.cjs')
+
+const X11_ENV = { DISPLAY: ':0' }
+const WAYLAND_ENV = { XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: 'wayland-0' }
+
+function makeRecorder(handler) {
+  const calls = []
+  const runFile = async (bin, args) => {
+    calls.push({ bin, args })
+    if (handler) return handler(bin, args)
+    return ''
+  }
+  return { calls, runFile }
+}
+
+test('strict validation rejects bad actions, coords, buttons, deltas, text, keys, windowIds, and app aliases', async () => {
+  const { runFile } = makeRecorder()
+  const deps = { platform: 'linux', env: X11_ENV, runFile }
+
+  await a.rejects(input(null, deps), /Provide an arguments object/)
+  await a.rejects(input({ action: 'shell' }, deps), /Unsupported input action/)
+  await a.rejects(input({ action: 'move', x: 1.5, y: 10 }, deps), /Invalid x/)
+  await a.rejects(input({ action: 'move', x: 10, y: 99999 }, deps), /Invalid y/)
+  await a.rejects(input({ action: 'click', button: 'macro' }, deps), /Invalid button/)
+  await a.rejects(input({ action: 'scroll', delta: 0 }, deps), /Invalid delta/)
+  await a.rejects(input({ action: 'scroll', delta: 100 }, deps), /Invalid delta/)
+  await a.rejects(input({ action: 'type', text: '' }, deps), /Invalid text/)
+  await a.rejects(input({ action: 'type', text: 'a'.repeat(1025) }, deps), /Invalid text/)
+  await a.rejects(input({ action: 'type', text: 'bad\x00char' }, deps), /control characters/)
+  await a.rejects(input({ action: 'shortcut', keys: [] }, deps), /Invalid keys/)
+  await a.rejects(input({ action: 'shortcut', keys: ['ctrl', '--exec'] }, deps), /Unsupported key/)
+  await a.rejects(input({ action: 'shortcut', keys: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] }, deps), /Invalid keys/)
+  await a.rejects(input({ action: 'focus', windowId: '--sync' }, deps), /Invalid windowId/)
+  await a.rejects(input({ action: 'close', windowId: '123; rm -rf /' }, deps), /Invalid windowId/)
+  await a.rejects(input({ action: 'launch', app: '/bin/sh' }, deps), /Unsupported app alias/)
+  await a.rejects(input({ action: 'launch', app: 'bash' }, deps), /Unsupported app alias/)
+})
+
+test('platform and display session detection fail safely when unsupported or headless', async () => {
+  const { runFile } = makeRecorder()
+  await a.rejects(
+    input({ action: 'windows' }, { platform: 'win32', env: {}, runFile }),
+    /only supported on Linux/
+  )
+  await a.rejects(
+    input({ action: 'windows' }, { platform: 'linux', env: {}, runFile }),
+    /No active graphical display session/
+  )
+  a.equal(_internal.getSession({ platform: 'linux', env: X11_ENV }), 'x11')
+  a.equal(_internal.getSession({ platform: 'linux', env: WAYLAND_ENV }), 'wayland')
+})
+
+test('X11 backend executes all actions via xdotool with execFile args and safe separators', async () => {
+  const { calls, runFile } = makeRecorder((bin, args) => {
+    if (bin === 'xdotool' && args[0] === 'search') return '1001\n1002\n'
+    if (bin === 'xdotool' && args[0] === 'getwindowname') return args[2] === '1001' ? 'Terminal\n' : 'Docs\n'
+    return ''
+  })
+  const deps = { platform: 'linux', env: X11_ENV, runFile }
+
+  a.deepEqual(await input({ action: 'move', x: 120, y: 340 }, deps), { ok: true, action: 'move', x: 120, y: 340 })
+  a.deepEqual(await input({ action: 'click', x: 50, y: 60, button: 'right' }, deps), { ok: true, action: 'click', button: 'right' })
+  a.deepEqual(await input({ action: 'scroll', delta: -3 }, deps), { ok: true, action: 'scroll', delta: -3 })
+  a.deepEqual(await input({ action: 'drag', x: 10, y: 20, toX: 200, toY: 300 }, deps), {
+    ok: true,
+    action: 'drag',
+    x: 10,
+    y: 20,
+    toX: 200,
+    toY: 300,
+    button: 'left',
+  })
+  // Leading '-' in text must follow '--' separator safely
+  a.deepEqual(await input({ action: 'type', text: '--flag hello' }, deps), { ok: true, action: 'type', length: 12 })
+  a.deepEqual(await input({ action: 'shortcut', keys: ['Ctrl', 'Shift', 'T'] }, deps), {
+    ok: true,
+    action: 'shortcut',
+    keys: ['ctrl', 'shift', 't'],
+  })
+  a.deepEqual(await input({ action: 'windows' }, deps), {
+    windows: [
+      { id: '1001', title: 'Terminal' },
+      { id: '1002', title: 'Docs' },
+    ],
+  })
+  a.deepEqual(await input({ action: 'focus', windowId: '1001' }, deps), { ok: true, action: 'focus', windowId: '1001' })
+  a.deepEqual(await input({ action: 'close', windowId: '1002' }, deps), { ok: true, action: 'close', windowId: '1002' })
+
+  a.deepEqual(calls[0], { bin: 'xdotool', args: ['mousemove', '--sync', '--', '120', '340'] })
+  a.deepEqual(calls[1], { bin: 'xdotool', args: ['mousemove', '--sync', '--', '50', '60'] })
+  a.deepEqual(calls[2], { bin: 'xdotool', args: ['click', '--', '3'] })
+  a.deepEqual(calls[3], { bin: 'xdotool', args: ['click', '--repeat', '3', '--delay', '20', '--', '4'] })
+  a.deepEqual(calls[5], { bin: 'xdotool', args: ['type', '--clearmodifiers', '--delay', '12', '--', '--flag hello'] })
+  a.deepEqual(calls[6], { bin: 'xdotool', args: ['key', '--clearmodifiers', '--', 'ctrl+shift+t'] })
+})
+
+test('X11 backend fails safely when xdotool is missing or times out', async () => {
+  const enoent = Object.assign(Error('spawn xdotool ENOENT'), { code: 'ENOENT' })
+  await a.rejects(
+    input({ action: 'move', x: 1, y: 1 }, { platform: 'linux', env: X11_ENV, runFile: async () => { throw enoent } }),
+    /requires xdotool/
+  )
+
+  const timeoutErr = Object.assign(Error('timeout'), { killed: true, signal: 'SIGTERM' })
+  await a.rejects(
+    input({ action: 'move', x: 1, y: 1 }, { platform: 'linux', env: X11_ENV, runFile: async () => { throw timeoutErr } }),
+    /timed out/
+  )
+})
+
+test('Wayland backend uses wtype, ydotool, hyprctl, and swaymsg with safe failure on missing tools or permissions', async () => {
+  const { calls, runFile } = makeRecorder((bin, args) => {
+    if (bin === 'hyprctl' && args[0] === 'clients') {
+      return JSON.stringify([{ address: '0xabc123', title: 'Browser' }])
+    }
+    if (bin === 'swaymsg' && args[0] === '-t') {
+      return JSON.stringify({
+        type: 'root',
+        nodes: [{ type: 'con', id: 42, pid: 1000, name: 'Editor', nodes: [] }],
+      })
+    }
+    return ''
+  })
+
+  const hyprDeps = {
+    platform: 'linux',
+    env: { ...WAYLAND_ENV, HYPRLAND_INSTANCE_SIGNATURE: 'sig123' },
+    runFile,
+  }
+
+  await input({ action: 'move', x: 100, y: 200 }, hyprDeps)
+  await input({ action: 'click', button: 'left' }, hyprDeps)
+  await input({ action: 'scroll', delta: 2 }, hyprDeps)
+  await input({ action: 'type', text: 'hello' }, hyprDeps)
+  await input({ action: 'shortcut', keys: ['ctrl', 'c'] }, hyprDeps)
+  const hyprWins = await input({ action: 'windows' }, hyprDeps)
+  await input({ action: 'focus', windowId: '0xabc123' }, hyprDeps)
+  await input({ action: 'close', windowId: '0xabc123' }, hyprDeps)
+
+  a.deepEqual(calls[0], { bin: 'ydotool', args: ['mousemove', '--absolute', '-x', '100', '-y', '200'] })
+  a.deepEqual(calls[1], { bin: 'ydotool', args: ['click', '0xC0'] })
+  a.deepEqual(calls[2], { bin: 'ydotool', args: ['mousemove', '-w', '--', '0', '-2'] })
+  a.deepEqual(calls[3], { bin: 'wtype', args: ['--', 'hello'] })
+  a.deepEqual(calls[4], { bin: 'wtype', args: ['-M', 'ctrl', '-k', 'c', '-m', 'ctrl'] })
+  a.deepEqual(hyprWins, { windows: [{ id: '0xabc123', title: 'Browser' }] })
+  a.deepEqual(calls[6], { bin: 'hyprctl', args: ['dispatch', 'focuswindow', 'address:0xabc123'] })
+  a.deepEqual(calls[7], { bin: 'hyprctl', args: ['dispatch', 'closewindow', 'address:0xabc123'] })
+
+  // Sway window listing & focus
+  const swayDeps = { platform: 'linux', env: { ...WAYLAND_ENV, SWAYSOCK: '/tmp/sway.sock' }, runFile }
+  a.deepEqual(await input({ action: 'windows' }, swayDeps), { windows: [{ id: '42', title: 'Editor' }] })
+  await input({ action: 'focus', windowId: '42' }, swayDeps)
+
+  // Generic Wayland without compositor utility -> safe failure
+  await a.rejects(
+    input({ action: 'windows' }, { platform: 'linux', env: WAYLAND_ENV, runFile }),
+    /supported compositor utility/
+  )
+
+  // Permission denied on ydotool uinput -> safe failure without bypass
+  await a.rejects(
+    input(
+      { action: 'click' },
+      {
+        platform: 'linux',
+        env: WAYLAND_ENV,
+        runFile: async () => {
+          throw Object.assign(Error('failed'), { stderr: 'ydotool: failed to open /dev/uinput: Permission denied' })
+        },
+      }
+    ),
+    /lacks required system permissions/
+  )
+})
+
+test('launch only allows fixed app aliases and falls through missing candidates', async () => {
+  const attempted = []
+  const spawnApp = async bin => {
+    attempted.push(bin)
+    if (bin === 'firefox') throw Object.assign(Error('ENOENT'), { code: 'ENOENT' })
+    return { pid: 4321 }
+  }
+
+  const res = await input({ action: 'launch', app: 'browser' }, { platform: 'linux', env: X11_ENV, spawnApp })
+  a.deepEqual(res, { ok: true, action: 'launch', app: 'browser', binary: 'chromium' })
+  a.deepEqual(attempted, ['firefox', 'chromium'])
+
+  // None installed -> clean error
+  await a.rejects(
+    input(
+      { action: 'launch', app: 'calculator' },
+      {
+        platform: 'linux',
+        env: X11_ENV,
+        spawnApp: async () => {
+          throw Object.assign(Error('ENOENT'), { code: 'ENOENT' })
+        },
+      }
+    ),
+    /No installed application found for alias "calculator"/
+  )
+})

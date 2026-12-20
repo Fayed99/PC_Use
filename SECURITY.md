@@ -14,3 +14,11 @@ Linux uses the freedesktop home Trash on the same mount. Inspect the matching `.
 ## Reporting a security issue
 
 Use **Security → Report a vulnerability** on GitHub if available. Otherwise ask the maintainer for a private reporting channel without posting sensitive details. Include the version, OS and steps using synthetic files. Remove tokens, private paths, activity records and personal data from screenshots and logs.
+
+## Desktop preview permissions
+
+**A workspace is a starting directory for commands.** Ordinary commands can access your entire OS account, including files excluded by the file helper. Only approve code you understand. The optional Linux terminal sandbox still grants write access throughout its working directory. Use disposable projects. Pause sharing to stop tracked tasks and clear active approvals. Check for surviving processes separately.
+
+Screen and clipboard requests can share secrets. For keyboard and mouse requests PC Use temporarily hides its window and the underlying application receives the input. Check the application and focus first. Browser windows can access localhost and make changes to accounts. Console and network redaction catches common credential patterns only. Terminal output, page text, screenshots, uploaded data and clipboard contents can contain unfiltered secrets.
+
+Text recovery data lives in desktop memory. Recent activity retains operation and path metadata. Keep independent backups before approving large changes. Read the [preview guide](docs/feature-preview.md) for limits and unsupported operations.

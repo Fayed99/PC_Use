@@ -109,12 +109,28 @@ async function state(){
   }
   w.available=await checks.get(w)
  }))
-  return {...c.data,limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state}
+  return {...c.data,backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state}
 }
 async function handle(e,cmd,p){
  if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Desktop access only')
  switch(cmd){
  case 'state':return state()
+ case 'limitAccess':return c.limitAccess(p.id,p.minutes)
+ case 'schedules':return c.data.clients.flatMap(client=>c.automations.list({id:client.id}).map(s=>({...s,client:client.name})))
+ case 'stopSchedule':return c.automations.cancel({id:p.id},p.key)
+ case 'restore':return c.restore(p)
+ case 'resources':return require('./system.cjs').snapshot()
+ case 'sessions':return c.tasks.list()
+ case 'output':{
+  const task=c.tasks.items.get(p)
+  if(!task)throw Error('Terminal no longer available')
+  return require('./tasks.cjs').output(task)
+ }
+ case 'stopSession':{
+  const task=c.tasks.items.get(p)
+  if(task&&c.tasks.stop(p))c.log({client:task.client,workspace:task.folder,args:{},op:'terminal_cancel'},'Stopped by owner')
+  return
+ }
  case 'pick':{
  const picker=await dialog.showOpenDialog(win,{properties:['openDirectory'],title:'Select a folder to share'})
  if(!picker.canceled)return c.add(picker.filePaths[0]);return null}
@@ -180,6 +196,16 @@ else{
  }
  const data=fs.existsSync(filename)?JSON.parse(fs.readFileSync(filename,'utf8')):undefined
   c=new Control(data,notify,process.platform==='linux'?undefined:p=>shell.trashItem(p));config=filename
+  c.expire()
+  c.desktopInput=async r=>{
+   const direct=['move','click','scroll','drag','type','shortcut'].includes(r.args.action)
+   if(direct)win.hide()
+   try{
+    if(direct)await new Promise(resolve=>setTimeout(resolve,600))
+    if(r.cancelled)throw Error('Permissions changed')
+    return await require('./input.cjs').input(r.args)
+   }finally{if(direct&&!win.isDestroyed())win.showInactive()}
+  }
   const platform=({darwin:'mac',win32:'win'})[process.platform]||process.platform
   const bin=app.isPackaged?path.join(process.resourcesPath,'bin'):path.join(__dirname,'bin',platform+'-'+process.arch)
   tunnel=new QuickTunnel(c,path.join(bin,process.platform==='win32'?'cloudflared.exe':'cloudflared'),changed)
@@ -193,11 +219,13 @@ else{
  win.webContents.on('render-process-gone',()=>{c.pause(true);tunnel.stop()})
  win.webContents.on('did-start-loading',()=>c.pause(true))
  ipcMain.handle('desktop',handle)
+ setInterval(()=>{if(!c.paused)c.automations.tick().catch(()=>c.pause(true))},1000).unref()
  setInterval(()=>c.expire(),1000).unref()
+ win.on('close',()=>c.pause(true))
  win.on('unresponsive',()=>c.pause(true))
  await win.loadFile(path.join(__dirname,'ui/index.html'))
  if(!app.commandLine.hasSwitch('ephemeral-port'))setTimeout(()=>checkUpdate().catch(()=>{}),5000).unref()
  }).catch(e=>{dialog.showErrorBox('PC Use could not start',e.message);app.quit()})
  app.on('window-all-closed',()=>app.quit())
- app.on('before-quit',()=>{tunnel?.stop();service?.close()})
+ app.on('before-quit',()=>{c?.clear();tunnel?.stop();service?.close()})
 }

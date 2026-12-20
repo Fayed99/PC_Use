@@ -150,10 +150,10 @@ test('copy_file, move_file, rename_file, read_image, read_binary, extract_docume
  a.match(rtf.text,/RTF World/)
 
  // runCommand executes in workspace cwd and respects timeout
- const res=await runCommand(wA,{command:'pwd',cwd:'renamed-dir',timeoutMs:5000})
+ const res=await runCommand(wA,{command:process.platform==='win32'?'cd':'pwd',cwd:'renamed-dir',timeoutMs:5000})
  a.equal(res.exitCode,0)
  a.equal(res.stdout.trim(),path.join(wA.root,'renamed-dir'))
- await a.rejects(runCommand(wA,{command:'pwd',cwd:'../b'}),/allowed scope/i)
+ await a.rejects(runCommand(wA,{command:process.platform==='win32'?'cd':'pwd',cwd:'../b'}),/allowed scope/i)
 
  // configurable limits override default 1 MiB text cap
  const bigText='x'.repeat(1.5*1024*1024)

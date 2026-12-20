@@ -10,7 +10,31 @@ const short=z.string().min(1).max(4096),text=z.string().max(67108864)
 const file={workspace:z.string().uuid(),path:short.describe('Relative path using / separators. Use . for the workspace root.')}
 const page={...file,offset:z.number().int().min(0).max(9999).optional()}
 const version=z.string().length(64)
+const {commands}=require('./developer.cjs')
+const scope={workspace:z.string().uuid()}
+const session={...scope,session:z.string().uuid()}
+const filters={...file,extension:short.optional(),minBytes:z.number().int().nonnegative().optional(),maxBytes:z.number().int().nonnegative().optional(),modifiedSince:z.string().datetime().optional()}
 const tools={
+ find_files:['Filter file paths by name, extension, byte range and modified date. Returns up to 100 matches.',{...filters,query:short.optional()}],
+ semantic_search:['Local latent semantic search of up to 64 small text files. Requires Read. Use a narrow folder.',{...filters,query:short}],
+ snapshot:['Poll a folder for changes. First call establishes an in-memory baseline. Repeat with the same path.',file],
+ input:['Request a desktop action after approval. OS and utility support varies.',{...scope,action:z.enum(['move','click','scroll','drag','type','shortcut','windows','focus','close','launch']),x:z.number().int().optional(),y:z.number().int().optional(),toX:z.number().int().optional(),toY:z.number().int().optional(),button:short.optional(),delta:z.number().int().optional(),text:short.optional(),keys:z.array(short).max(8).optional(),windowId:short.optional(),app:short.optional()}],
+ schedule:['Schedule a future command approval request during this app session. Requires Run commands. Each run needs separate approval.',{...scope,command:z.string().min(1).max(8192),cwd:short.optional(),delaySeconds:z.number().int().positive().optional(),intervalSeconds:z.number().int().min(60).optional(),event:z.enum(['file_created','file_updated','file_moved']).optional()}],
+ schedule_list:['List your scheduled requests.',scope],
+ schedule_cancel:['Cancel a schedule for this connection.',{...scope,key:short}],
+ compress_zip:['Recursively archive a directory into a new ZIP file. Requires approval.',{...file,destination:short}],
+ extract_zip:['Extract a ZIP into a new folder. Requires approval.',{...file,destination:short}],
+ upload_binary:['Create a new binary file from base64 (up to 4 MiB). Requires approval.',{...file,base64:z.string().max(5592408).base64()}],
+ desktop:['Request screen, monitor, clipboard or local OCR access with explicit desktop approval.',{...scope,action:z.enum(['monitors','screenshot','clipboard_read','clipboard_write','ocr']),displayId:short.optional(),text:z.string().max(65536).optional()}],
+ bulk_files:['Approve up to 32 copies, moves or renames together in one workspace. Stops at first error. Completed changes remain.',{...scope,items:z.array(z.discriminatedUnion('op',[z.object({op:z.enum(['copy_file','move_file']),path:short,destination:short}),z.object({op:z.literal('rename_file'),path:short,newName:z.string().min(1).max(255)})])).min(1).max(32)}],
+ metadata:['Inspect file metadata without reading contents.',file],
+ duplicates:['Group duplicate files in a folder by content, within scan limits.',file],
+ browser:['Use a visible isolated browser after owner approval. Call list to find tab IDs.',{...scope,action:z.enum(['list','open','close','navigate','screenshot','inspect','click','fill','submit','console','network']),tab:short.optional(),url:short.optional(),selector:short.optional(),value:z.string().max(8192).optional()}],
+ terminal_start:['Start an approved background shell command with piped stdin and output. For multiple commands, start a shell such as sh. Default lifetime one hour.',{...scope,command:z.string().min(1).max(8192),cwd:short.optional(),shell:z.enum(['sh','bash','zsh','cmd','powershell']).optional(),sandbox:z.boolean().optional(),env:z.record(z.string().regex(/^[a-zA-Z_][a-zA-Z_0-9]{0,63}$/),z.string().max(2048)).refine(v=>Object.keys(v).length<=32).optional(),timeoutMs:z.number().int().min(1000).max(86400000).optional()}],
+ terminal_input:['Send exact stdin after approval. Include newline to submit a line.',{...session,input:z.string().max(8192),eof:z.boolean().optional()}],
+ terminal_list:['List terminals for this connection and workspace.',scope],
+ terminal_read:['Read merged output. Pass returned cursor and waitMs to follow live output.',{...session,cursor:z.number().int().nonnegative().optional(),waitMs:z.number().int().min(0).max(5000).optional()}],
+ terminal_cancel:['Stop a running terminal.',session],
  browse:['List up to 100 entries. Page with offset.',page],
  search:['Find file names. Set content for text search, which also requires Read.',{...page,query:short,content:z.boolean().optional()}],
  read:['Read UTF-8 text (size limit configurable in PC Use) with version.',file],
@@ -27,30 +51,32 @@ const tools={
  delete:['Move a single file to Trash at the supplied version.',{...file,version}],
  execute_command:['Execute a terminal command inside a workspace folder. Always requires desktop user approval.',{workspace:z.string().uuid(),command:z.string().min(1).max(8192).describe('Shell command to run after desktop approval.'),cwd:short.optional().describe('Optional relative working directory inside the workspace.'),timeoutMs:z.number().int().min(1000).max(120000).optional().describe('Timeout in ms (1000-120000, default 30000).')}]
 }
-const writeOps=['write','modify','create','delete','copy_file','move_file','rename_file','execute_command']
-const destructiveOps=['write','modify','delete','move_file','rename_file','execute_command']
+const writeOps=['input','schedule','schedule_cancel','compress_zip','extract_zip','upload_binary','developer','desktop','bulk_files','browser','terminal_start','terminal_input','terminal_cancel','write','modify','create','delete','copy_file','move_file','rename_file','execute_command']
+const destructiveOps=['input','schedule','schedule_cancel','compress_zip','extract_zip','upload_binary','developer','desktop','bulk_files','browser','terminal_start','terminal_input','terminal_cancel','write','modify','delete','move_file','rename_file','execute_command']
 function formatToolResult(name,out){
  if((name==='read_image'||name==='approval_result')&&out&&typeof out.base64==='string'&&typeof out.mimeType==='string'&&out.mimeType.startsWith('image/')&&out.mimeType!=='image/svg+xml'){
   return {content:[{type:'image',data:out.base64,mimeType:out.mimeType},{type:'text',text:JSON.stringify({mimeType:out.mimeType,size:out.size})}],isError:false}
  }
  return {content:[{type:'text',text:JSON.stringify(out)}],isError:!!out?.error}
 }
-function protocol(c,id,channel,origin){
+function protocol(c,id,channel,origin,allowed){
  const icons=appIcon&&origin?[{src:origin+'/icon.png',mimeType:'image/png',sizes:['512x512']}]:undefined
  const server=new McpServer({name:'PC Use',version:require('./package.json').version,icons})
  function register(name,description,inputSchema,fn){
- server.registerTool(name,{description,inputSchema,annotations:{readOnlyHint:!writeOps.includes(name),destructiveHint:destructiveOps.includes(name),openWorldHint:name==='execute_command'}},async args=>{
+ if(allowed&&!allowed.has(name))return
+ server.registerTool(name,{description,inputSchema,annotations:{readOnlyHint:!writeOps.includes(name),destructiveHint:destructiveOps.includes(name),openWorldHint:['input','developer','desktop','browser','execute_command','terminal_start','terminal_input'].includes(name)}},async args=>{
  try{return formatToolResult(name,await fn(args))}
  catch(e){return {isError:true,content:[{type:'text',text:e.message}]}}
  })
  }
  register('workspaces','List authorized locations and permitted actions. Call this first and use the ID as workspace.',{},()=>c.locations(id).map(w=>({id:w.id,name:w.name,permissions:c.client(id).rules[w.id]})))
  for(const [op,[desc,schema]] of Object.entries(tools))register(op,desc,schema,args=>c.call(id,op,args,channel))
+ register('developer','Run a predefined local tool with Run commands permission and desktop approval. Requires the relevant CLI.',{...scope,task:z.enum(Object.keys(commands)),cwd:short.optional()},args=>c.call(id,'execute_command',{workspace:args.workspace,command:commands[args.task],cwd:args.cwd,timeoutMs:120000},channel))
  register('approval_result','Retrieve a pending result once, after the desktop owner decides.',{pending:z.string().uuid()},args=>c.result(id,args.pending,channel))
  return server
 }
 function escape(s){return s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')}
-function authorization(c,origin,app,store,pairOrigins){
+function authorization(c,origin,app,store,pairOrigins,marker){
  const resource=new URL('/mcp',origin),issuerUrl=new URL(origin)
  const clients=new Map(),entries=new Map()
  // Never turn a confidential client into a public one by stripping just its secret.
@@ -62,8 +88,21 @@ function authorization(c,origin,app,store,pairOrigins){
  for(const row of saved)if(row?.origin===issuerUrl.href&&isPublic(row.client))clients.set(row.client.client_id,row.client)
  // Remove legacy secret-bearing registrations before accepting traffic.
  if(saved.length!==clients.size)persist()
+ function sweep(){
+  const expired=new Map()
+  const live=new Set()
+  for(const [key,v] of entries){
+   if(v.until<=Date.now()){
+    entries.delete(key)
+    if(v.grant)expired.set(v.grant,v.id)
+   }else if(v.grant)live.add(v.grant)
+  }
+  for(const [grant,id] of expired)if(!live.has(grant))c.clear(id,marker+':'+grant)
+ }
+ const expiryTimer=setInterval(sweep,10000)
+ expiryTimer.unref()
  function issue(type,info,seconds){
- for(const [k,v] of entries)if(v.until<=Date.now())entries.delete(k)
+ sweep()
  if(entries.size>=1024)throw new InvalidGrantError('Too many outstanding requests')
  const key=random()
  entries.set(key,{...info,type,until:Date.now()+seconds*1000});return key
@@ -80,7 +119,7 @@ function authorization(c,origin,app,store,pairOrigins){
  function target(url){if(url&&!resources.has(url.href.replace(/#.*$/,'')))throw new InvalidTargetError('Incorrect resource')}
  function tokens(x){
  // Keep rotations tied to one pairing, not to every sign-in for the same client.
- const info={clientId:x.clientId,id:x.id,grant:x.grant??Symbol()}
+ const info={clientId:x.clientId,id:x.id,grant:x.grant??crypto.randomUUID()}
  return {access_token:issue('access',info,3600),token_type:'Bearer',expires_in:3600,refresh_token:issue('refresh',info,86400*7),scope:'files'}
  }
  const provider={
@@ -138,12 +177,13 @@ function authorization(c,origin,app,store,pairOrigins){
  },
  async exchangeRefreshToken(client,key,scopes,url){target(url);return tokens(get(key,'refresh',client,true))},
  async verifyAccessToken(token){
- try{const x=get(token,'access');return {token,clientId:x.clientId,extra:{id:x.id},resource,scopes:['files'],expiresAt:Math.floor(x.until/1000)}}
+ try{const x=get(token,'access');return {token,clientId:x.clientId,extra:{id:x.id,grant:x.grant},resource,scopes:['files'],expiresAt:Math.floor(x.until/1000)}}
  catch{throw new InvalidTokenError('Invalid or expired token')}
  },
  async revokeToken(client,{token}){
  const x=entries.get(token)
  if(x?.clientId!==client.client_id)return
+ if(x.grant)c.clear(x.id,marker+':'+x.grant)
  if(x.type==='access')entries.delete(token)
  if(x.type==='refresh')for(const [key,entry] of entries)if(entry.grant===x.grant)entries.delete(key)
  }
@@ -176,7 +216,7 @@ function authorization(c,origin,app,store,pairOrigins){
   c.client(id)
   for(const [k,x] of entries)if(x.type==='pair'&&x.id===id)entries.delete(k)
   return issue('pair',{id},300)
- },localToken:id=>{c.client(id);return issue('access',{id,clientId:'desktop'},3600)},reset:()=>{entries.clear();clients.clear()}}
+ },localToken:id=>{c.client(id);return issue('access',{id,clientId:'desktop',grant:crypto.randomUUID()},3600)},reset:()=>{clearInterval(expiryTimer);c.clear(null,marker);entries.clear();clients.clear()}}
 }
 async function start(c,port=47663,options={}){
  const listener=http.createServer({requestTimeout:20000,headersTimeout:10000})
@@ -216,7 +256,7 @@ function createService(c,port,{clients:store,origin:configured=c.data.origin}={}
   app.get('/favicon.ico',serveIcon)
   app.get('/apple-touch-icon.png',serveIcon)
  }
- const auth=authorization(c,origin,app,store,[origin,local,localhost])
+ const auth=authorization(c,origin,app,store,[origin,local,localhost],marker)
  let inflight=0
  app.post('/mcp',(req,res,next)=>{
  if(inflight>=10)return res.sendStatus(429)
@@ -228,7 +268,7 @@ function createService(c,port,{clients:store,origin:configured=c.data.origin}={}
  // While paused, assistants can still connect and list tools, but every tool call is refused with a clear message.
  const id=req.auth.extra.id
  c.client(id).last=Date.now();c.notify()
- const server=protocol(c,id,marker,origin),transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true})
+ const server=protocol(c,id,marker+':'+req.auth.extra.grant,origin),transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true})
  res.on('close',()=>{transport.close();server.close()})
  await server.connect(transport)
  await transport.handleRequest(req,res,req.body)
@@ -237,4 +277,4 @@ function createService(c,port,{clients:store,origin:configured=c.data.origin}={}
  app.use((err,req,res,next)=>{if(!res.headersSent)res.status(400).json({error:'Invalid request'})})
  return {...auth,origin,local,app,marker}
 }
-module.exports={start,createService}
+module.exports={start,createService,protocol}

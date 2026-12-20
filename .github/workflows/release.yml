@@ -1,12 +1,16 @@
 name: Release
 on:
   push:
+    branches: ['validation/**']
     tags:
       - 'v*'
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
 
 jobs:
   build:
@@ -15,14 +19,17 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            platform: linux
-            cmd: node build.cjs && node prepare-tunnel.cjs && npx electron-builder --linux AppImage deb pacman --publish always
+            target: linux-x64
+            node-platform: linux
+            builder-args: --linux AppImage deb pacman --x64
           - os: windows-latest
-            platform: windows
-            cmd: node build.cjs win32 && node prepare-tunnel.cjs win32 && npx electron-builder --win nsis --x64 --publish always
+            target: win-x64
+            node-platform: win32
+            builder-args: --win nsis --x64
           - os: macos-latest
-            platform: macos
-            cmd: node build.cjs darwin && node prepare-tunnel.cjs darwin && npx electron-builder --mac zip dmg --arm64 --publish always
+            target: mac-arm64
+            node-platform: darwin
+            builder-args: --mac zip dmg --arm64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -31,12 +38,70 @@ jobs:
         with:
           node-version: '26'
           cache: npm
+      - name: Check release version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: node -e 'const expected = "v" + require("./package.json").version; if (process.env.GITHUB_REF_NAME !== expected) throw new Error("Release tag must be " + expected)'
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Install Linux packaging dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y binutils libarchive-tools libcrypt1 xz-utils zstd xvfb xauth
       - run: npm ci
-      - name: Build and publish ${{ matrix.platform }} release
-        shell: bash
+      - run: go test ./...
+      - run: npm test
+      - name: Prepare the tunnel client
+        run: node prepare-tunnel.cjs ${{ matrix.node-platform }}
+      - name: Build installers
+        run: npx --no-install electron-builder ${{ matrix.builder-args }} --publish never
+      - name: Verify packaged files
+        run: node test/package.cjs ${{ matrix.target }}
+      - name: Test packaged desktop on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo chown root:root dist/linux-unpacked/chrome-sandbox
+          sudo chmod 4755 dist/linux-unpacked/chrome-sandbox
+          FP_PACKED="$PWD/dist/linux-unpacked/pc-use" xvfb-run -a -s '-screen 0 1600x1000x24' node --test test/desktop.cjs
+      - name: Test packaged desktop on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:FP_PACKED = (Resolve-Path 'dist/win-unpacked/PC Use.exe').Path
+          node --test test/desktop.cjs
+      - name: Test packaged desktop on macOS
+        if: runner.os == 'macOS'
+        run: FP_PACKED="$PWD/dist/mac-arm64/PC Use.app/Contents/MacOS/PC Use" node --test test/desktop.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pc-use-${{ matrix.target }}
+          if-no-files-found: error
+          path: |
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.pacman
+            dist/*.exe
+            dist/*.dmg
+            dist/*.zip
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pc-use-*
+          path: release
+          merge-multiple: true
+      - name: Publish installers
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ${{ matrix.cmd }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/*.AppImage release/*.deb release/*.pacman \
+            release/*.exe release/*.dmg release/*.zip \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes

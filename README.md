@@ -5,7 +5,7 @@
 
 **About:** Control AI assistant access to local files via [Model Context Protocol (MCP)](https://modelcontextprotocol.io/). PC Use runs a desktop MCP server with per-folder permissions, one-time desktop approvals (including approval-gated terminal commands), OAuth 2.1 pairing, configurable file size limits, and built-in GitHub Release updates for Linux, Windows, and macOS. Sharing starts paused.
 
-[Releases (v0.4.0)](https://github.com/Fayed99/PC_Use/releases) · [ChatGPT Plugins](https://chatgpt.com/plugins) · [Gemini Connected Apps](https://gemini.google.com/apps) · [Claude Connectors](https://claude.ai/customize/connectors) · [Keep a stable URL](docs/stable-url.md)
+[Releases (v0.5.0)](https://github.com/Fayed99/PC_Use/releases) · [ChatGPT Plugins](https://chatgpt.com/plugins) · [Gemini Connected Apps](https://gemini.google.com/apps) · [Claude Connectors](https://claude.ai/customize/connectors) · [Keep a stable URL](docs/stable-url.md)
 
 ![PC Use overview showing sharing status, recent activity, and server links](docs/dashboard.png)
 
@@ -76,6 +76,8 @@ Local clients use Streamable HTTP at the loopback URL shown in **Server setup �
 **Stop web link** closes the temporary link managed by PC Use. It does not stop a separately managed tunnel. **Pause sharing** blocks new file requests. **Revoke** removes a connection.
 
 ## Permissions and tools
+
+See the [desktop preview guide](docs/feature-preview.md) for terminal sessions, browser and desktop actions, search, archives, schedules, monitoring, undo and headless access.
 
 Each operation can be **Off**, **Ask every time** or **Allow**. Use **Connections → Edit access** to change an existing connection. Adding a folder under Workspaces only saves it in the folder list. Switching a whole-computer connection to **Selected folders** withdraws volume access immediately.
 

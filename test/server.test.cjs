@@ -69,7 +69,7 @@ for(const mode of live?['TCP','HTTPS proxy']:['In memory'])test(mode+': MCP over
  t.after(()=>client.close())
  await client.ping()
  const names=(await client.listTools()).tools.map(tool=>tool.name).sort()
- a.deepEqual(names,['approval_result','browse','copy_file','create','delete','execute_command','extract_document','modify','move_file','read','read_binary','read_image','rename_file','search','version','workspaces','write'])
+ a.deepEqual(names,['approval_result','browse','browser','bulk_files','compress_zip','copy_file','create','delete','desktop','developer','duplicates','execute_command','extract_document','extract_zip','find_files','input','metadata','modify','move_file','read','read_binary','read_image','rename_file','schedule','schedule_cancel','schedule_list','search','semantic_search','snapshot','terminal_cancel','terminal_input','terminal_list','terminal_read','terminal_start','upload_binary','version','workspaces','write'])
  const call=(name,args={})=>client.callTool({name,arguments:args})
  a.equal(JSON.parse((await call('workspaces')).content[0].text)[0].id,w.id)
  const args={workspace:w.id,path:'note.txt'}

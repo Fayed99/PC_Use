@@ -2,9 +2,12 @@ const {workspace,helper,runCommand,available}=require('./files.cjs')
 const {randomUUID}=require('node:crypto')
 const path=require('node:path')
 const {createTwoFilesPatch}=require('diff')
-const operations=['browse','search','read','read_image','read_binary','extract_document','create','write','modify','copy_file','move_file','rename_file','delete','execute_command']
+const {Tasks}=require('./tasks.cjs')
+const terminalOps=['terminal_start','terminal_input','terminal_read','terminal_list','terminal_cancel']
+const scopeOf=r=>({id:r.id,channel:r.channel,workspace:r.args.workspace})
+const operations=['find_files','semantic_search','snapshot','input','schedule','compress_zip','extract_zip','upload_binary','desktop','metadata','duplicates','terminal_start','browser','browse','search','read','read_image','read_binary','extract_document','create','write','modify','copy_file','move_file','rename_file','delete','execute_command']
 const changes=['write','modify','delete']
-const alwaysAsk=['execute_command']
+const alwaysAsk=['input','schedule','compress_zip','extract_zip','upload_binary','desktop','execute_command','terminal_start','browser']
 const defaultLimits={textMB:1,imageMB:10,binaryMB:4,docMB:20,copyMB:4096}
 function normalizeLimits(raw){
  const r=raw&&typeof raw==='object'?raw:{}
@@ -28,7 +31,9 @@ class Control{
  constructor(data,notify=()=>{},trash){
  this.data=data||{folders:[],clients:[],log:[],origin:''}
  this.notify=notify;this.trash=trash;this.paused=true;this.queue=new Map();this.done=new Map()
- this.tail=Promise.resolve();this.active=new Map();this.epoch=0
+ this.snapshots=new Map()
+ this.automations=new (require('./automation.cjs').Automations)({request:(scope,command,cwd)=>this.call(scope.id,'execute_command',{workspace:scope.workspace,command,cwd},scope.channel)})
+ this.backups=[];this.tasks=new Tasks();this.tail=Promise.resolve();this.active=new Map();this.epoch=0
  }
  async add(root,name){
  const folder=await workspace(root,name?label(name):null)
@@ -40,7 +45,7 @@ class Control{
  if(whole&&confirmed!==true)throw Error('Confirm whole computer access first.')
  const old=this.data.clients.find(c=>c.id===id)
  if(id&&!old)throw Error('Connection no longer exists.')
-  const next={id:id||randomUUID(),name:label(name),rules:{},whole,volumes:[],last:old?.last}
+  const next={expiresAt:old?.expiresAt,id:id||randomUUID(),name:label(name),rules:{},whole,volumes:[],last:old?.last}
   if(this.data.clients.some(c=>c.id!==next.id&&c.name.toLowerCase()===next.name.toLowerCase()))throw Error('That connection already exists. Use Connections → Edit access to change it.')
  const folders=whole?volumes:this.data.folders.filter(w=>Object.hasOwn(rules,w.id))
  if(!folders.length||(!whole&&folders.length!==Object.keys(rules).length))throw Error('Select available folders again.')
@@ -70,15 +75,19 @@ class Control{
  }
  clear(id,channel){
   this.epoch++
-  const matches=r=>(!id||r.id===id)&&(!channel||r.channel===channel)
+  const matches=r=>(!id||r.id===id)&&(!channel||r.channel===channel||r.channel?.startsWith(channel+':'))
+ this.tasks.clear(matches)
+ this.automations.clear(matches)
+ for(const [key,s] of this.snapshots)if(matches(s))this.snapshots.delete(key)
+ if(this.browser)for(const [owner,scope] of this.browserOwners)if(matches(scope)){this.browser.clear(owner);this.browserOwners.delete(owner)}
  // Settings saves use the global epoch, but only affected requests lose their grant.
-  for(const r of this.active.values())if(matches(r))r.cancelled=true
+  for(const r of this.active.values())if(matches(r)){r.cancelled=true;r.abort?.abort()}
   for(const map of [this.queue,this.done])for(const [key,r] of map)if(matches(r)){
  map.delete(key)
  if(map===this.queue)this.log(r,'Cancelled',false)
  }
  }
- remove(id){this.data.folders=this.data.folders.filter(w=>w.id!==id)
+ remove(id){this.backups=this.backups.filter(b=>b.w.id!==id);this.data.folders=this.data.folders.filter(w=>w.id!==id)
  this.epoch++
  for(const c of this.data.clients)if(c.rules[id]){delete c.rules[id];this.clear(c.id)}
  this.notify()}
@@ -90,6 +99,7 @@ class Control{
  locations(id){
  if(this.paused)throw Error('Sharing paused: the owner has paused PC Use on their computer. Ask them to choose Resume sharing, then try again.')
  const c=this.client(id)
+ if(c.expiresAt&&c.expiresAt<=Date.now())throw Error('Temporary access expired')
  return (c.whole?c.volumes:this.data.folders).filter(w=>c.rules[w.id]&&Object.values(c.rules[w.id]).some(v=>v!=='off'))
  }
  log(r,outcome,notify=true){
@@ -97,7 +107,19 @@ class Control{
  this.data.log.unshift({time:Date.now(),client:r.client,workspace:r.workspace,path:r.args.path||r.args.cwd||'.',op:r.op,outcome})
  this.data.log.length=Math.min(this.data.log.length,1000);if(notify)this.notify()
  }
+ limitAccess(id,minutes){
+  const client=this.client(id)
+  if(![0,15,60,480].includes(minutes))throw Error('Invalid duration')
+  client.expiresAt=minutes?Date.now()+minutes*60000:undefined
+  this.notify()
+ }
  expire(){
+ for(const client of this.data.clients)if(client.expiresAt&&client.expiresAt<=Date.now()){
+  this.clear(client.id)
+  for(const rule of Object.values(client.rules))for(const op of Object.keys(rule))rule[op]='off'
+  delete client.expiresAt
+  this.log({client:client.name,workspace:'All',op:'Temporary access',args:{}},'Expired')
+ }
  for(const [k,r] of this.queue)if(r.expires<=Date.now()){this.queue.delete(k);this.finish(k,r,{error:'Timed out'});this.log(r,'Timed out')}
  for(const [k,r] of this.done)if(r.expires<=Date.now())this.done.delete(k)
  }
@@ -106,9 +128,25 @@ class Control{
  if(!w)throw Error('Workspace denied')
  r.workspace=w.name
  const client=this.client(r.id);const rule=client.rules[w.id]
- const operation=r.op==='version'?r.args.forOperation:r.op
+ if(r.op==='bulk_files'){
+  const items=r.args.items
+  if(!Array.isArray(items)||!items.length||items.length>32)throw Error('Choose 1–32 files')
+  for(const item of items){
+   if(!['copy_file','move_file','rename_file'].includes(item.op)||!['ask','allow'].includes(rule[item.op]))throw Error('Permission denied')
+  }
+  r.w=w
+  return true
+ }
+ if(['schedule_list','schedule_cancel'].includes(r.op)){
+  if(!['ask','allow'].includes(rule.schedule))throw Error('Permission denied')
+  r.w=w
+  return false
+ }
+ const operation=terminalOps.includes(r.op)?'terminal_start':r.op==='version'?r.args.forOperation:r.op
  if(!operations.includes(operation)||(r.op==='version'&&!changes.includes(operation)))throw Error('Unknown operation')
  const permissions=[rule[operation]]
+ if(r.op==='schedule')permissions.push(rule.execute_command)
+ if(r.op==='semantic_search')permissions.push(rule.read)
  if(r.op==='search'&&r.args.content)permissions.push(rule.read)
  if(['copy_file','move_file'].includes(r.op)&&r.args.destinationWorkspace&&r.args.destinationWorkspace!==r.args.workspace){
   const destW=this.locations(r.id).find(x=>x.id===r.args.destinationWorkspace)
@@ -118,6 +156,10 @@ class Control{
  }
  if(permissions.some(p=>!['ask','allow'].includes(p)))throw Error('Permission denied')
  r.w=w
+ if(terminalOps.includes(r.op)){
+  if(!['terminal_start','terminal_list'].includes(r.op))this.tasks.get(r)
+  return ['terminal_start','terminal_input'].includes(r.op)
+ }
  return alwaysAsk.includes(operation)||permissions.includes('ask')
  }
  async call(id,op,args,channel){
@@ -129,12 +171,13 @@ class Control{
  this.expire()
  if(this.check(r)){
  if(this.queue.size>=20)throw Error('Approval queue full')
- const helperArgs=op==='execute_command'
+ const helperArgs=['input','schedule','desktop','execute_command','terminal_start','terminal_input','browser'].includes(op)
   ?{op:'resolve_cwd',path:r.args.cwd||'.'}
-  :{...r.args,op,preview:true,destRoot:r.destW?.root,destID:r.destW?.identity,limits:this.limits()}
- const preview=await helper(r.w,helperArgs)
+  :{...r.args,op:['find_files','semantic_search'].includes(op)?'snapshot':op,preview:true,destRoot:r.destW?.root,destID:r.destW?.identity,limits:this.limits()}
+ const preview=op==='bulk_files'?await this.bulk(r,true):await helper(r.w,helperArgs)
  if(r.cancelled)throw Error('Permissions changed')
  if(this.queue.size>=20)throw Error('Approval queue full')
+ if(op==='upload_binary')r.upload={bytes:preview.bytes,sha256:preview.sha256}
  r.parent=preview.parent
  if(preview.version)r.pin=preview.version
  if(preview.after!==undefined){
@@ -147,14 +190,98 @@ class Control{
  const result=await this.run(r);this.log(r,'Allowed');return result
  }catch(e){this.log(r,'Blocked');throw e}finally{this.active.delete(pending)}
  }
+ history(){
+  return this.backups.map(({key,time,path,w,client})=>({key,time,path,workspace:w.name,client}))
+ }
+ async restore(key){
+  const entry=this.backups.find(b=>b.key===key)
+  if(!entry)throw Error('Backup unavailable')
+  const {w,path,before,after,client}=entry
+  const limits=this.limits()
+  const current=await helper(w,{op:'read',path,limits})
+  if(current.text!==after)throw Error('File changed since this edit. Restore cancelled.')
+  await helper(w,{op:'write',path,limits,version:current.version,text:before})
+  this.backups=this.backups.filter(b=>b!==entry)
+  this.log({client,workspace:w.name,args:{path},op:'restore'},'Restored by owner')
+ }
+ async edit(r){
+  const args={...r.args,op:r.op,limits:this.limits()}
+  const {before,after}=await helper(r.w,{...args,preview:true})
+  if(r.cancelled)throw Error('Permissions changed')
+  const result=await helper(r.w,args)
+  const bytes=Buffer.byteLength(before)+Buffer.byteLength(after)
+  const budget=32*1024*1024
+  if(bytes<=budget&&!r.cancelled){
+   this.backups.unshift({key:randomUUID(),time:Date.now(),w:r.w,path:args.path,client:r.client,before,after,bytes})
+   let total=0
+   this.backups=this.backups.slice(0,100).filter(b=>(total+=b.bytes)<=budget)
+  }
+  return result
+ }
+ async bulk(r,preview){
+  const completed=[]
+  for(const {op,path,newName,destination} of r.args.items){
+   if(r.cancelled)throw Error('Permissions changed')
+   this.check(r)
+   try{
+    const result=await helper(r.w,{op,path,newName,destination,preview,limits:this.limits()})
+    if(!preview)completed.push(result)
+   }catch(err){
+    if(preview)throw err
+    return {completed,failedIndex:completed.length,error:err.message}
+   }
+  }
+  return {completed}
+ }
+ async snapshot(r){
+  const key=JSON.stringify([r.id,r.channel,r.w.id,r.args.path])
+  const prev=this.snapshots.get(key)
+  const {entries,partial}=await helper(r.w,{op:'snapshot',path:r.args.path,parent:r.parent})
+  if(r.cancelled)throw Error('Permissions changed')
+  if(partial)return {partial:true,reason:'Scan limit reached. Choose a smaller directory. Baseline unchanged.'}
+  const current=new Map(entries.map(e=>[e.path,e]))
+  const changes=[]
+  if(prev){
+   for(const [path,e] of current){
+    const old=prev.entries.get(path)
+    if(!old)changes.push({path,change:'created'})
+    else if(e.size!==old.size||e.modified!==old.modified||e.folder!==old.folder)changes.push({path,change:'modified'})
+   }
+   for(const path of prev.entries.keys())if(!current.has(path))changes.push({path,change:'removed'})
+  }
+  this.snapshots.delete(key)
+  if(this.snapshots.size>=16)this.snapshots.delete(this.snapshots.keys().next().value)
+  this.snapshots.set(key,{...scopeOf(r),entries:current})
+  return {baseline:!prev,count:entries.length,changes}
+ }
+ async browseWeb(r){
+  if(!this.browser){
+   this.browser=new (require('./browser.cjs').Browser)()
+   this.browserOwners=new Map()
+  }
+  const owner=JSON.stringify([r.id,r.channel,r.w.id])
+  this.browserOwners.set(owner,{id:r.id,channel:r.channel})
+  return this.browser.run(owner,r.args)
+ }
  async run(r){
- const mutation=[...changes,'create','copy_file','move_file','rename_file','execute_command'].includes(r.op)
+ const mutation=['input','compress_zip','extract_zip','upload_binary','bulk_files',...changes,'create','copy_file','move_file','rename_file','execute_command'].includes(r.op)
  const execute=async()=>{
  if(r.cancelled)throw Error('Permissions changed')
  this.check(r)
  if(Date.now()>=r.expires)throw Error('Timed out')
- const out=r.op==='execute_command'
-  ?await runCommand(r.w,r.args)
+ const out=['find_files','semantic_search'].includes(r.op)?await require('./search.cjs').search(r,this.limits())
+  :r.op==='snapshot'?await this.snapshot(r)
+  :r.op==='schedule'?this.automations.add(scopeOf(r),r.args)
+  :r.op==='schedule_list'?{schedules:this.automations.list(scopeOf(r))}
+  :r.op==='schedule_cancel'?this.automations.cancel(scopeOf(r),r.args.key)
+  :r.op==='input'?await this.desktopInput(r)
+  :['write','modify'].includes(r.op)?await this.edit(r)
+  :r.op==='bulk_files'?await this.bulk(r,false)
+  :r.op==='desktop'?await require('./desktop.cjs').desktop(r.args)
+  :terminalOps.includes(r.op)?await this.tasks.run(r)
+  :r.op==='browser'?await this.browseWeb(r)
+  :r.op==='execute_command'
+  ?await runCommand(r.w,r.args,(r.abort=new AbortController()).signal)
   :await helper(r.w,{...r.args,op:r.op,parent:r.parent,destRoot:r.destW?.root,destID:r.destW?.identity,limits:this.limits()},this.trash)
  if(r.pin&&out.version!==r.pin)throw Error('Version conflict')
  if(r.cancelled){
@@ -162,6 +289,8 @@ class Control{
  r.completedDuringChange=mutation
  throw Error('Policy changed during request')
  }
+ const event=({write:'file_updated',modify:'file_updated',create:'file_created',upload_binary:'file_created',copy_file:'file_created',move_file:'file_moved',rename_file:'file_moved'})[r.op]
+ if(event)void this.automations.emit(scopeOf(r),event).catch(()=>this.pause(true))
  return out
  }
  if(!mutation)return execute()
@@ -193,6 +322,6 @@ class Control{
  if(!entry||entry.id!==id||entry.channel!==channel)throw Error('Unknown or expired request')
  this.done.delete(key);return entry.result
  }
- pending(){return [...this.queue].map(([key,r])=>({key,client:r.client,workspace:r.workspace,destWorkspace:r.destWorkspace,op:r.op,path:r.args.path||r.args.cwd||'.',destination:r.args.destination,newName:r.args.newName,command:r.args.command,cwd:r.args.cwd,query:r.args.query,content:r.args.content,folder:r.args.folder,forOperation:r.args.forOperation,diff:r.diff,expires:r.expires}))}
+ pending(){return [...this.queue].map(([key,r])=>({key,client:r.client,workspace:r.workspace,destWorkspace:r.destWorkspace,op:r.op,path:r.args.path||r.args.cwd||'.',destination:r.args.destination,newName:r.args.newName,command:r.args.command,details:r.upload||(['input','schedule','desktop','bulk_files','terminal_start','terminal_input','browser'].includes(r.op)?r.args:undefined),cwd:r.args.cwd,query:r.args.query,content:r.args.content,folder:r.args.folder,forOperation:r.args.forOperation,diff:r.diff,expires:r.expires}))}
 }
 module.exports={Control,operations,defaultLimits}

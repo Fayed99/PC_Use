@@ -1,0 +1,546 @@
+'use strict'
+
+const { execFile, spawn } = require('node:child_process')
+
+const ACTIONS = new Set([
+  'move',
+  'click',
+  'scroll',
+  'drag',
+  'type',
+  'shortcut',
+  'windows',
+  'focus',
+  'close',
+  'launch',
+])
+
+const MAX_COORD = 32768
+const MAX_DELTA = 50
+const MAX_TEXT_LEN = 1024
+const MAX_KEYS = 6
+const MAX_WINDOWS = 50
+const CMD_TIMEOUT_MS = 5000
+const CMD_MAX_BUFFER = 256 * 1024
+const LAUNCH_TIMEOUT_MS = 2000
+
+const BUTTON_X11 = { left: '1', middle: '2', right: '3' }
+const BUTTON_YDOTOOL = { left: '0xC0', middle: '0xC2', right: '0xC1' }
+const BUTTON_YDOTOOL_DOWN = { left: '0x40', middle: '0x42', right: '0x41' }
+const BUTTON_YDOTOOL_UP = { left: '0x80', middle: '0x82', right: '0x81' }
+
+const KEY_MAP = {
+  ctrl: { x11: 'ctrl', wtypeMod: 'ctrl' },
+  control: { x11: 'ctrl', wtypeMod: 'ctrl' },
+  alt: { x11: 'alt', wtypeMod: 'alt' },
+  shift: { x11: 'shift', wtypeMod: 'shift' },
+  super: { x11: 'super', wtypeMod: 'logo' },
+  meta: { x11: 'super', wtypeMod: 'logo' },
+  cmd: { x11: 'super', wtypeMod: 'logo' },
+  win: { x11: 'super', wtypeMod: 'logo' },
+  enter: { x11: 'Return', wtypeKey: 'Return' },
+  return: { x11: 'Return', wtypeKey: 'Return' },
+  esc: { x11: 'Escape', wtypeKey: 'Escape' },
+  escape: { x11: 'Escape', wtypeKey: 'Escape' },
+  tab: { x11: 'Tab', wtypeKey: 'Tab' },
+  space: { x11: 'space', wtypeKey: 'space' },
+  backspace: { x11: 'BackSpace', wtypeKey: 'BackSpace' },
+  delete: { x11: 'Delete', wtypeKey: 'Delete' },
+  up: { x11: 'Up', wtypeKey: 'Up' },
+  down: { x11: 'Down', wtypeKey: 'Down' },
+  left: { x11: 'Left', wtypeKey: 'Left' },
+  right: { x11: 'Right', wtypeKey: 'Right' },
+  home: { x11: 'Home', wtypeKey: 'Home' },
+  end: { x11: 'End', wtypeKey: 'End' },
+  pageup: { x11: 'Page_Up', wtypeKey: 'Page_Up' },
+  pagedown: { x11: 'Page_Down', wtypeKey: 'Page_Down' },
+}
+
+const APP_ALIASES = Object.freeze({
+  browser: Object.freeze(['firefox', 'chromium', 'google-chrome', 'brave']),
+  terminal: Object.freeze(['x-terminal-emulator', 'gnome-terminal', 'konsole', 'alacritty', 'kitty', 'foot', 'xterm']),
+  files: Object.freeze(['nautilus', 'dolphin', 'thunar', 'nemo', 'pcmanfm']),
+  editor: Object.freeze(['code', 'gedit', 'kate', 'mousepad', 'gnome-text-editor']),
+  calculator: Object.freeze(['gnome-calculator', 'kcalc', 'galculator', 'xcalc']),
+  settings: Object.freeze(['gnome-control-center', 'systemsettings', 'xfce4-settings-manager']),
+})
+
+function validateCoord(value, name) {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < -MAX_COORD || value > MAX_COORD) {
+    throw Error(`Invalid ${name}: expected integer between ${-MAX_COORD} and ${MAX_COORD}.`)
+  }
+  return value
+}
+
+function validateButton(button) {
+  const b = button === undefined || button === null ? 'left' : String(button).toLowerCase()
+  if (!Object.prototype.hasOwnProperty.call(BUTTON_X11, b)) {
+    throw Error(`Invalid button: expected left, middle, or right.`)
+  }
+  return b
+}
+
+function validateDelta(delta) {
+  if (typeof delta !== 'number' || !Number.isInteger(delta) || delta === 0 || Math.abs(delta) > MAX_DELTA) {
+    throw Error(`Invalid delta: expected non-zero integer between ${-MAX_DELTA} and ${MAX_DELTA}.`)
+  }
+  return delta
+}
+
+function validateText(text) {
+  if (typeof text !== 'string' || text.length === 0 || text.length > MAX_TEXT_LEN) {
+    throw Error(`Invalid text: expected non-empty string up to ${MAX_TEXT_LEN} characters.`)
+  }
+  if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text)) {
+    throw Error('Invalid text: control characters are not allowed.')
+  }
+  return text
+}
+
+function validateKeys(keys) {
+  const raw = Array.isArray(keys)
+    ? keys
+    : typeof keys === 'string' && keys.trim()
+      ? keys.split('+')
+      : null
+  if (!raw || raw.length === 0 || raw.length > MAX_KEYS) {
+    throw Error(`Invalid keys: expected 1 to ${MAX_KEYS} key names.`)
+  }
+  const parsed = []
+  for (const item of raw) {
+    if (typeof item !== 'string') throw Error('Invalid keys: each key must be a string.')
+    const token = item.trim().toLowerCase()
+    if (!token) throw Error('Invalid keys: empty key name.')
+    if (Object.prototype.hasOwnProperty.call(KEY_MAP, token)) {
+      parsed.push({ token, ...KEY_MAP[token] })
+    } else if (/^f([1-9]|1[0-2])$/.test(token)) {
+      const fn = token.toUpperCase()
+      parsed.push({ token, x11: fn, wtypeKey: fn })
+    } else if (/^[a-z0-9]$/.test(token)) {
+      parsed.push({ token, x11: token, wtypeKey: token })
+    } else {
+      throw Error(`Unsupported key in shortcut: ${item}`)
+    }
+  }
+  return parsed
+}
+
+function validateWindowId(windowId) {
+  const id = typeof windowId === 'number' && Number.isInteger(windowId) && windowId >= 0
+    ? String(windowId)
+    : typeof windowId === 'string'
+      ? windowId.trim()
+      : ''
+  if (!id || id.startsWith('-') || !/^[a-zA-Z0-9:_-]{1,64}$/.test(id)) {
+    throw Error('Invalid windowId.')
+  }
+  return id
+}
+
+function validateAppAlias(app) {
+  if (typeof app !== 'string') {
+    throw Error(`Invalid app alias. Allowed aliases: ${Object.keys(APP_ALIASES).join(', ')}.`)
+  }
+  const alias = app.trim().toLowerCase()
+  if (!Object.prototype.hasOwnProperty.call(APP_ALIASES, alias)) {
+    throw Error(`Unsupported app alias "${app}". Allowed aliases: ${Object.keys(APP_ALIASES).join(', ')}.`)
+  }
+  return alias
+}
+
+function getSession(deps = {}) {
+  const platform = deps.platform || process.platform
+  const env = deps.env || process.env
+  if (platform !== 'linux') {
+    throw Error(`Desktop input control is only supported on Linux (current platform: ${platform}).`)
+  }
+  if (env.XDG_SESSION_TYPE === 'wayland' || Boolean(env.WAYLAND_DISPLAY)) {
+    return 'wayland'
+  }
+  if (Boolean(env.DISPLAY)) {
+    return 'x11'
+  }
+  throw Error('No active graphical display session (X11 or Wayland) detected.')
+}
+
+function defaultRunFile(file, args, options = {}) {
+  return new Promise((resolve, reject) => {
+    try {
+      execFile(
+        file,
+        args,
+        {
+          timeout: options.timeout ?? CMD_TIMEOUT_MS,
+          maxBuffer: options.maxBuffer ?? CMD_MAX_BUFFER,
+          windowsHide: true,
+          encoding: 'utf8',
+        },
+        (err, stdout, stderr) => {
+          if (err) {
+            err.stderr = stderr
+            return reject(err)
+          }
+          resolve(typeof stdout === 'string' ? stdout : '')
+        }
+      )
+    } catch (err) {
+      reject(err)
+    }
+  })
+}
+
+function defaultSpawnDetached(binary) {
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const finish = (err, res) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (err) reject(err)
+      else resolve(res)
+    }
+    const timer = setTimeout(() => finish(Error(`Timed out launching ${binary}.`)), LAUNCH_TIMEOUT_MS)
+    try {
+      const child = spawn(binary, [], {
+        detached: true,
+        stdio: 'ignore',
+        shell: false,
+        windowsHide: true,
+      })
+      child.once('error', err => finish(err))
+      child.once('spawn', () => {
+        child.unref()
+        finish(null, { pid: child.pid })
+      })
+    } catch (err) {
+      finish(err)
+    }
+  })
+}
+
+async function execUtility(run, bin, args, missingHint) {
+  try {
+    return await run(bin, args)
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      throw Error(missingHint || `Required native utility "${bin}" is not installed.`)
+    }
+    if (err && (err.killed || err.code === 'ETIMEDOUT' || err.signal === 'SIGTERM')) {
+      throw Error(`Command "${bin}" timed out.`)
+    }
+    const detail = String(err && (err.stderr || err.message) ? err.stderr || err.message : '').trim()
+    if (/permission denied|cannot open|uinput|ydotoold/i.test(detail)) {
+      throw Error(`Native utility "${bin}" lacks required system permissions or daemon access.`)
+    }
+    throw Error(`Native utility "${bin}" failed${detail ? ': ' + detail.slice(0, 160) : ''}.`)
+  }
+}
+
+function collectSwayWindows(node, out) {
+  if (!node || typeof node !== 'object' || out.length >= MAX_WINDOWS) return
+  if ((node.type === 'con' || node.type === 'floating_con') && typeof node.name === 'string' && node.pid) {
+    out.push({ id: String(node.id), title: node.name })
+  }
+  const children = [...(Array.isArray(node.nodes) ? node.nodes : []), ...(Array.isArray(node.floating_nodes) ? node.floating_nodes : [])]
+  for (const child of children) {
+    if (out.length >= MAX_WINDOWS) break
+    collectSwayWindows(child, out)
+  }
+}
+
+async function handleX11(args, run) {
+  const { action } = args
+  const hint = 'X11 input control requires xdotool, which is not installed.'
+
+  switch (action) {
+    case 'move': {
+      const x = validateCoord(args.x, 'x')
+      const y = validateCoord(args.y, 'y')
+      await execUtility(run, 'xdotool', ['mousemove', '--sync', '--', String(x), String(y)], hint)
+      return { ok: true, action, x, y }
+    }
+    case 'click': {
+      const button = validateButton(args.button)
+      const hasCoords = args.x !== undefined || args.y !== undefined
+      if (hasCoords) {
+        const x = validateCoord(args.x, 'x')
+        const y = validateCoord(args.y, 'y')
+        await execUtility(run, 'xdotool', ['mousemove', '--sync', '--', String(x), String(y)], hint)
+      }
+      await execUtility(run, 'xdotool', ['click', '--', BUTTON_X11[button]], hint)
+      return { ok: true, action, button }
+    }
+    case 'scroll': {
+      const delta = validateDelta(args.delta)
+      const hasCoords = args.x !== undefined || args.y !== undefined
+      if (hasCoords) {
+        const x = validateCoord(args.x, 'x')
+        const y = validateCoord(args.y, 'y')
+        await execUtility(run, 'xdotool', ['mousemove', '--sync', '--', String(x), String(y)], hint)
+      }
+      const wheelBtn = delta > 0 ? '5' : '4'
+      const repeat = String(Math.abs(delta))
+      await execUtility(run, 'xdotool', ['click', '--repeat', repeat, '--delay', '20', '--', wheelBtn], hint)
+      return { ok: true, action, delta }
+    }
+    case 'drag': {
+      const x = validateCoord(args.x, 'x')
+      const y = validateCoord(args.y, 'y')
+      const toX = validateCoord(args.toX, 'toX')
+      const toY = validateCoord(args.toY, 'toY')
+      const button = validateButton(args.button)
+      const btn = BUTTON_X11[button]
+      await execUtility(
+        run,
+        'xdotool',
+        [
+          'mousemove', '--sync', '--', String(x), String(y),
+          'mousedown', btn,
+          'mousemove', '--sync', '--', String(toX), String(toY),
+          'mouseup', btn,
+        ],
+        hint
+      )
+      return { ok: true, action, x, y, toX, toY, button }
+    }
+    case 'type': {
+      const text = validateText(args.text)
+      await execUtility(run, 'xdotool', ['type', '--clearmodifiers', '--delay', '12', '--', text], hint)
+      return { ok: true, action, length: text.length }
+    }
+    case 'shortcut': {
+      const parsed = validateKeys(args.keys)
+      const combo = parsed.map(k => k.x11).join('+')
+      await execUtility(run, 'xdotool', ['key', '--clearmodifiers', '--', combo], hint)
+      return { ok: true, action, keys: parsed.map(k => k.token) }
+    }
+    case 'windows': {
+      let out = ''
+      try {
+        out = await execUtility(run, 'xdotool', ['search', '--onlyvisible', '--name', ''], hint)
+      } catch (err) {
+        // xdotool search exits with code 1 when no windows match.
+        if (!/failed/.test(err.message)) throw err
+        return { windows: [] }
+      }
+      const ids = out
+        .split(/\r?\n/)
+        .map(s => s.trim())
+        .filter(s => /^\d+$/.test(s))
+        .slice(0, MAX_WINDOWS)
+      const windows = []
+      for (const id of ids) {
+        try {
+          const title = (await run('xdotool', ['getwindowname', '--', id])).trim()
+          windows.push({ id, title })
+        } catch {
+          // Window closed between search and query.
+        }
+      }
+      return { windows }
+    }
+    case 'focus': {
+      const id = validateWindowId(args.windowId)
+      await execUtility(run, 'xdotool', ['windowactivate', '--sync', '--', id], hint)
+      return { ok: true, action, windowId: id }
+    }
+    case 'close': {
+      const id = validateWindowId(args.windowId)
+      await execUtility(run, 'xdotool', ['windowclose', '--', id], hint)
+      return { ok: true, action, windowId: id }
+    }
+    default:
+      throw Error(`Unsupported input action: ${String(action)}`)
+  }
+}
+
+async function handleWayland(args, run, env) {
+  const { action } = args
+  const ydotoolHint = 'Wayland pointer control requires ydotool (and user-authorized ydotoold), which is unavailable.'
+  const wtypeHint = 'Wayland keyboard input requires wtype, which is not installed.'
+
+  switch (action) {
+    case 'move': {
+      const x = validateCoord(args.x, 'x')
+      const y = validateCoord(args.y, 'y')
+      await execUtility(run, 'ydotool', ['mousemove', '--absolute', '-x', String(x), '-y', String(y)], ydotoolHint)
+      return { ok: true, action, x, y }
+    }
+    case 'click': {
+      const button = validateButton(args.button)
+      const hasCoords = args.x !== undefined || args.y !== undefined
+      if (hasCoords) {
+        const x = validateCoord(args.x, 'x')
+        const y = validateCoord(args.y, 'y')
+        await execUtility(run, 'ydotool', ['mousemove', '--absolute', '-x', String(x), '-y', String(y)], ydotoolHint)
+      }
+      await execUtility(run, 'ydotool', ['click', BUTTON_YDOTOOL[button]], ydotoolHint)
+      return { ok: true, action, button }
+    }
+    case 'scroll': {
+      const delta = validateDelta(args.delta)
+      const hasCoords = args.x !== undefined || args.y !== undefined
+      if (hasCoords) {
+        const x = validateCoord(args.x, 'x')
+        const y = validateCoord(args.y, 'y')
+        await execUtility(run, 'ydotool', ['mousemove', '--absolute', '-x', String(x), '-y', String(y)], ydotoolHint)
+      }
+      // ydotool wheel: positive is up, negative is down; invert from DOM deltaY convention.
+      await execUtility(run, 'ydotool', ['mousemove', '-w', '--', '0', String(-delta)], ydotoolHint)
+      return { ok: true, action, delta }
+    }
+    case 'drag': {
+      const x = validateCoord(args.x, 'x')
+      const y = validateCoord(args.y, 'y')
+      const toX = validateCoord(args.toX, 'toX')
+      const toY = validateCoord(args.toY, 'toY')
+      const button = validateButton(args.button)
+      await execUtility(run, 'ydotool', ['mousemove', '--absolute', '-x', String(x), '-y', String(y)], ydotoolHint)
+      await execUtility(run, 'ydotool', ['click', BUTTON_YDOTOOL_DOWN[button]], ydotoolHint)
+      try {
+        await execUtility(run, 'ydotool', ['mousemove', '--absolute', '-x', String(toX), '-y', String(toY)], ydotoolHint)
+      } finally {
+        await execUtility(run, 'ydotool', ['click', BUTTON_YDOTOOL_UP[button]], ydotoolHint)
+      }
+      return { ok: true, action, x, y, toX, toY, button }
+    }
+    case 'type': {
+      const text = validateText(args.text)
+      await execUtility(run, 'wtype', ['--', text], wtypeHint)
+      return { ok: true, action, length: text.length }
+    }
+    case 'shortcut': {
+      const parsed = validateKeys(args.keys)
+      const mods = parsed.filter(k => k.wtypeMod).map(k => k.wtypeMod)
+      const keys = parsed.filter(k => !k.wtypeMod).map(k => k.wtypeKey)
+      if (keys.length === 0) {
+        throw Error('Shortcut must include at least one non-modifier key.')
+      }
+      const wArgs = []
+      for (const m of mods) wArgs.push('-M', m)
+      for (const k of keys) wArgs.push('-k', k)
+      for (const m of [...mods].reverse()) wArgs.push('-m', m)
+      await execUtility(run, 'wtype', wArgs, wtypeHint)
+      return { ok: true, action, keys: parsed.map(k => k.token) }
+    }
+    case 'windows': {
+      if (env.HYPRLAND_INSTANCE_SIGNATURE) {
+        const out = await execUtility(run, 'hyprctl', ['clients', '-j'], 'hyprctl is not installed.')
+        let parsed
+        try {
+          parsed = JSON.parse(out)
+        } catch {
+          throw Error('Could not parse hyprctl window list.')
+        }
+        const list = Array.isArray(parsed) ? parsed : []
+        return {
+          windows: list.slice(0, MAX_WINDOWS).map(w => ({
+            id: String(w.address || ''),
+            title: String(w.title || ''),
+          })).filter(w => w.id),
+        }
+      }
+      if (env.SWAYSOCK) {
+        const out = await execUtility(run, 'swaymsg', ['-t', 'get_tree'], 'swaymsg is not installed.')
+        let tree
+        try {
+          tree = JSON.parse(out)
+        } catch {
+          throw Error('Could not parse swaymsg window tree.')
+        }
+        const windows = []
+        collectSwayWindows(tree, windows)
+        return { windows }
+      }
+      throw Error('Wayland window listing requires a supported compositor utility (hyprctl or swaymsg).')
+    }
+    case 'focus': {
+      const id = validateWindowId(args.windowId)
+      if (env.HYPRLAND_INSTANCE_SIGNATURE) {
+        await execUtility(run, 'hyprctl', ['dispatch', 'focuswindow', `address:${id}`], 'hyprctl is not installed.')
+        return { ok: true, action, windowId: id }
+      }
+      if (env.SWAYSOCK) {
+        if (!/^\d+$/.test(id)) throw Error('Invalid Sway windowId: expected numeric container ID.')
+        await execUtility(run, 'swaymsg', [`[con_id=${id}]`, 'focus'], 'swaymsg is not installed.')
+        return { ok: true, action, windowId: id }
+      }
+      throw Error('Wayland window focus requires a supported compositor utility (hyprctl or swaymsg).')
+    }
+    case 'close': {
+      const id = validateWindowId(args.windowId)
+      if (env.HYPRLAND_INSTANCE_SIGNATURE) {
+        await execUtility(run, 'hyprctl', ['dispatch', 'closewindow', `address:${id}`], 'hyprctl is not installed.')
+        return { ok: true, action, windowId: id }
+      }
+      if (env.SWAYSOCK) {
+        if (!/^\d+$/.test(id)) throw Error('Invalid Sway windowId: expected numeric container ID.')
+        await execUtility(run, 'swaymsg', [`[con_id=${id}]`, 'kill'], 'swaymsg is not installed.')
+        return { ok: true, action, windowId: id }
+      }
+      throw Error('Wayland window close requires a supported compositor utility (hyprctl or swaymsg).')
+    }
+    default:
+      throw Error(`Unsupported input action: ${String(action)}`)
+  }
+}
+
+async function handleLaunch(args, deps = {}) {
+  const alias = validateAppAlias(args.app)
+  const candidates = APP_ALIASES[alias]
+  const spawnApp = deps.spawnApp || defaultSpawnDetached
+
+  for (const binary of candidates) {
+    try {
+      await spawnApp(binary)
+      return { ok: true, action: 'launch', app: alias, binary }
+    } catch (err) {
+      if (err && err.code === 'ENOENT') continue
+      throw Error(`Failed to launch "${alias}" (${binary}): ${err.message}`)
+    }
+  }
+  throw Error(`No installed application found for alias "${alias}".`)
+}
+
+async function input(args = {}, deps = {}) {
+  if (!args || typeof args !== 'object') {
+    throw Error('Provide an arguments object with an action.')
+  }
+  if (typeof args.action !== 'string' || !ACTIONS.has(args.action)) {
+    throw Error(`Unsupported input action: ${String(args.action)}`)
+  }
+
+  const session = getSession(deps)
+  if (args.action === 'launch') {
+    return handleLaunch(args, deps)
+  }
+
+  const run = deps.runFile || defaultRunFile
+  const env = deps.env || process.env
+
+  if (session === 'x11') {
+    return handleX11(args, run)
+  }
+  return handleWayland(args, run, env)
+}
+
+module.exports = {
+  input,
+  _internal: {
+    ACTIONS,
+    APP_ALIASES,
+    MAX_COORD,
+    MAX_DELTA,
+    MAX_TEXT_LEN,
+    MAX_KEYS,
+    MAX_WINDOWS,
+    validateCoord,
+    validateButton,
+    validateDelta,
+    validateText,
+    validateKeys,
+    validateWindowId,
+    validateAppAlias,
+    getSession,
+  },
+}

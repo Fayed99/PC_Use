@@ -46,7 +46,7 @@ test('redesigned screens fit compact windows and overview shortcuts support keyb
  await approvals.focus()
  await page.keyboard.press('Enter')
  await page.locator('header h1:focus').filter({hasText:/^Approvals$/}).waitFor()
- const screens=['overview','clients','folders','edit','requests','history','setup']
+ const screens=['overview','clients','folders','edit','requests','monitor','history','setup']
  for(const [width,height] of [[1440,900],[860,660],[430,660]]){
   await page.setViewportSize({width,height})
   const monitoring=page.getByRole('group',{name:'Monitoring'})
@@ -62,6 +62,11 @@ test('redesigned screens fit compact windows and overview shortcuts support keyb
    const nav=page.locator(`aside [data-id=${screen}]`)
    await nav.click()
    await page.locator(`aside [data-id=${screen}][aria-current=page]`).waitFor()
+   if(screen==='edit'){
+    const narrow=await page.locator('.rule > div:first-of-type').evaluateAll(rows=>rows.filter(row=>row.getBoundingClientRect().width<140).map(row=>row.querySelector('strong').textContent))
+    a.deepEqual(narrow,[],`Permission labels squeezed at ${width}px: ${narrow.join(', ')}`)
+   }
+   if(screen==='monitor')await page.locator('.resource-grid').waitFor()
    const fits=await page.evaluate(()=>[document.documentElement,document.querySelector('main')].every(el=>el.scrollWidth<=el.clientWidth+1))
     a.ok(fits,`${screen} overflows at ${width}px`)
     const headingIcon=page.locator('header .page-icon svg')
@@ -298,6 +303,8 @@ test('Electron, picker, two live MCP connections, approvals, pause, revoke and r
  await page.locator('#name').fill('Editor')
  await click('existing');await click('folder')
  await page.locator('input[name=modify][value=ask]').check({force:true})
+ await page.locator('input[name=browser][value=ask]').check({force:true})
+ await page.locator('input[name=terminal_start][value=ask]').check({force:true})
  const editor=await save()
  await click('pause')
  await page.getByText('Sharing enabled',{exact:false}).first().waitFor()
@@ -317,6 +324,34 @@ test('Electron, picker, two live MCP connections, approvals, pause, revoke and r
  a.ok((await edit('read',target)).error)
  const change={...target,version,find:'world',text:'there'}
  a.ok((await read('modify',change)).error)
+ await nav('requests')
+ const fixture=require('node:http').createServer((req,res)=>{
+  res.setHeader('Content-Type','text/html')
+  res.end(`<title>Fixture</title><p>PC Use local test</p><input id="answer"><button onclick="document.querySelector('p').textContent=document.querySelector('input').value">Apply</button>`)
+ })
+ await new Promise(resolve=>fixture.listen(0,'127.0.0.1',resolve))
+ t.after(()=>fixture.close())
+ const approved=async(name,args)=>{
+  const {pending}=await edit(name,{workspace:id,...args})
+  a.ok(pending)
+  await click('approve')
+  await page.locator('[data-act=approve]').waitFor({state:'detached'})
+  const output=await edit('approval_result',{pending})
+  a.ok(!output.error,JSON.stringify(output))
+  return output
+ }
+ const {tab}=await approved('browser',{action:'open',url:'http://127.0.0.1:'+fixture.address().port})
+ a.ok(tab)
+ await approved('browser',{action:'fill',selector:'#answer',value:'Filled locally',tab})
+ await approved('browser',{action:'click',selector:'button',tab})
+ a.match((await approved('browser',{action:'inspect',tab})).text,/Filled locally/)
+ await approved('browser',{action:'close',tab})
+ const {session}=await approved('terminal_start',{command:'echo pc-use-session'})
+ a.ok(session)
+ a.match((await edit('terminal_read',{workspace:id,session,waitMs:2000})).output,/pc-use-session/)
+ await nav('monitor')
+ await click('viewSession')
+ await page.locator('#terminalOutput').filter({hasText:'pc-use-session'}).waitFor()
  await nav('requests')
  for(const action of ['deny','approve']){
   const {pending}=await edit('modify',change)

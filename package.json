@@ -1,6 +1,6 @@
 {
   "name": "pc-use",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "Control AI access to local files",
   "author": "PC Use",
@@ -28,13 +28,9 @@
     "appId": "app.pcuse.desktop",
     "asar": true,
     "updateManifest": false,
-    "publish": {
-      "provider": "github",
-      "owner": "Fayed99",
-      "repo": "PC_Use"
-    },
+    "publish": null,
     "fileOptions": {
-      "files": ["main.cjs", "control.cjs", "server.cjs", "tunnel.cjs", "files.cjs", "preload.cjs", "ui/**"],
+      "files": ["main.cjs", "control.cjs", "server.cjs", "tunnel.cjs", "files.cjs", "tasks.cjs", "developer.cjs", "search.cjs", "automation.cjs", "input.cjs", "system.cjs", "browser.cjs", "desktop.cjs", "preload.cjs", "ui/**"],
       "extraResources": [{"from":"bin/${os}-${arch}", "to":"bin"}]
     },
     "linux": {"target":["AppImage","pacman","deb"], "category":"Utility","maintainer":"PC Use <build@pc-use.invalid>"},

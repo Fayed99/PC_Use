@@ -8,11 +8,25 @@ const pages={
  clients:['plug','Connections','Manage each assistant and its access independently.'],
  folders:['folders','Workspaces','Adding a folder here does not change connection permissions.'],
  requests:['clipboard-check','Approvals','Review one-time requests before they run.'],
- history:['history','Activity','Recent file requests on this computer.'],
- overview:['layout-dashboard','Overview','Control what your AI assistants can do with files on this PC.'],
+ monitor:['monitor','System & tasks','Live readings from this computer and approved terminal sessions.'],
+ history:['history','Activity','Search requests, review outcomes and undo recent text edits.'],
+ overview:['layout-dashboard','Overview','Control what your AI assistants can do on this PC.'],
  setup:['settings-2','Server setup','Connect your assistant to this computer.']
 }
 const actions={
+ input:['monitor','Mouse, keyboard and apps','Approve each action on the desktop. PC Use hides briefly for mouse and keyboard input.'],
+ schedule:['clock-3','Scheduled requests','Request future approvals. Run commands must also be enabled.'],
+ find_files:['search','Filter files','Search recursively by name, size, extension and date.'],
+ semantic_search:['search','Semantic search','Rank small text files by related terms. Also requires Read.'],
+ snapshot:['history','Monitor changes','Compare names and file details between recursive folder scans.'],
+ compress_zip:['folder','Compress folder','Create a ZIP file from a directory and its subfolders.'],
+ extract_zip:['folder-open','Extract archive','Unpack a ZIP into a new folder.'],
+ upload_binary:['binary','Upload binary','Create a new binary file. Review its size and digest before approval.'],
+ desktop:['monitor','Screen and clipboard','Approve individual requests for displays, screenshots, screen text or clipboard access.'],
+ metadata:['file-text','File details','Inspect file metadata without returning contents.'],
+ duplicates:['copy','Find duplicates','Compare file contents recursively and return matching paths.'],
+ terminal_start:['terminal','Terminal sessions','Approve each launch and input. The connection can read output and cancel its sessions.'],
+ browser:['globe','Browser automation','Approve each action in a separate browser window, including localhost.'],
  browse:['folder-open','Browse','List file names, folders and basic details.'],
  search:['search','Search','Find files by name or, with Read, by content.'],
  read:['eye','Read text','View UTF-8 text and source files.'],
@@ -28,11 +42,11 @@ const actions={
  delete:['trash-2','Delete','Move a UTF-8 text file to Trash.'],
  execute_command:['terminal','Run commands','Execute terminal commands inside the folder. Always requires desktop approval.']
 }
-const alwaysAsk=['execute_command']
+const alwaysAsk=['input','schedule','compress_zip','extract_zip','upload_binary','desktop','execute_command','terminal_start','browser']
 const presets={
  readonly:{browse:'allow',search:'allow',read:'allow',read_image:'allow',extract_document:'allow'},
  readwrite:{browse:'allow',search:'allow',read:'allow',read_image:'allow',read_binary:'allow',extract_document:'allow',create:'allow',write:'allow',modify:'allow',copy_file:'allow',move_file:'allow',rename_file:'allow',delete:'ask'},
- full:{browse:'allow',search:'allow',read:'allow',read_image:'allow',read_binary:'allow',extract_document:'allow',create:'allow',write:'allow',modify:'allow',copy_file:'allow',move_file:'allow',rename_file:'allow',delete:'ask',execute_command:'ask'}
+ full:{browse:'allow',search:'allow',read:'allow',read_image:'allow',read_binary:'allow',extract_document:'allow',create:'allow',write:'allow',modify:'allow',copy_file:'allow',move_file:'allow',rename_file:'allow',delete:'ask',execute_command:'ask',find_files:'allow',semantic_search:'ask',snapshot:'allow',schedule:'ask',input:'ask',compress_zip:'ask',extract_zip:'ask',upload_binary:'ask',desktop:'ask',metadata:'allow',duplicates:'ask',browser:'ask',terminal_start:'ask'}
 }
 const keys=Object.keys(actions),emptyRule=()=>Object.fromEntries(keys.map(k=>[k,'off']))
 let state,page='overview',draft,current,rule,timer,draftBase,editingLimits=false
@@ -89,6 +103,7 @@ const permanent=()=>Boolean(state?.origin&&!new URL(state.origin).hostname.endsW
 const selection=()=>state.folders.find(w=>w.id===current)
 function editClient(c){
  draft=structuredClone(c)
+ for(const [id,saved] of Object.entries(draft.rules))draft.rules[id]={...emptyRule(),...saved}
  current=null;rule=emptyRule()
  if(c.whole){rule=Object.values(draft.rules)[0]||emptyRule();draft.rules={all:rule}}
  else if(Object.keys(c.rules).length)selectFolder(Object.keys(c.rules)[0])
@@ -177,9 +192,9 @@ function editor(){
    <h2>Connection &amp; scope</h2>
   ${!saved&&state.clients.length>1?`<div class="bar existing-access"><p>Changing an existing connection?</p>${button('nav','Choose connection','plug','text small','clients')}</div>`:''}
   <small>${esc(hint)}</small>
- <div class="setup"><label class="field" for="name">Connection name<span class="input">${icon('plug')}<input type="text" maxlength="64" id="name" value="${esc(draft.name)}" placeholder="e.g. Claude" required></span></label>
+ <div class="setup"><label class="field" for="name">Connection name<span class="name-input">${icon('plug')}<input type="text" maxlength="64" id="name" value="${esc(draft.name)}" placeholder="e.g. Claude" required></span></label>
  <div class="field">Access scope${scope}</div></div>${locations}</section>
- <section class="panel permissions"><div class="bar"><h2>${current&&!whole?'Permissions for '+esc(selection()?.name):'File permissions'}</h2><div class="buttons">${button('readonly','Read only','eye','small')}${button('readwrite','Read & write','file-pen-line','small')}${button('full','Full (+ Terminal)','terminal','small')}${button('reset','Turn all off','lock-keyhole','small')}</div></div>${noRuleYet?'<div class="pad-hint"><small>All permissions are currently off. Click <strong>Read only</strong>, <strong>Read &amp; write</strong>, or <strong>Full (+ Terminal)</strong> above — or toggle individual rows below.</small></div>':''}${rows}</section>
+ <section class="panel permissions"><div class="bar"><h2>${current&&!whole?'Permissions for '+esc(selection()?.name):'File permissions'}</h2><div class="buttons">${button('readonly','Read only','eye','small')}${button('readwrite','Read & write','file-pen-line','small')}${button('full','Full access','terminal','small')}${button('reset','Turn all off','lock-keyhole','small')}</div></div>${noRuleYet?'<div class="pad-hint"><small>All permissions are currently off. Click <strong>Read only</strong>, <strong>Read &amp; write</strong>, or <strong>Full access</strong> above — or toggle individual rows below.</small></div>':''}${rows}</section>
  ${limitsCard()}
  <div class="actions"><div id="counts" role="status" aria-label="Current permissions">${counts()}</div>${button('review','Review access','arrow-right','primary')}</div>`
 }
@@ -193,7 +208,7 @@ function summary(client){
 }
 function clients(){
   return `<div class="bar space"><h2>Saved connections <span class="tag">${state.clients.length}</span></h2>${add()}</div>${webStatus()}`+
-  (state.clients.length?state.clients.map(c=>`<section class="panel pad connection"><div class="bar"><div class="item-title"><span class="item-icon">${icon('plug')}</span><div><h2>${esc(c.name)}</h2><small>${c.last?'Last request '+stamp(c.last):'No authenticated requests yet'}</small></div></div><div class="buttons"><span class="tag ${hasAccess(c)&&c.whole?'ask':''}">${!hasAccess(c)?'No file access':c.whole?'Whole computer':'Selected folders'}</span>${button('edit','Edit access','sliders-horizontal','small',c.id)}</div></div><div class="connection-rules">${summary(c)||'<p>No folders assigned</p>'}</div><div class="connection-footer">${options(c)}${button('revoke','Revoke','unplug','danger text small',c.id)}</div></section>`).join(''):empty('plug','No connections yet','Create a connection to choose folders and set file permissions.'))
+  (state.clients.length?state.clients.map(c=>`<section class="panel pad connection"><div class="bar"><div class="item-title"><span class="item-icon">${icon('plug')}</span><div><h2>${esc(c.name)}</h2><small>${c.last?'Last request '+stamp(c.last):'No authenticated requests yet'}</small></div></div><div class="buttons"><span class="tag ${hasAccess(c)&&c.whole?'ask':''}">${!hasAccess(c)?'No file access':c.whole?'Whole computer':'Selected folders'}</span>${button('edit','Edit access','sliders-horizontal','small',c.id)}</div></div><div class="connection-rules">${summary(c)||'<p>No folders assigned</p>'}</div><div class="connection-footer">${options(c)}${button('duration',c.expiresAt?'Expires '+stamp(c.expiresAt):'Set time limit','clock-3','small',c.id)}${button('revoke','Revoke','unplug','danger text small',c.id)}</div></section>`).join(''):empty('plug','No connections yet','Create a connection to choose folders and set file permissions.'))
 }
 function options(c){
  if(!hasAccess(c))return `<div class="warn"><div><strong>No file access.</strong> Enable Read only in one click or edit permissions before connecting.</div>${Object.keys(c.rules).length?button('quickRead','Enable Read only','eye','primary small',c.id):button('edit','Edit access','sliders-horizontal','primary small',c.id)}</div>`
@@ -213,18 +228,57 @@ function folders(){
   return `<div class="bar space"><h2>Saved folders <span class="tag">${state.folders.length}</span></h2>${pick()}</div>`+(state.folders.length?`<section class="panel">${state.folders.map(w=>`<div class="row"><div class="item-title"><span class="item-icon">${icon('folder')}</span><div><h3>${esc(w.name)}</h3><small class="path">${esc(w.root)}</small><small>${w.available?'Assigned to '+state.clients.filter(c=>c.rules[w.id]).length+' connections':'Unavailable. Remove and select again.'}</small></div></div><div class="buttons">${button('rename','Rename','','small',w.id)}${button('remove','Remove','','danger small',w.id)}</div></div>`).join('')}</section>`:empty('folders','No folders selected','Use Add folder to select a folder with your system file picker.'))
 }
 function requests(){
-  return state.pending.map(r=>`<section class="panel pad approval"><div class="bar"><div class="item-title"><span class="item-icon ask">${icon(actions[r.op]?.[0]||'clipboard-check')}</span><div><h2>${esc(actions[r.op]?.[1]||'Get version for '+r.forOperation)}</h2><small>Requested by ${esc(r.client)}</small></div></div><span class="tag ask">${icon('clock-3')} Expires ${stamp(r.expires)}</span></div><p class="request-path">${esc(r.workspace)} / <bdi>${esc(r.path)}</bdi></p>
+  return state.pending.map(r=>`<section class="panel pad approval"><div class="bar"><div class="item-title"><span class="item-icon ask">${icon(actions[r.op]?.[0]||'clipboard-check')}</span><div><h2>${esc(actions[r.op]?.[1]||(r.op==='bulk_files'?'Bulk file changes':null)||(r.op==='terminal_input'?'Send terminal input':null)||'Get version for '+r.forOperation)}</h2><small>Requested by ${esc(r.client)}</small></div></div><span class="tag ask">${icon('clock-3')} Expires ${stamp(r.expires)}</span></div><p class="request-path">${esc(r.workspace)} / <bdi>${esc(r.path)}</bdi></p>
  ${r.op==='delete'?'<div class="warn">Move this file to Trash or Recycle Bin?</div>':''}
- ${r.op==='execute_command'?`<div class="warn">Run this terminal command inside ${esc(r.workspace)}/${esc(r.cwd||'.')}?</div><pre>$ ${esc(r.command)}</pre>`:''}
+ ${r.details?`<div class="warn">${r.op==='schedule'?'This schedule requests approval each time it runs.':r.op==='input'?'This action controls your computer. For mouse or keyboard actions, PC Use hides briefly and input goes to the underlying application.':r.op==='upload_binary'?'Binary file contents cannot be previewed. Only accept a file you expect.':r.op==='bulk_files'?'Review all changes. If a step fails, earlier changes remain.':r.op==='desktop'?'This action can expose private screen or clipboard data or replace your clipboard.':r.op==='browser'?'The website may receive data or change your account.':r.op==='terminal_input'?'Input may execute more commands.':r.details.sandbox?'Linux sandbox with write access to the working directory.':'Runs as your OS user with access outside the workspace.'}</div><pre>${esc(JSON.stringify(r.details,null,2))}</pre>`:''}
+ ${r.op==='execute_command'?`<div class="warn">This command can access files outside the workspace. Run it in ${esc(r.workspace)}/${esc(r.cwd||'.')}?</div><pre>$ ${esc(r.command)}</pre>`:''}
  ${r.destination?`<p>Destination: ${r.destWorkspace?esc(r.destWorkspace)+' / ':''}<bdi>${esc(r.destination)}</bdi></p>`:''}
  ${r.newName?`<p>New name: <bdi>${esc(r.newName)}</bdi></p>`:''}
  ${r.folder?'<p>Create an empty folder.</p>':''}
- ${r.query?`<p>Search ${r.content?'contents':'names'} for “${esc(r.query)}”</p>`:''}
+ ${r.query?`<p>Search ${r.content||r.op==='semantic_search'?'contents':'names'} for “${esc(r.query)}”</p>`:''}
  ${r.diff?`<pre>${esc(r.diff)}</pre>`:''}
   <div class="buttons approval-actions">${button('deny','Deny','x','',r.key)}${button('approve','Approve once','check','primary',r.key)}</div></section>`).join('')||empty('check-check','Nothing waiting','Actions set to Ask every time appear here for two minutes.')
 }
-function history(limit=1000){
- return state.log.length?`<section class="panel event-list">${state.log.slice(0,limit).map(r=>`<div class="row event"><div class="item-title"><span class="item-icon">${icon(actions[r.op]?.[0]||'activity')}</span><div><h3>${esc(actions[r.op]?.[1]||r.op)} <span class="muted">by ${esc(r.client)}</span></h3><small>${esc(r.workspace)} / <bdi>${esc(r.path)}</bdi></small></div></div><div class="event-result"><strong class="tag ${['Allowed','Approved','Completed before cancellation'].includes(r.outcome)?'outcome':r.outcome==='Pending'?'ask':'muted'}">${esc(r.outcome)}</strong><small>${stamp(r.time)}</small></div></div>`).join('')}</section>`:empty('history','No activity yet','File requests and their outcomes will appear here.')
+let filterText='',selectedSession='',refreshTimer
+function activity(){
+ const backups=state.backups||[]
+ return `${backups.length?`<details class="panel pad"><summary>Undo text edits (${backups.length})</summary><p>In memory until you close PC Use. Restore the most recent edit first.</p>${backups.map(b=>`<div class="row"><div><h3>${esc(b.workspace)} / ${esc(b.path)}</h3><small>${esc(b.client)} · ${stamp(b.time)}</small></div>${button('undoText','Undo','','small',b.key)}</div>`).join('')}</details>`:''}<label class="field">Search activity<input type="search" id="activityFilter" placeholder="Connection, path, action or outcome" value="${esc(filterText)}"></label><div id="matches">${history(1000,filterText)}</div>`
+}
+document.addEventListener('input',e=>{
+ if(e.target.id!=='activityFilter')return
+ filterText=e.target.value
+ $('#matches').innerHTML=history(1000,filterText)
+})
+function monitor(){
+ return '<section id="readings" class="panel pad">Reading system resources…</section><h2>Terminal sessions</h2><section id="tasks" class="panel"></section><pre id="terminalOutput" hidden></pre><h2>Scheduled requests</h2><section id="scheduled" class="panel"></section>'
+}
+async function refreshMonitor(){
+ const target=$('#tasks')
+ if(!target)return
+ try{
+  const [s,tasks,schedules]=await Promise.all([api.invoke('resources'),api.invoke('sessions'),api.invoke('schedules')])
+  if(target!==$('#tasks'))return
+  const gb=n=>n==null?'—':(n/1073741824).toFixed(1)+' GiB'
+  const percent=n=>n==null?'—':n+'%'
+  const readings=[['CPU',percent(s.cpuPercent)],['Memory',gb(s.ramUsed)+' / '+gb(s.ramTotal)],['Disk free',gb(s.diskFree)+' / '+gb(s.diskTotal)],['Battery',percent(s.batteryPercent)]]
+  $('#readings').innerHTML=`<h2>${esc(s.hostname)} · ${esc(s.platform)}</h2><div class="resource-grid">${readings.map(([k,v])=>`<div><small>${k}</small><strong>${esc(v)}</strong></div>`).join('')}</div><small>${esc((s.gpus||[]).join(' · ')||'GPU unavailable')} · Up ${s.uptime==null?'—':Math.floor(s.uptime/60)+' min'}</small>`
+  const html=tasks.map(t=>`<div class="row"><div><h3>${esc(t.client)} · ${esc(t.folder)}</h3><small>${esc(t.status)} · PID ${esc(t.pid)} · ${esc(t.command.slice(0,100))}</small></div><div class="buttons">${button('viewSession','Output','terminal','small',t.session)}${t.status==='running'?button('stopSession','Stop','x','danger small',t.session):''}</div></div>`).join('')||'<p class="pad">No terminal sessions. Approve a session in Approvals to see it here.</p>'
+  if(target.innerHTML!==html)target.innerHTML=html
+  const scheduled=schedules.map(s=>`<div class="row"><div><h3>${esc(s.client)} · ${esc(s.event||stamp(s.nextRunAt))}</h3><small>${esc(s.command.slice(0,100))}</small></div>${button('stopSchedule','Cancel','x','small',s.id+':'+s.key)}</div>`).join('')||'<p class="pad">No scheduled requests.</p>'
+  if($('#scheduled').innerHTML!==scheduled)$('#scheduled').innerHTML=scheduled
+  const pre=$('#terminalOutput')
+  pre.hidden=!tasks.some(t=>t.session===selectedSession)
+  if(!pre.hidden){
+   const result=await api.invoke('output',selectedSession)
+   if(pre.textContent!==result.output){pre.textContent=result.output;pre.scrollTop=pre.scrollHeight}
+  }else pre.textContent=''
+ }catch(err){target.textContent=cleanError(err)}
+ if(target===$('#tasks'))refreshTimer=setTimeout(refreshMonitor,1500)
+}
+function history(limit=1000,query=''){
+ const rows=state.log.filter(r=>[r.client,r.workspace,r.path,r.op,actions[r.op]?.[1],r.outcome].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+ if(query&&!rows.length)return '<p>No matching requests.</p>'
+ return rows.length?`<section class="panel event-list">${rows.slice(0,limit).map(r=>`<div class="row event"><div class="item-title"><span class="item-icon">${icon(actions[r.op]?.[0]||'activity')}</span><div><h3>${esc(actions[r.op]?.[1]||r.op)} <span class="muted">by ${esc(r.client)}</span></h3><small>${esc(r.workspace)} / <bdi>${esc(r.path)}</bdi></small></div></div><div class="event-result"><strong class="tag ${['Allowed','Approved','Completed before cancellation'].includes(r.outcome)?'outcome':r.outcome==='Pending'?'ask':'muted'}">${esc(r.outcome)}</strong><small>${stamp(r.time)}</small></div></div>`).join('')}</section>`:empty('history','No activity yet','File requests and their outcomes will appear here.')
 }
 const sharingUnavailable=()=>!state.local||state.error
 const sharingName=()=>sharingUnavailable()?'Sharing unavailable':state.paused?'Sharing paused':'Sharing enabled'
@@ -451,7 +505,7 @@ function stepCard({num,title,status='',tone='',stateClass='',body}){
 function connectionScopeSummary(c){
  if(!c)return ''
  const folderCount=Object.keys(c.rules).length
- const allowsWrite=Object.values(c.rules).some(r=>['create','write','modify','delete','copy_file','move_file','rename_file','execute_command'].some(op=>r[op]&&r[op]!=='off'))
+ const allowsWrite=Object.values(c.rules).some(r=>['compress_zip','extract_zip','upload_binary','create','write','modify','delete','copy_file','move_file','rename_file','execute_command','terminal_start','browser','desktop'].some(op=>r[op]&&r[op]!=='off'))
  const scopeText=c.whole?'Whole computer':'Selected folders ('+folderCount+')'
  const permText=allowsWrite?'Includes edit/write permissions':'Read-only permissions'
  return `${scopeText} · ${permText}.`
@@ -623,11 +677,11 @@ GET /.well-known/oauth-authorization-server  →  200 OK (JSON)</pre>
   </section>`
  }
 
- const upd=state.update||{current:state.version||'0.4.0',available:false}
+ const upd=state.update||{current:state.version||'0.5.0',available:false}
  const updateSection=`<section class="panel pad update-panel" aria-labelledby="update-heading">
   <div class="bar">
    <div>
-    <h2 id="update-heading">${icon('globe')} App updates <span class="tag">v${esc(upd.current||state.version||'0.4.0')}</span></h2>
+    <h2 id="update-heading">${icon('globe')} App updates <span class="tag">v${esc(upd.current||state.version||'0.5.0')}</span></h2>
     <small>${upd.available?`Version v${esc(upd.latest)} is available on GitHub Releases for Linux, Windows, and macOS.`:upd.checkedAt?`You are up to date (checked ${stamp(upd.checkedAt)}).`:'Check GitHub Releases for newer Linux, Windows, or macOS builds.'}</small>
    </div>
    <div class="buttons">
@@ -657,7 +711,7 @@ function chrome(){
   return `<button type="button" data-act="nav" data-id="${k}" ${k===page?'aria-current="page"':''}${count?` aria-label="Approvals, ${count} pending"`:''}>${icon(pages[k][0])}${pages[k][1]}${count?`<b aria-hidden="true">${count}</b>`:''}</button>`
  }
  const group=(label,ids)=>`<div class="nav-group" role="group" aria-label="${label}"><div class="nav-label" aria-hidden="true">${label}</div>${ids.map(nav).join('')}</div>`
- $('nav').innerHTML=nav('overview')+group('Access',['clients','folders','edit'])+group('Monitoring',['requests','history'])
+ $('nav').innerHTML=nav('overview')+group('Access',['clients','folders','edit'])+group('Monitoring',['requests','monitor','history'])
  $('#server').innerHTML=(state.update?.available?button('openUpdate','Update v'+state.update.latest,'arrow-right','primary small',state.update.downloadUrl||state.update.releaseUrl):'')+nav('setup')+`<div class="serverState">${icon('server')}<div><strong>Local server</strong><small><i class="dot ${state.local?'on':'bad'}"></i>${state.local?'Online':'Offline'}</small></div></div>`
  $('header').innerHTML=`<div class="page-heading"><span class="page-icon">${icon(pages[page][0])}</span><div><h1 tabindex="-1">${pages[page][1]}</h1><p>${pages[page][2]}</p></div></div>${page==='overview'?'':`<div class="sharing"><span class="status ${sharingUnavailable()?'bad':state.paused?'':'on'}"><i class="dot"></i>${sharingName()}</span>${sharingButton()}</div>`}`
  if(focus)$(focus.dataset.act==='pause'?'header [data-act=pause]':`aside [data-id="${focus.dataset.id}"]`)?.focus({preventScroll:true})
@@ -665,7 +719,9 @@ function chrome(){
 function draw(){
  chrome()
  const keepFocus=page==='overview'&&document.activeElement?.matches('.sharing-console [data-act=pause]')
- $('#content').innerHTML=(state.error?`<div class="warn">${esc(state.error)}</div>`:'')+(page==='folders'?broadNotice():'')+({edit:editor,clients,requests,folders,history,overview,setup})[page]()
+ $('#content').innerHTML=(state.error?`<div class="warn">${esc(state.error)}</div>`:'')+(page==='folders'?broadNotice():'')+({edit:editor,clients,requests,folders,history:activity,monitor,overview,setup})[page]()
+ clearTimeout(refreshTimer)
+ if(page==='monitor')refreshMonitor()
  if(keepFocus)$('.sharing-console [data-act=pause]')?.focus({preventScroll:true})
 }
 function redrawPreservingFocus(){
@@ -705,7 +761,8 @@ async function sync(full=true){
  if(draft.id&&!state.clients.some(c=>c.id===draft.id)||!draft.whole&&Object.keys(draft.rules).some(id=>!state.folders.some(w=>w.id===id))){
   reset();modal.close();full=true
  }
- if(full||['history','requests','overview','clients','folders'].includes(page))draw()
+ if(!full&&page==='history'){chrome();$('#matches').innerHTML=history(1000,filterText)}
+ else if(full||['requests','overview','clients','folders'].includes(page))draw()
  else if(page==='setup'){
   chrome()
   const nextKey=setupRenderKey()
@@ -840,6 +897,16 @@ document.addEventListener('click',async e=>{
  try{
  btn.disabled=true;btn.dataset.busy='true'
  switch(act){
+ case 'duration':return show('Limit access time','<p>At expiry, PC Use stops active sessions and turns off every permission for this connection.</p><label class="field">Duration<select id="duration"><option value="15">15 minutes</option><option value="60">1 hour</option><option value="480">8 hours</option><option value="0">No time limit</option></select></label>','Apply','setDuration',id)
+ case 'setDuration':await invoke('limitAccess',{id,minutes:Number($('#duration').value)});modal.close();await sync();return
+ case 'stopSchedule':{
+  const [client,key]=id.split(':')
+  await invoke('stopSchedule',{id:client,key});draw();return
+ }
+ case 'undoText':return show('Undo this edit?','<p>This restores the previous text only if the current file still matches the edit.</p>','Restore text','restoreText',id)
+ case 'restoreText':await invoke('restore');modal.close();await sync();return
+ case 'viewSession':selectedSession=id;draw();return
+ case 'stopSession':await invoke('stopSession');draw();return
  case 'close':{
   const keepEditing=modal.querySelector('[data-act=discard]')
   modal.close()

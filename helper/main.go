@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -70,12 +71,15 @@ func (q Request) copyLimit() int64 {
 type object = map[string]any
 type Request struct {
 	Root, ID, Key, Op, Path, Query, Version, Text, Find, Stage string
+	Base64                                                     string
 	Parent, StageID                                            string
 	Destination, DestRoot, DestID, NewName                     string
 	NativeTrash                                                bool
 	Block                                                      []string
 	Content, Folder, Preview                                   bool
 	Offset, Length, MaxChars                                   int
+	MaxFiles, MaxGroups, MaxPaths                              int
+	MaxBytes                                                   int64
 	Limits                                                     *Limits
 }
 type failure string
@@ -250,6 +254,15 @@ func (q Request) run() object {
 		}
 		return q.copyOrMove(root, dev)
 	}
+	if q.Op == "compress_zip" {
+		return q.compressZip(root, dev)
+	}
+	if q.Op == "extract_zip" {
+		if q.Path == "." {
+			fail("Choose a file")
+		}
+		return q.extractZip(root, dev)
+	}
 	s := scope{root, q.Root, dev, q}
 	parts := strings.Split(q.Path, "/")
 	for i := 0; i < len(parts)-1; i++ {
@@ -268,11 +281,64 @@ func (q Request) run() object {
 		}
 		return s.list(".")
 	}
+	if q.Op == "snapshot" {
+		if p != "." {
+			f, _ := s.open(p)
+			info, e := f.Stat()
+			f.Close()
+			must(e)
+			if !info.IsDir() {
+				fail("Expected a directory")
+			}
+			s = s.child(p)
+			defer s.Close()
+		}
+		id := s.checkParent()
+		if q.Preview {
+			return object{"parent": id}
+		}
+		return s.snapshot()
+	}
+	if q.Op == "duplicates" {
+		if p != "." {
+			f, _ := s.open(p)
+			info, e := f.Stat()
+			f.Close()
+			must(e)
+			if !info.IsDir() {
+				fail("Expected a directory")
+			}
+			s = s.child(p)
+			defer s.Close()
+		}
+		id := s.checkParent()
+		if q.Preview {
+			return object{"parent": id, "path": q.Path}
+		}
+		return s.findDuplicates()
+	}
+	if q.Op == "metadata" {
+		s.q.Parent = s.checkParent()
+		return s.metadata(p)
+	}
 	if p == "." {
 		fail("Choose a file")
 	}
 	s.q.Parent = s.checkParent()
 	switch q.Op {
+	case "upload_binary":
+		data, err := base64.StdEncoding.Strict().DecodeString(q.Base64)
+		if err != nil || len(data) > 4<<20 || int64(len(data)) > q.binaryLimit() {
+			fail("Invalid or oversized binary upload")
+		}
+		if _, err := s.Lstat(p); !os.IsNotExist(err) {
+			fail("Destination already exists")
+		}
+		if q.Preview {
+			return object{"parent": s.q.Parent, "bytes": len(data), "sha256": fmt.Sprintf("%x", sha256.Sum256(data))}
+		}
+		create(s, p, string(data), 0600)
+		return object{"created": true, "bytes": len(data)}
 	case "read_image":
 		return s.readImage(p)
 	case "read_binary":

@@ -451,7 +451,67 @@ function inputReviewWarning(c){
  const hasAuto=Object.values(c.rules).some(r=>r.input==='allow')
  return `<div class="warn" role="alert" data-input-review="${esc(c.id)}">${icon('shield-alert')}<div><strong>One-time desktop input review required</strong><br>Desktop input is off for ${esc(c.name)}. Scope: ${esc(inputScopeSummary(c))}${hasAuto?' (your previous rules included automatic input without prompts)':''}. Either choice stops active work and ends temporary trust for this connection.<div class="buttons space">${button('keepInputOff','Keep off','lock-keyhole','primary small',c.id)}${button('restoreInput','Restore previous rules','shield-alert','small',c.id)}</div></div></div>`
 }
-let pluginCatalogOpen=false,pendingPluginInstall=null
+let pluginCatalogOpen=false,pendingPluginInstall=null,upstreamsOpen=false
+function parseUpstreamConfig(raw){
+ let cfg
+ try{cfg=JSON.parse(String(raw||''))}catch{throw Error('Enter valid JSON configuration.')}
+ if(!cfg||typeof cfg!=='object'||Array.isArray(cfg))throw Error('Configuration must be a JSON object.')
+ const id=typeof cfg.id==='string'?cfg.id.trim():''
+ if(!id||id.length>64)throw Error('Provide a server id up to 64 characters.')
+ if(cfg.type==='https'){
+  let u
+  try{u=new URL(String(cfg.url||''))}catch{throw Error('Provide a valid HTTPS URL.')}
+  if(u.protocol!=='https:')throw Error('Upstream URL must use https://.')
+  const out={id,type:'https',url:u.href}
+  if(cfg.token!==undefined){
+   if(typeof cfg.token!=='string')throw Error('Token must be a string.')
+   if(cfg.token)out.token=cfg.token
+  }
+  return out
+ }
+ if(cfg.type==='stdio'){
+  const command=typeof cfg.command==='string'?cfg.command.trim():''
+  if(!command||!(/^\/|^[A-Za-z]:[\\/]/.test(command)))throw Error('Stdio command must be an absolute path.')
+  if(!Array.isArray(cfg.args)||!cfg.args.every(a=>typeof a==='string'))throw Error('Stdio args must be an array of strings.')
+  const out={id,type:'stdio',command,args:[...cfg.args]}
+  if(cfg.env!==undefined){
+   if(!cfg.env||typeof cfg.env!=='object'||Array.isArray(cfg.env)||!Object.values(cfg.env).every(v=>typeof v==='string'))throw Error('Stdio env must be an object of string values.')
+   out.env={...cfg.env}
+  }
+  return out
+ }
+ throw Error('Type must be "https" or "stdio".')
+}
+function upstreamsSection(){
+ const list=Array.isArray(state?.upstreams)?state.upstreams:[]
+ const savedClients=Array.isArray(state?.clients)?state.clients:[]
+ const rows=list.length
+  ?list.map(u=>{
+   const tools=Array.isArray(u.tools)?u.tools:[]
+   const toolList=tools.length
+    ?`<ul class="plugin-tools">${tools.map(t=>{
+     const fields=Array.isArray(t?.fields)&&t.fields.length?` (${t.fields.join(', ')})`:''
+     return `<li><strong>${esc(t?.name)}</strong>${esc(fields)}</li>`
+    }).join('')}</ul>`
+    :'<small>No tools discovered.</small>'
+   const grantRows=savedClients.length&&tools.length
+    ?savedClients.map(c=>{
+     const granted=new Set(Array.isArray(u.grants?.[c.id])?u.grants[c.id]:[])
+     const checks=tools.map(t=>`<label class="check"><input type="checkbox" data-upstream-id="${esc(u.id)}" data-client-id="${esc(c.id)}" data-tool-name="${esc(t.name)}" ${granted.has(t.name)?'checked':''} ${state.paused?'disabled':''}><span>${esc(t.name)}</span></label>`).join('')
+     return `<div class="summary"><small><strong>${esc(c.name)}</strong></small><div class="buttons">${checks}</div></div>`
+    }).join('')
+    :''
+   return `<div class="row upstream-row"><div><div class="rule-title"><strong>${esc(u.id)}</strong><span class="tag">${esc(u.type)}</span><span class="tag">${esc(u.status||'connected')}</span></div>${toolList}${grantRows}</div><div class="buttons">${button('upstreamRemove','Remove','x','danger text small',u.id)}</div></div>`
+  }).join('')
+  :'<p>No MCP servers connected.</p>'
+ return `<details id="upstream-servers" class="panel pad advanced-panel space"${upstreamsOpen?' open':''}>
+  <summary><span class="summary-title">${icon('server')}<span>MCP servers</span></span><span class="summary-meta"><span class="tag">${list.length}</span><span class="chevron" aria-hidden="true">${icon('chevron-right')}</span></span></summary>
+  <div class="advanced-body">
+   <div class="bar"><small>Session-only upstream MCP servers. Every tool call asks for approval. Pausing sharing clears connected servers.</small>${button('upstreamModal','Add MCP server','plus','small')}</div>
+   <div class="space">${rows}</div>
+  </div>
+ </details>`
+}
 function pluginToolsHtml(tools){
  if(!Array.isArray(tools)||!tools.length)return '<small>No tools declared.</small>'
  return `<ul class="plugin-tools">${tools.map(t=>{
@@ -481,7 +541,7 @@ function clients(){
   (state.clients.length?state.clients.map(c=>{
    const activePlugins=Array.isArray(state.pluginGrants?.[c.id])?state.pluginGrants[c.id].length:0
    return `<section class="panel pad connection"><div class="bar"><div class="item-title"><span class="item-icon">${icon('plug')}</span><div><h2>${esc(c.name)}</h2><small>${c.last?'Last request '+stamp(c.last):'No authenticated requests yet'}</small></div></div><div class="buttons"><span class="tag ${hasAccess(c)&&c.whole?'ask':''}">${!hasAccess(c)?'No file access':c.whole?'Whole computer':'Selected folders'}</span>${button('edit','Edit access','sliders-horizontal','small',c.id)}</div></div>${inputReviewWarning(c)}<div class="connection-rules">${summary(c)||'<p>No folders assigned</p>'}</div>${trustPanel(c)}<div class="connection-footer">${options(c)}${button('plugins',activePlugins?`Plugins (${activePlugins})`:'Plugins','plug','small',c.id)}${button('duration',c.expiresAt?'Expires '+stamp(c.expiresAt):'Set time limit','clock-3','small',c.id)}${button('revoke','Revoke','unplug','danger text small',c.id)}</div></section>`
-  }).join(''):empty('plug','No connections yet','Create a connection to choose folders and set file permissions.'))+pluginCatalogSection()
+  }).join(''):empty('plug','No connections yet','Create a connection to choose folders and set file permissions.'))+pluginCatalogSection()+upstreamsSection()
 }
 const canQuickRead=c=>!c.whole&&!c.inputReview&&!hasAccess(c)&&Object.keys(c.rules).length>0
 function browserFolders(c){
@@ -544,9 +604,9 @@ function approvalEnvWarning(r){
  return r.details?.sandbox?'Linux sandbox with write access to the working directory.':'Runs as your OS user with access outside the workspace.'
 }
 function requests(){
-  return state.pending.map(r=>`<section class="panel pad approval"><div class="bar"><div class="item-title"><span class="item-icon ask">${icon(actions[r.op]?.[0]||'clipboard-check')}</span><div><h2>${esc((r.op==='workflow_resume'?'Resume workflow on this sign-in':r.op==='workflow_create'?'Unattended workflow':actions[r.op]?.[1])||(r.op==='bulk_files'?'Bulk file changes':null)||(r.op==='terminal_input'?'Send terminal input':null)||'Get version for '+r.forOperation)}</h2><small>Requested by ${esc(r.client)}${r.plugin?` via ${esc(r.plugin.id)}.${esc(r.plugin.tool)}`:''}</small></div></div><span class="tag ask">${icon('clock-3')} Expires ${stamp(r.expires)}</span></div><p class="request-path">${esc(r.workspace)} / <bdi>${esc(r.path)}</bdi></p>
+  return state.pending.map(r=>`<section class="panel pad approval"><div class="bar"><div class="item-title"><span class="item-icon ask">${icon(actions[r.op]?.[0]||'clipboard-check')}</span><div><h2>${esc((r.op==='upstream'?'Upstream MCP tool':r.op==='workflow_resume'?'Resume workflow on this sign-in':r.op==='workflow_create'?'Unattended workflow':actions[r.op]?.[1])||(r.op==='bulk_files'?'Bulk file changes':null)||(r.op==='terminal_input'?'Send terminal input':null)||'Get version for '+r.forOperation)}</h2><small>Requested by ${esc(r.client)}${r.plugin?` via ${esc(r.plugin.id)}.${esc(r.plugin.tool)}`:''}</small></div></div><span class="tag ask">${icon('clock-3')} Expires ${stamp(r.expires)}</span></div><p class="request-path">${esc(r.workspace)} / <bdi>${esc(r.path)}</bdi></p>
  ${r.op==='delete'?'<div class="warn">Move this file to Trash or Recycle Bin?</div>':''}
- ${r.details?`<div class="warn">${r.op==='workflow_resume'?'This sign-in will receive workflow history and control. '+workflowWarning:r.op==='workflow_create'?workflowWarning:r.op==='schedule'?'Each run checks Scheduled requests and Run commands.':r.op==='input'?(r.inputTarget?'Selected app · '+esc(r.inputTarget)+(r.details.action==='type'?' · Replaces the field contents.':''):r.details.action==='windows'?'List windows or approved apps.':'System-wide input can affect any application.'):r.op==='upload_binary'?'Binary file contents cannot be previewed. Only accept a file you expect.':r.op==='bulk_files'?'Review all changes. If a step fails, earlier changes remain.':r.op==='desktop'?'This action can expose private screen or clipboard data or replace your clipboard.':r.op==='browser'?'The website may receive data or change your account.':r.op==='terminal_input'?'Input may execute more commands.':approvalEnvWarning(r)}</div><pre>${esc(JSON.stringify(r.details,null,2))}</pre>`:''}
+ ${r.op==='upstream'?`<div class="warn">External MCP server call (${esc(r.path)}). Untrusted arguments below may cause external effects or access data outside PC Use.</div><small>Untrusted arguments</small><pre>${esc(JSON.stringify(r.details??{},null,2))}</pre>`:r.details?`<div class="warn">${r.op==='workflow_resume'?'This sign-in will receive workflow history and control. '+workflowWarning:r.op==='workflow_create'?workflowWarning:r.op==='schedule'?'Each run checks Scheduled requests and Run commands.':r.op==='input'?(r.inputTarget?'Selected app · '+esc(r.inputTarget)+(r.details.action==='type'?' · Replaces the field contents.':''):r.details.action==='windows'?'List windows or approved apps.':'System-wide input can affect any application.'):r.op==='upload_binary'?'Binary file contents cannot be previewed. Only accept a file you expect.':r.op==='bulk_files'?'Review all changes. If a step fails, earlier changes remain.':r.op==='desktop'?'This action can expose private screen or clipboard data or replace your clipboard.':r.op==='browser'?'The website may receive data or change your account.':r.op==='terminal_input'?'Input may execute more commands.':approvalEnvWarning(r)}</div><pre>${esc(JSON.stringify(r.details,null,2))}</pre>`:''}
  ${r.op==='execute_command'?`<div class="warn">${approvalEnvWarning(r)}</div><pre>$ ${esc(r.command)}</pre>`:''}
  ${r.destination?`<p>Destination: ${r.destWorkspace?esc(r.destWorkspace)+' / ':''}<bdi>${esc(r.destination)}</bdi></p>`:''}
  ${r.newName?`<p>New name: <bdi>${esc(r.newName)}</bdi></p>`:''}
@@ -1362,6 +1422,12 @@ document.addEventListener('change',e=>{
   draw()
   $(`input[data-input-app-id="${typeof CSS!=='undefined'&&CSS.escape?CSS.escape(appId):appId.replaceAll('"','\\"')}"]`)?.focus({preventScroll:true})
  }
+ if(e.target.matches('input[data-upstream-id]')){
+  const id=e.target.dataset.upstreamId,clientId=e.target.dataset.clientId
+  const escAttr=v=>typeof CSS!=='undefined'&&CSS.escape?CSS.escape(v):String(v).replaceAll('"','\\"')
+  const tools=[...document.querySelectorAll(`input[data-upstream-id="${escAttr(id)}"][data-client-id="${escAttr(clientId)}"]`)].filter(el=>el.checked!==undefined?el.checked:el.hasAttribute('checked')).map(el=>el.dataset.toolName)
+  api.invoke('upstreamGrant',{id,clientId,tools}).then(()=>sync()).catch(err=>notice(cleanError(err)))
+ }
  if((e.target.id==='confirm'||e.target.id==='confirmInputRestore'||e.target.id==='confirmGlobalInput'||e.target.id==='confirmCheckpointRestore')&&e.target.checked){
   e.target.removeAttribute('aria-invalid')
   modal.querySelector('.problem').textContent=''
@@ -1374,6 +1440,7 @@ document.addEventListener('toggle',e=>{
  if(el.id==='details-temporaryBrief'||el.id==='details-permanentBrief')aiPreviewOpen=el.open
  if(el.id==='capabilities-report')capabilitiesOpen=el.open
  if(el.id==='plugin-catalog')pluginCatalogOpen=el.open
+ if(el.id==='upstream-servers')upstreamsOpen=el.open
 },true)
 document.addEventListener('click',async e=>{
  const btn=e.target.closest('button[data-act]')
@@ -1424,6 +1491,16 @@ document.addEventListener('click',async e=>{
  case 'pluginRemove':{
   await invoke('pluginRemove',id)
   modal.close();await sync();notice('Custom plugin removed.');return}
+ case 'upstreamModal':return show('Connect MCP server',`<div class="warn"><strong>Local code execution &amp; HTTPS trust</strong><p>A <code>stdio</code> server executes local code at the specified absolute path with your OS account’s privileges. An <code>https</code> server receives tool calls and any bearer token over HTTPS — connect only to servers you trust. Credentials are session-only and cleared on close; pausing sharing clears all servers. Every tool call asks for approval.</p></div><label class="field space" for="upstreamConfig">Session-only JSON config<textarea id="upstreamConfig" rows="6" autocomplete="off" spellcheck="false" placeholder='{"id":"example","type":"https","url":"https://mcp.example.com"}'></textarea></label>`,'Connect server','upstreamConnect')
+ case 'upstreamConnect':{
+  const field=$('#upstreamConfig')
+  const cfg=parseUpstreamConfig(field?.value)
+  await invoke('upstreamConnect',cfg)
+  if(field)field.value=''
+  modal.close();await sync();notice('MCP server connected for this session.');return}
+ case 'upstreamRemove':{
+  await invoke('upstreamRemove',id)
+  await sync();notice('MCP server removed.');return}
  case 'startTrust':{
   const tools=[...modal.querySelectorAll('input[data-folder]:checked')].map(el=>[el.dataset.folder,el.value])
   if(!tools.length)throw Error('Choose at least one tool.')
@@ -1517,6 +1594,8 @@ document.addEventListener('click',async e=>{
   return}
  case 'close':{
   const keepEditing=modal.querySelector('[data-act=discard]')
+  const upField=$('#upstreamConfig')
+  if(upField)upField.value=''
   modal.close()
   if(!keepEditing)return
   page='edit';draw();$('#name').focus();return}
@@ -1864,6 +1943,8 @@ document.addEventListener('click',async e=>{
 modal.addEventListener('close',()=>{
  if(modal.open)return
  clearTimeout(expiry)
+ const upField=$('#upstreamConfig')
+ if(upField)upField.value=''
  if(pendingSetup?.quick&&pendingSetup.element===$('#progress')&&state.web?.phase!=='ready')api.invoke('webStop').catch(e=>notice(e.message))
  modal.replaceChildren()
 })

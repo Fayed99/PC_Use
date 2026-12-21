@@ -127,6 +127,12 @@ Check CPU, memory, disk and battery readings, follow running terminals, or stop 
 Open **System & tasks → Feature compatibility** to check this computer’s prerequisites. Explore the [tool guide and limits](docs/feature-preview.md) or [platform coverage](docs/platforms.md).
 
 <a id="permissions"></a>
+## 🔌 Connect more MCP servers
+
+Connect a local server or a public HTTPS endpoint under **Connections → MCP servers**. Give one assistant a documentation search tool and another a different set of tools. Every external call shows the server, tool and arguments for your approval. Pausing sharing disconnects all servers.
+
+[Set up an MCP server and review the security limits](docs/mcp-servers.md)
+
 ## 🧩 Give your agent project shortcuts
 
 Turn “search our docs” into a reusable tool. Open **Connections → Plugin catalog** to review the [Project Notes example](examples/plugins/project_notes.json). Enable it under **Plugins** for one saved connection. Your agent can then use `plugin_list` and `plugin_run` to search the docs folder or read the README. Existing folder rules and approval prompts still apply. Pausing sharing clears the grants.

@@ -131,7 +131,7 @@ const checks=new WeakMap()
    w.available=await checks.get(w)
   })
  ])
-  return {...c.data,pluginCatalog:c.plugins.catalog.list(),pluginGrants:c.plugins.state(),checkpoints:checkpoints.list(),deviceReady:fs.existsSync(registryPath()),deviceGrants:[...c.deviceGrants.values()].map(({id,expiresAt,fleet})=>({id,expiresAt,devices:fleet.status})),sharedTabs:c.tabBridge?.status()||[],activeInput,emergencyShortcut:emergency?.label??null,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
+  return {...c.data,upstreams:c.upstreams.state(),pluginCatalog:c.plugins.catalog.list(),pluginGrants:c.plugins.state(),checkpoints:checkpoints.list(),deviceReady:fs.existsSync(registryPath()),deviceGrants:[...c.deviceGrants.values()].map(({id,expiresAt,fleet})=>({id,expiresAt,devices:fleet.status})),sharedTabs:c.tabBridge?.status()||[],activeInput,emergencyShortcut:emergency?.label??null,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
 }
 async function handle(e,cmd,p){
  if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Desktop access only')
@@ -187,6 +187,9 @@ async function handle(e,cmd,p){
   if(task&&c.tasks.stop(p))c.log({client:task.client,workspace:task.folder,args:{},op:'terminal_cancel'},'Stopped by owner')
   return
  }
+ case 'upstreamConnect':return c.upstreams.connect(p)
+ case 'upstreamGrant':return c.upstreams.grant(p)
+ case 'upstreamRemove':return c.upstreams.remove(p)
  case 'pluginPick':{
   const picker=await dialog.showOpenDialog(win,{properties:['openFile'],title:'Review a PC Use plugin',filters:[{name:'Plugin manifest',extensions:['json']}]})
   if(picker.canceled||!picker.filePaths.length)return null
@@ -310,6 +313,7 @@ else{
  win.webContents.on('render-process-gone',()=>{c.pause(true);tunnel.stop()})
  win.webContents.on('did-start-loading',()=>c.pause(true))
  ipcMain.handle('desktop',handle)
+ setInterval(()=>{if(!c.paused)c.upstreams.tick().catch(()=>c.pause(true))},15000).unref()
  setInterval(()=>{if(!c.paused)Promise.all([c.automations.tick(),c.workflows.tick()]).catch(()=>c.pause(true))},1000).unref()
  setInterval(()=>c.expire(),1000).unref()
  win.on('close',()=>c.pause(true))

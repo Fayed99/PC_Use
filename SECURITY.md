@@ -50,3 +50,9 @@ Selected-app permissions cover the input tool only. Other grants, especially com
 Review the operation, path and search options before enabling a shortcut. Names and descriptions come from the author. Keep passwords and tokens out of manifests. PC Use stores imported definitions locally and runs only supported read-only file operations. It never executes plugin code or fetches a remote package.
 
 Installation grants no access. The owner enables a specific manifest for a saved connection. Each call inherits the underlying workspace rules and approvals. Grants end on pause, restart or a change to that connection's access. Disabling a plugin leaves the connection’s ordinary file permissions intact.
+
+## External MCP servers
+
+Only the desktop owner can connect a server, supply credentials or grant tools. These grants are independent of workspace file permissions. External servers have their own authority, including any rights of the account behind a bearer token. A local server is trusted native code running under your user account. Connecting starts it immediately and automatic recovery can start it again.
+
+Each external tool call requires separate approval. Review the destination and arguments before approving. PC Use suppresses external tool descriptions and returns text as untrusted data. Names and results can still mislead people and models. Never rely on output redaction to contain an untrusted server. Pause sharing to clear the session. Already dispatched actions may finish. See [MCP server limits](docs/mcp-servers.md).

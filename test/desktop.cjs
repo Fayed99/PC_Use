@@ -478,6 +478,32 @@ test('Electron, picker, two live MCP connections, approvals, pause, revoke and r
  await page.locator('dialog[open]').waitFor({state:'hidden'})
  a.equal((await read('plugin_run',{workspace:id,plugin:'project_notes',tool:'read_readme'})).text,'Plugin fixture')
  fs.unlinkSync(path.join(folder,'README.md'))
+ const upstreamFile=path.join(dir,'fixture-server.cjs')
+ fs.writeFileSync(upstreamFile,`
+ require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+  const {id,method,params}=JSON.parse(line)
+  if(id===undefined)return
+  const result=method==='initialize'?{protocolVersion:params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'test',version:'1'}}:
+   method==='tools/list'?{tools:[{name:'echo',inputSchema:{type:'object',properties:{value:{type:'string'}}}}]}:
+   method==='tools/call'?{content:[{type:'text',text:params.arguments.value}]}:{}
+  console.log(JSON.stringify({jsonrpc:'2.0',id,result}))
+ })`)
+ await page.locator('#upstream-servers summary').click()
+ await click('upstreamModal')
+ await page.fill('#upstreamConfig',JSON.stringify({type:'stdio',id:'local-test',command:process.execPath,args:[upstreamFile]}))
+ await click('upstreamConnect')
+ await page.locator('#upstream-servers .summary').filter({hasText:'Editor'}).locator('input[data-tool-name=echo]').check()
+ await page.waitForFunction(async()=>Object.values((await window.api.invoke('state')).upstreams[0].grants).some(v=>v.includes('echo')))
+ a.ok((await read('upstream_list')).error)
+ const approval=await edit('upstream_run',{server:'local-test',tool:'echo',input:{value:'Approved fixture'}})
+ a.ok(approval.pending)
+ await nav('requests')
+ await page.locator('.approval pre').filter({hasText:'Approved fixture'}).waitFor()
+ await click('approve')
+ await page.locator('[data-act=approve]').waitFor({state:'detached'})
+ a.equal((await edit('approval_result',{pending:approval.pending})).untrustedText,'Approved fixture')
+ await nav('clients')
+ await click('upstreamRemove')
  const {version}=await read('read',target)
  a.ok(version)
  a.ok((await edit('read',target)).error)

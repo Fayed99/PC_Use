@@ -46,6 +46,7 @@ class Control{
   if(entry.outcome==='Started')entry.outcome='Outcome unknown'
   if(entry.outcome==='Pending')entry.outcome='Cancelled'
  }
+ this.upstreams=new (require('./upstreams.cjs').Upstreams)(this)
  this.plugins=new (require('./plugin-access.cjs').PluginAccess)(this)
  this.trust=new Map()
  this.deviceGrants=new Map()
@@ -118,7 +119,7 @@ class Control{
  }
  clear(id,channel){
   this.epoch++
-  if(!channel)this.plugins.clear(id)
+  if(!channel){this.plugins.clear(id);this.upstreams.clear(id)}
   if(!channel)for(const [owner,grant] of this.trust){
    if(id&&owner!==id)continue
    this.trust.delete(owner)
@@ -469,7 +470,7 @@ class Control{
  }
  finish(key,r,result){
  if(this.done.size>=24)this.done.delete(this.done.keys().next().value)
- this.done.set(key,{id:r.id,channel:r.channel,plugin:r.plugin,result,expires:Date.now()+120000})
+ this.done.set(key,{id:r.id,channel:r.channel,upstream:r.upstream,plugin:r.plugin,result,expires:Date.now()+120000})
  }
  async decide(key,yes){
  this.expire()
@@ -479,7 +480,7 @@ class Control{
  if(yes){
  r.approved=true
  this.active.set(key,r)
- try{result=await this.run(r)}catch(e){result={error:e.message}}
+ try{result=r.upstream?await this.upstreams.run(r):await this.run(r)}catch(e){result={error:e.message}}
  finally{this.active.delete(key)}
  }
  if(!r.cancelled)this.finish(key,r,result)
@@ -494,6 +495,6 @@ class Control{
  if(!entry||entry.id!==id||entry.channel!==channel)throw Error('Unknown or expired request')
  this.done.delete(key);return entry.result
  }
- pending(){return [...this.queue].map(([key,r])=>({key,client:r.client,plugin:r.plugin,inputTarget:r.inputTarget?.name,workspace:r.workspace,destWorkspace:r.destWorkspace,op:r.op,environment:r.policy,path:r.args.path||r.args.cwd||'.',destination:r.args.destination,newName:r.args.newName,command:r.args.command,details:r.upload||(['input','schedule','workflow_create','desktop','bulk_files','terminal_start','terminal_input','browser'].includes(r.op)?r.args:undefined),cwd:r.args.cwd,query:r.args.query,content:r.args.content,folder:r.args.folder,forOperation:r.args.forOperation,diff:r.diff,expires:r.expires}))}
+ pending(){return [...this.queue].map(([key,r])=>({key,client:r.client,plugin:r.plugin,inputTarget:r.inputTarget?.name,workspace:r.workspace,destWorkspace:r.destWorkspace,op:r.op,environment:r.policy,path:r.args.path||r.args.cwd||'.',destination:r.args.destination,newName:r.args.newName,command:r.args.command,details:r.details||r.upload||(['input','schedule','workflow_create','desktop','bulk_files','terminal_start','terminal_input','browser'].includes(r.op)?r.args:undefined),cwd:r.args.cwd,query:r.args.query,content:r.args.content,folder:r.args.folder,forOperation:r.args.forOperation,diff:r.diff,expires:r.expires}))}
 }
 module.exports={Control,operations,defaultLimits}

@@ -333,6 +333,11 @@ const canQuickRead=c=>!c.whole&&!c.inputReview&&!hasAccess(c)&&Object.keys(c.rul
 function browserFolders(c){
  return (c.whole?c.volumes:state.folders).filter(w=>['ask','allow'].includes(c.rules[w.id]?.browser))
 }
+function deviceControls(c){
+ const access=state.deviceGrants?.find(d=>d.id===c.id)
+ if(access)return access.devices.map(d=>d.disconnected?'<small>'+esc(d.id)+' · Disconnected</small>':button('disconnectDevice','Disconnect '+d.id+' · '+(d.online===null?'Checking':d.online?'Online':'Offline'),'x','small',c.id+':'+d.id)).join('')+button('stopDevices','Stop devices · '+stamp(access.expiresAt),'x','danger small',c.id)
+ return state.deviceReady?button('reviewDevices','Share devices','monitor','small',c.id):''
+}
 function tabControls(c){
  const active=state.sharedTabs?.find(t=>t.id===c.id)
  if(active)return '<small>'+esc(active.origin)+' · Until '+stamp(active.expiresAt)+'</small>'+button('stopTab','Stop tab sharing','x','danger small',c.id)
@@ -349,7 +354,7 @@ function options(c){
   ${configured?button('pair','Get pairing code','link-2','primary',c.id):''}
   ${button('chooseProvider','Permanent setup','link-2',configured?'':'primary',c.id)}
   ${button('web',ready?'Get temporary code':'Temporary setup','globe','',c.id)}
-  ${button('local','Local setup','key-round','',c.id)}${tabControls(c)}
+  ${button('local','Local setup','key-round','',c.id)}${tabControls(c)}${deviceControls(c)}
  </div>
  <small class="routeHint">Use a stable URL for remote access, a temporary Cloudflare link for a quick test, or a local key for apps on this computer.</small>`
 }
@@ -1371,6 +1376,18 @@ document.addEventListener('click',async e=>{
  case 'removeNow':await invoke('remove');if(draft.rules[id])reset();modal.close();await sync();return
  case 'revoke':return show('Revoke this connection?','<p>This stops future access and cancels pending requests. Other connections keep their permissions.</p>','Revoke access','revokeNow',id)
  case 'revokeNow':await invoke('revoke');if(draft.id===id)reset();modal.close();await sync();return
+ case 'reviewDevices':{
+  const registry=await invoke('devicePreview')
+  const owner=state.clients.find(c=>c.id===id)
+  show('Share paired devices with '+owner.name,`<p class="warn">The first sign-in to use these tools can read shared files, run every job allowed by each device and transfer files along the listed routes without further prompts. Local folder rules do not restrict remote devices. Review the policies on each machine first.</p><pre id="devicePreview">${esc(JSON.stringify(registry,null,2))}</pre>`,'Share for up to 1 hour','shareDevices',id)
+  return
+ }
+ case 'shareDevices':await invoke('shareDevices',{id,registry:JSON.parse($('#devicePreview').textContent)});modal.close();await sync();return
+ case 'disconnectDevice':{
+  const [owner,device]=id.split(':')
+  await invoke('disconnectDevice',{id:owner,device});await sync();return
+ }
+ case 'stopDevices':await invoke('stopDevices');await sync();return
  case 'shareTab':{
   if(state.paused)throw Error('Resume sharing before pairing a tab.')
   const client=state.clients.find(c=>c.id===id)

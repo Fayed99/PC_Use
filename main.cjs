@@ -6,6 +6,11 @@ const {detectCapabilities,refreshCapabilities}=require('./capabilities.cjs')
 const {registerEmergency,stopSharing,dispatchInput}=require('./emergency.cjs')
 const {createAppAccess,routeInput}=require('./app-access.cjs')
 let appAccess,activeInput=null,emergency
+const {Fleet,loadRegistry}=require('./devices.cjs')
+function registryPath(){
+ const isolated=app.commandLine.hasSwitch('user-data-dir')&&app.commandLine.hasSwitch('ephemeral-port')
+ return path.join(app.getPath(isolated?'userData':'home'),'.ssh','pc-use','registry.json')
+}
 const {startTabBridge}=require('./tab-bridge.cjs')
 let win,c,service,config,status='',volumes=[],timer,tunnel,updateInfo={current:require('./package.json').version,available:false}
 function binDir(){
@@ -125,7 +130,7 @@ const checks=new WeakMap()
    w.available=await checks.get(w)
   })
  ])
-  return {...c.data,sharedTabs:c.tabBridge?.status()||[],activeInput,emergencyShortcut:emergency?.label??null,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
+  return {...c.data,deviceReady:fs.existsSync(registryPath()),deviceGrants:[...c.deviceGrants.values()].map(({id,expiresAt,fleet})=>({id,expiresAt,devices:fleet.status})),sharedTabs:c.tabBridge?.status()||[],activeInput,emergencyShortcut:emergency?.label??null,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
 }
 async function handle(e,cmd,p){
  if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Desktop access only')
@@ -179,6 +184,23 @@ async function handle(e,cmd,p){
   const saved=await c.save(p,roots)
   if(status&&service)throw Error(status)
   return saved}
+ case 'devicePreview':return loadRegistry(registryPath())
+ case 'shareDevices':{
+  const registry=loadRegistry(registryPath())
+  if(JSON.stringify(registry)!==JSON.stringify(p.registry))throw Error('Device registry changed. Review it again.')
+  const fleet=new Fleet(registry)
+  c.shareDevices(p.id,fleet)
+  if(c.deviceGrants.has(p.id))fleet.monitor(changed)
+  break
+ }
+ case 'disconnectDevice':{
+  const grant=c.deviceGrants.get(p.id)
+  if(!grant)throw Error('Device access ended.')
+  await grant.fleet.disconnect(p.device)
+  changed()
+  break
+ }
+ case 'stopDevices':c.stopDevices(p);notify();break
  case 'issueTab':
   if(!c.tabBridge)throw Error('Tab sharing needs local port 47664. Close any other PC Use instance and restart.')
   return c.tabBridge.issue(p.id,p.workspace)

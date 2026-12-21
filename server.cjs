@@ -75,6 +75,8 @@ function protocol(c,id,channel,origin,allowed){
  }
  register('workspaces','List authorized locations and permitted actions. Call this first and use the ID as workspace.',{},()=>c.locations(id).map(w=>({id:w.id,name:w.name,permissions:Object.fromEntries(Object.keys(c.client(id).rules[w.id]).map(op=>[op,c.permission(c.client(id),w.id,op)]))})))
  for(const [op,[desc,schema]] of Object.entries(tools))register(op,desc,schema,args=>c.call(id,op,args,channel))
+ const devices=c.deviceGrants?.get(id)
+ if(!allowed&&devices&&(!devices.channel||devices.channel===channel))require('./devices.cjs').registerFleet(server,(name,args,signal)=>c.deviceCall(id,channel,name,args,signal))
  register('developer','Run a predefined local tool with Run commands permission. Requires the relevant CLI.',{...scope,task:z.enum(Object.keys(commands)),cwd:short.optional()},args=>c.call(id,'execute_command',{workspace:args.workspace,command:commands[args.task],cwd:args.cwd,timeoutMs:120000},channel))
  register('approval_result','Retrieve a pending result once, after the desktop owner decides.',{pending:z.string().uuid()},args=>c.result(id,args.pending,channel))
  return server

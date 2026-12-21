@@ -108,6 +108,14 @@ Find duplicates by content, search notes by meaning, extract document text, comp
 
 > “Find duplicate files in Downloads, group them by size and show me how much space I could recover. Leave the files in place.”
 
+### 🖥️ Coordinate several machines from one conversation
+
+> “Run the approved checks on both builders. If both pass, copy the report to my review server.”
+
+The optional coordinator adds seven MCP tools to the 42 core tools. Choose a device by name, check its health, browse shared files, run predefined jobs in parallel or start an owner-defined workflow. Each worker enforces its own folder, file permissions and named jobs. PC Use uses OpenSSH and keeps device keys out of chat.
+
+[Set up a coordinator and workers](docs/devices.md) · Requires SSH setup on reachable machines. The desktop grant lasts up to one hour. The standalone coordinator also works without a desktop.
+
 ### 🌍 Work from another device
 
 Connect a web assistant through a temporary link or [choose one of seven external routes](docs/connections.md). A stable HTTPS address lets you return to the same computer across sessions. For a server without a desktop, use [read-only access over standard I/O](docs/feature-preview.md#headless-access) through an SSH client.

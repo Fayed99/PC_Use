@@ -46,6 +46,7 @@ class Control{
   if(entry.outcome==='Pending')entry.outcome='Cancelled'
  }
  this.trust=new Map()
+ this.deviceGrants=new Map()
  this.snapshots=new Map()
  this.automations=new (require('./automation.cjs').Automations)({request:(scope,command,cwd)=>this.call(scope.id,'execute_command',{workspace:scope.workspace,command,cwd},scope.channel,true)})
  this.workflows=new (require('./workflows.cjs').Workflows)(this)
@@ -119,6 +120,7 @@ class Control{
    this.log({client:grant.name,workspace:'Selected tools',op:'Trusted session',args:{}},'Ended',false)
   }
   const matches=r=>(!id||r.id===id)&&(!channel||r.channel===channel||r.channel?.startsWith(channel+':'))
+ for(const grant of this.deviceGrants.values())if(matches(grant))this.stopDevices(grant.id)
  this.tabBridge?.clear(id,channel)
  this.tasks.clear(matches)
  this.automations.clear(matches)
@@ -201,7 +203,37 @@ class Control{
   client.expiresAt=minutes?Date.now()+minutes*60000:undefined
   this.notify()
  }
+ shareDevices(id,fleet){
+  if(!this.locations(id).length)throw Error('No active connection.')
+  this.stopDevices(id)
+  const client=this.client(id)
+  const expiresAt=Math.min(client.expiresAt||Infinity,Date.now()+3600000)
+  this.deviceGrants.set(id,{id,fleet,expiresAt,client:client.name})
+  this.log({client:client.name,workspace:'Paired devices',op:'Devices',args:{}},'Shared for up to one hour')
+ }
+ stopDevices(id){
+  const grant=this.deviceGrants.get(id)
+  if(!grant)return
+  this.deviceGrants.delete(id)
+  void grant.fleet.close()
+  this.log({client:grant.client,workspace:'Paired devices',op:'Devices',args:{}},'Stopped',false)
+ }
+ async deviceCall(id,channel,name,args,signal){
+  this.expire()
+  const grant=this.deviceGrants.get(id)
+  if(!grant||!channel||grant.channel&&grant.channel!==channel||!this.locations(id).length)throw Error('Device access denied.')
+  grant.channel=channel
+  const event={client:grant.client,workspace:'Paired devices',op:name,args:{}}
+  try{
+   const result=await grant.fleet.call(name,args,signal)
+   this.expire()
+   if(this.deviceGrants.get(id)!==grant)throw Error('Device access ended.')
+   this.log(event,result.state||'Allowed')
+   return result
+  }catch(e){this.log(event,'Stopped or denied');throw e}
+ }
  expire(){
+ for(const grant of this.deviceGrants.values())if(grant.expiresAt<=Date.now()){this.stopDevices(grant.id);this.notify()}
  for(const [id,grant] of this.trust)if(grant.until&&grant.until<=Date.now())this.endTrust(id)
  for(const client of this.data.clients)if(client.expiresAt&&client.expiresAt<=Date.now()){
   this.clear(client.id)

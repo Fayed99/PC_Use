@@ -159,7 +159,9 @@ class Control{
  for(const c of this.data.clients)if(c.rules[id]){delete c.rules[id];syncInputReview(c);this.clear(c.id)}
  this.notify()}
  revoke(id){this.clear(id);this.workflows.remove(j=>j.id===id);this.data.clients=this.data.clients.filter(c=>c.id!==id);this.notify()}
- pause(value){this.paused=value;if(value)this.clear();this.notify()}
+ pause(value){
+ if(typeof value!=='boolean')throw Error('Sharing state must be a boolean.')
+ this.paused=value;if(value)this.clear();this.notify()}
  limits(){return normalizeLimits(this.data.limits)}
  setLimits(next){this.data.limits=normalizeLimits(next);this.notify();return this.data.limits}
  client(id){const c=this.data.clients.find(c=>c.id===id);if(!c)throw Error('Access revoked');return c}
@@ -193,14 +195,22 @@ class Control{
   if(this.trust.has(id))throw Error('End the current trusted session first.')
   if(![0,15,60,480].includes(minutes))throw Error('Invalid duration')
   if(!Array.isArray(tools)||!tools.length)throw Error('Choose at least one tool.')
-  for(const [folder,op] of tools){
+  const folders=new Map((client.whole?client.volumes:this.data.folders).map(w=>[w.id,w]))
+  const selected=new Set()
+  for(const tool of tools){
+   if(!Array.isArray(tool)||tool.length!==2)throw Error('Invalid tool selection.')
+   const [folder,op]=tool
+   if(!folders.has(folder))throw Error('Workspace unavailable.')
    if(op==='input'&&client.inputReview)throw Error('Review keyboard and mouse control before trusting it.')
    if(!operations.includes(op)||client.rules[folder]?.[op]!=='ask')throw Error('Only tools set to Ask every time can be trusted.')
+   const key=JSON.stringify([folder,op])
+   if(selected.has(key))throw Error('Duplicate tool selection.')
+   selected.add(key)
   }
   const until=minutes?Date.now()+minutes*60000:null
   this.trust.set(id,{name:client.name,tools:structuredClone(tools),until})
   for(const [folder,op] of tools){
-   const w=(client.whole?client.volumes:this.data.folders).find(w=>w.id===folder)
+   const w=folders.get(folder)
    this.log({client:client.name,workspace:w?.name,op,args:{}},minutes?'Trusted for '+minutes+' min':'Trusted until pause',false)
   }
   this.notify()
@@ -219,6 +229,7 @@ class Control{
   return grant.tools.some(([w,key])=>folder===w&&key===op)?'allow':value
  }
  limitAccess(id,minutes){
+  this.expire()
   const client=this.client(id)
   if(![0,15,60,480].includes(minutes))throw Error('Invalid duration')
   client.expiresAt=minutes?Date.now()+minutes*60000:undefined
@@ -346,6 +357,7 @@ class Control{
   ?{op:'resolve_cwd',path:r.args.cwd||'.'}
   :{...r.args,op:['find_files','semantic_search'].includes(op)?'snapshot':op,preview:true,destRoot:r.destW?.root,destID:r.destW?.identity,limits:this.limits()}
  const preview=op==='bulk_files'?await this.bulk(r,true):await helper(r.w,helperArgs)
+ this.expire()
  if(r.cancelled)throw Error('Permissions changed')
  if(this.queue.size>=20)throw Error('Approval queue full')
  if(op==='browser'&&r.args.target==='shared'){
@@ -383,6 +395,7 @@ class Control{
  async edit(r){
   const args={...r.args,op:r.op,limits:this.limits()}
   const {before,after}=await helper(r.w,{...args,preview:true})
+  this.expire()
   if(r.cancelled)throw Error('Permissions changed')
   const result=await helper(r.w,args)
   const bytes=Buffer.byteLength(before)+Buffer.byteLength(after)
@@ -398,6 +411,7 @@ class Control{
  async bulk(r,preview){
   const completed=[]
   for(const {op,path,newName,destination} of r.args.items){
+   this.expire()
    if(r.cancelled)throw Error('Permissions changed')
    this.check(r)
    try{
@@ -414,6 +428,7 @@ class Control{
   const key=JSON.stringify([r.id,r.channel,r.w.id,r.args.path])
   const prev=this.snapshots.get(key)
   const {entries,partial}=await helper(r.w,{op:'snapshot',path:r.args.path,parent:r.parent})
+  this.expire()
   if(r.cancelled)throw Error('Permissions changed')
   if(partial)return {partial:true,reason:'Scan limit reached. Choose a smaller directory. Baseline unchanged.'}
   const current=new Map(entries.map(e=>[e.path,e]))
@@ -444,6 +459,7 @@ class Control{
  async run(r){
  const mutation=['input','compress_zip','extract_zip','upload_binary','bulk_files',...changes,'create','copy_file','move_file','rename_file','execute_command'].includes(r.op)
  const execute=async()=>{
+ this.expire()
  if(r.cancelled)throw Error('Permissions changed')
  if(this.check(r)&&!r.approved)throw Error('Approval required. Retry the request.')
  if(Date.now()>=r.expires)throw Error('Timed out')
@@ -472,12 +488,14 @@ class Control{
   :r.op==='execute_command'
   ?await runCommand(r.w,r.args,(r.abort=new AbortController()).signal,{policy:r.policy})
   :await helper(r.w,{...r.args,op:r.op,parent:r.parent,destRoot:r.destW?.root,destID:r.destW?.identity,limits:this.limits()},this.trash)
- if(r.pin&&out.version!==r.pin)throw Error('Version conflict')
+ // Grants can expire while a helper is running, before the next timer tick.
+ this.expire()
  if(r.cancelled){
  // A dispatched mutation can finish even though its result must be withheld.
  r.completedDuringChange=mutation
  throw Error('Policy changed during request')
  }
+ if(r.pin&&out.version!==r.pin)throw Error('Version conflict')
  const event=({write:'file_updated',modify:'file_updated',create:'file_created',upload_binary:'file_created',copy_file:'file_created',move_file:'file_moved',rename_file:'file_moved'})[r.op]
  if(event&&!r.workflow)void Promise.all([this.automations.emit(scopeOf(r),event),this.workflows.emit(scopeOf(r),event,r.destW?undefined:out.destination??r.args.path)]).catch(()=>this.pause(true))
  return out
@@ -490,6 +508,7 @@ class Control{
  this.done.set(key,{id:r.id,channel:r.channel,upstream:r.upstream,plugin:r.plugin,result,expires:Date.now()+120000})
  }
  async decide(key,yes){
+ if(typeof yes!=='boolean')throw Error('Approval must be a boolean.')
  this.expire()
  const r=this.queue.get(key);if(!r)throw Error('Request expired or cancelled')
  this.queue.delete(key)

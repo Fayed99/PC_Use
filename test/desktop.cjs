@@ -504,3 +504,43 @@ test('Electron, picker, two live MCP connections, approvals, pause, revoke and r
  await page.getByText('Sharing paused',{exact:false}).first().waitFor()
  a.equal(fs.readFileSync(path.join(folder,'note.txt'),'utf8'),'hello there')
 })
+
+test('upgrade blocks legacy desktop input until reviewed and remembers each decision',{timeout:45000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pc-review-'))
+ const profile=path.join(dir,'profile'),folder=path.join(dir,'Notes')
+ fs.mkdirSync(profile);fs.mkdirSync(folder)
+ const control=new Control(),w=await control.add(folder)
+ for(const name of ['Editor','Browser']){
+  const client=await control.save({name,confirmAutomatic:true,rules:{[w.id]:{input:'allow',read:'allow'}}})
+  delete client.inputReviewed
+ }
+ const file=path.join(profile,'access.json')
+ fs.writeFileSync(file,JSON.stringify(control.data))
+ const packed=process.env.FP_PACKED
+ const app=await _electron.launch({executablePath:packed||require('electron'),chromiumSandbox:true,
+  args:[...displayArgs,`--user-data-dir=${profile}`,'--ephemeral-port',...(packed?[]:['.'])],
+  env:{...process.env,HOME:dir,XDG_CONFIG_HOME:dir+'/config',XDG_DATA_HOME:dir+'/data',GDK_BACKEND:'x11',WAYLAND_DISPLAY:'',XDG_SESSION_TYPE:'x11'}})
+ t.after(async()=>{await app.close();fs.rmSync(dir,{recursive:true,force:true,maxRetries:3})})
+ const page=await app.firstWindow()
+ page.setDefaultTimeout(9000)
+ await page.setViewportSize({width:860,height:660})
+ await page.locator('#input-review-banner [data-id=clients]').click()
+ const pending=page.locator('[data-input-review]')
+ a.equal(await pending.count(),2)
+ a.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+ await page.locator('.connection').first().locator('[data-act=edit]').click()
+ await page.locator('#editor-input-review [data-id="clients"]').click()
+ await pending.first().locator('[data-act=keepInputOff]').click()
+ await page.waitForFunction(()=>document.querySelectorAll('[data-input-review]').length===1)
+ await page.locator('aside [data-id=edit]').click()
+ await page.locator('input[name=input][value=off]:checked').waitFor({state:'attached'})
+ await page.locator('aside [data-id=clients]').click()
+ await page.waitForFunction(()=>document.querySelectorAll('[data-input-review]').length===1)
+ await pending.locator('[data-act=restoreInput]').click()
+ await page.locator('#confirmInputRestore').check()
+ await page.locator('[data-act=confirmRestoreInput]').click()
+ await pending.waitFor({state:'detached'})
+ const saved=new Control(JSON.parse(fs.readFileSync(file,'utf8')))
+ a.deepEqual(saved.data.clients.map(c=>[!!c.inputReview,c.rules[w.id].input,c.rules[w.id].read]),[[false,'off','allow'],[false,'allow','allow']])
+ a.equal(await page.evaluate(async()=>(await window.api.invoke('state')).paused),true)
+})

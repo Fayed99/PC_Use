@@ -99,7 +99,7 @@ const localBase=()=>state?.local&&/^http:\/\/127\.0\.0\.1:\d+$/.test(state.local
 const localHost=()=>localBase().replace(/^http:\/\//,'')
 const shortcuts=()=>`<div class="buttons shortcuts" role="group" aria-label="Open connector settings in your browser">${webProviders.map(p=>button('connector','Open '+p,'link-2','small',p)).join('')}</div>`
 const help=()=>webProviders.map(p=>button('help',p+' guide','link-2','small text',p)).join('')
-const hasAccess=c=>Object.values(c.rules).some(r=>Object.values(r).some(v=>v==='ask'||v==='allow'))
+const hasAccess=c=>Object.values(c.rules).some(r=>Object.entries(r).some(([op,v])=>!(c.inputReview===true&&op==='input')&&(v==='ask'||v==='allow')))
 const permanent=()=>Boolean(state?.origin&&!new URL(state.origin).hostname.endsWith('.trycloudflare.com'))
 const selection=()=>state.folders.find(w=>w.id===current)
 function editClient(c){
@@ -184,6 +184,11 @@ function unavailableByOp(){
  return map
 }
 function editor(){
+ if(draft.inputReview)return `<section id="editor-input-review" class="panel pad">
+  <h2>Review desktop input for ${esc(draft.name)}</h2>
+  <p>Mouse and keyboard control is off. Choose whether to keep it off or restore the previous rules before editing this connection.</p>
+  <div class="buttons">${button('nav','Review in Connections','shield-alert','primary','clients')}${add()}</div>
+ </section>`
  const whole=draft.whole
  const scope=`<div class="scope" role="group" aria-label="Access scope">${[['limited','Selected folders','folder',!whole],['whole','Whole computer','monitor',whole]].map(([act,label,symbol,on])=>`<button type="button" data-act="${act}" aria-pressed="${on}">${icon(symbol)}${label}</button>`).join('')}</div>`
  const list=Object.keys(draft.rules).map(id=>state.folders.find(w=>w.id===id)).filter(Boolean)
@@ -217,10 +222,17 @@ function editor(){
 }
 function summary(client){
  if(client.whole&&!client.rules.all)return summary({...client,rules:{all:Object.values(client.rules)[0]||emptyRule()}})
+ const pendingInput=client.inputReview===true&&client!==draft
  return Object.entries(client.rules).map(([id,r])=>{
  const w=state.folders.find(x=>x.id===id)||client.volumes?.find(x=>x.id===id)
- const ops=value=>keys.filter(k=>r[k]===value).map(k=>actions[k][1]).join(', ')||'None'
- return `<div class="summary"><h3>${icon(id==='all'?'monitor':'folder')}${esc(id==='all'?'Whole computer':w?.name||'Unavailable folder')}</h3><small class="path">${esc(id==='all'?(client.volumes?.length?client.volumes.map(v=>v.root):state.volumes).join(', '):w?.root)}</small><dl>${[['allow','Allowed'],['ask',state.trust?.[client.id]&&client!==draft?'Ask by default':'Ask every time'],['off','Off']].map(([v,title])=>`<dt class="${v}">${title}</dt><dd>${ops(v)}</dd>`).join('')}</dl></div>`
+ const ops=value=>keys.filter(k=>{
+  if(pendingInput&&k==='input')return value==='off'&&r[k]!=='allow'&&r[k]!=='ask'
+  return r[k]===value
+ }).map(k=>actions[k][1]).join(', ')||'None'
+ const prevInput=pendingInput&&(r.input==='allow'||r.input==='ask')
+  ?`<dt class="ask">Paused for review</dt><dd>${esc(actions.input[1])} (previous: ${r.input==='allow'?'Allowed':'Ask every time'} — currently off)</dd>`
+  :''
+ return `<div class="summary"><h3>${icon(id==='all'?'monitor':'folder')}${esc(id==='all'?'Whole computer':w?.name||'Unavailable folder')}</h3><small class="path">${esc(id==='all'?(client.volumes?.length?client.volumes.map(v=>v.root):state.volumes).join(', '):w?.root)}</small><dl>${[['allow','Allowed'],['ask',state.trust?.[client.id]&&client!==draft?'Ask by default':'Ask every time'],['off','Off']].map(([v,title])=>`<dt class="${v}">${title}</dt><dd>${ops(v)}</dd>`).join('')}${prevInput}</dl></div>`
  }).join('')
 }
 const automaticWarning='Commands and terminal sessions can reach files outside the selected folder. Desktop input is system-wide OS control (external native apps cannot be targeted individually; use Browser automation for isolated PC Use browser windows). Screen, clipboard and browser access can expose secrets.'
@@ -233,7 +245,7 @@ function automaticReview(client){
 function trustPanel(c){
  const grant=state.trust?.[c.id]
  if(!grant){
-  if(!Object.values(c.rules).some(r=>Object.values(r).includes('ask')))return ''
+  if(!Object.values(c.rules).some(r=>Object.entries(r).some(([op,v])=>!(c.inputReview===true&&op==='input')&&v==='ask')))return ''
   return `<div class="trust-panel">${button('trust','Trusted session','clock-3','small',c.id)}<small>Skip repeated approvals for selected tools until a timer ends or you pause sharing.</small></div>`
  }
  return `<div class="trust-panel active"><div><strong>Trusted ${grant.until?'until '+stamp(grant.until):'until sharing pauses'}</strong>
@@ -245,7 +257,7 @@ function trustFolder(c,id){
 }
 function trustDialog(c){
  const groups=Object.entries(c.rules).map(([id,r])=>{
-  const choices=keys.filter(op=>r[op]==='ask').map(op=>
+  const choices=keys.filter(op=>!(c.inputReview===true&&op==='input')&&r[op]==='ask').map(op=>
    `<label class="check"><input type="checkbox" data-folder="${esc(id)}" value="${op}">${actions[op][1]}</label>`).join('')
   return choices?`<fieldset class="trust-tools"><legend>${esc(trustFolder(c,id))}</legend>${choices}</fieldset>`:''
  }).join('')
@@ -255,9 +267,14 @@ function trustDialog(c){
  <p>Pausing or editing access ends trust. Ending trust stops tracked tasks, browser sessions and schedules for this connection. Pending requests still need a decision.</p>`,
  'Start trusted session','startTrust',c.id)
 }
+function inputReviewWarning(c){
+ if(c.inputReview!==true)return ''
+ const hasAuto=Object.values(c.rules).some(r=>r.input==='allow')
+ return `<div class="warn" role="alert" data-input-review="${esc(c.id)}">${icon('shield-alert')}<div><strong>One-time desktop input review required</strong><br>Desktop input is off for ${esc(c.name)}. Restoring it gives the agent control across all apps${hasAuto?' (your previous rules included automatic input without prompts)':''}. Either choice stops active work and ends temporary trust for this connection.<div class="buttons space">${button('keepInputOff','Keep off','lock-keyhole','primary small',c.id)}${button('restoreInput','Restore previous rules','shield-alert','small',c.id)}</div></div></div>`
+}
 function clients(){
   return `<div class="bar space"><h2>Saved connections <span class="tag">${state.clients.length}</span></h2>${add()}</div>${webStatus()}`+
-  (state.clients.length?state.clients.map(c=>`<section class="panel pad connection"><div class="bar"><div class="item-title"><span class="item-icon">${icon('plug')}</span><div><h2>${esc(c.name)}</h2><small>${c.last?'Last request '+stamp(c.last):'No authenticated requests yet'}</small></div></div><div class="buttons"><span class="tag ${hasAccess(c)&&c.whole?'ask':''}">${!hasAccess(c)?'No file access':c.whole?'Whole computer':'Selected folders'}</span>${button('edit','Edit access','sliders-horizontal','small',c.id)}</div></div><div class="connection-rules">${summary(c)||'<p>No folders assigned</p>'}</div>${trustPanel(c)}<div class="connection-footer">${options(c)}${button('duration',c.expiresAt?'Expires '+stamp(c.expiresAt):'Set time limit','clock-3','small',c.id)}${button('revoke','Revoke','unplug','danger text small',c.id)}</div></section>`).join(''):empty('plug','No connections yet','Create a connection to choose folders and set file permissions.'))
+  (state.clients.length?state.clients.map(c=>`<section class="panel pad connection"><div class="bar"><div class="item-title"><span class="item-icon">${icon('plug')}</span><div><h2>${esc(c.name)}</h2><small>${c.last?'Last request '+stamp(c.last):'No authenticated requests yet'}</small></div></div><div class="buttons"><span class="tag ${hasAccess(c)&&c.whole?'ask':''}">${!hasAccess(c)?'No file access':c.whole?'Whole computer':'Selected folders'}</span>${button('edit','Edit access','sliders-horizontal','small',c.id)}</div></div>${inputReviewWarning(c)}<div class="connection-rules">${summary(c)||'<p>No folders assigned</p>'}</div>${trustPanel(c)}<div class="connection-footer">${options(c)}${button('duration',c.expiresAt?'Expires '+stamp(c.expiresAt):'Set time limit','clock-3','small',c.id)}${button('revoke','Revoke','unplug','danger text small',c.id)}</div></section>`).join(''):empty('plug','No connections yet','Create a connection to choose folders and set file permissions.'))
 }
 function options(c){
  if(!hasAccess(c))return `<div class="warn"><div><strong>No file access.</strong> Enable Read only in one click or edit permissions before connecting.</div>${Object.keys(c.rules).length?button('quickRead','Enable Read only','eye','primary small',c.id):button('edit','Edit access','sliders-horizontal','primary small',c.id)}</div>`
@@ -443,6 +460,14 @@ function overview(){
  const pending=state.pending.length
  const publicURL=permanent()?state.origin+'/mcp':null
  const readyTemp=state.web?.phase==='ready'
+ const pendingInputReview=state.clients.filter(c=>c.inputReview===true)
+ const inputReviewBanner=pendingInputReview.length
+  ?`<div class="warn" role="alert" id="input-review-banner">${icon('shield-alert')}<div><strong>Desktop input review required</strong><br>Mouse and keyboard control is paused for ${esc(pendingInputReview.map(c=>c.name).join(', '))}. Review to keep it off or restore previous rules.</div>${button('nav','Review in Connections','arrow-right','small','clients')}</div>`
+  :''
+ const shortcut=typeof state.emergencyShortcut==='string'&&state.emergencyShortcut.trim()?state.emergencyShortcut.trim():''
+ const emergencyRow=shortcut
+  ?`<div class="route" id="emergency-pause">${icon('shield-alert')}<div><h3>Emergency pause</h3><p>Press <code class="inline">${esc(shortcut)}</code> to pause sharing and stop the temporary link.</p></div><span class="tag outcome">Ready</span></div>`
+  :`<div class="route" id="emergency-pause">${icon('shield-alert')}<div><h3>Emergency pause</h3><p>Global shortcut unavailable on this system. Use Pause sharing in PC Use to block new requests.</p></div><span class="tag muted">Unavailable</span></div>`
  const stats=[
    ['clipboard-check',pending,'Pending approvals','requests'],
    ['plug',state.clients.length,'Saved connections','clients'],
@@ -458,6 +483,7 @@ function overview(){
     <div class="trace far"></div><div class="relay"><span>${icon('monitor')}</span><b>This PC</b></div>
    </div>
   </section>
+  ${inputReviewBanner}
   ${roadmap()}
   <section class="stats" aria-label="At a glance">${stats.map(([symbol,value,label,id])=>`<button type="button" class="stat" data-act="nav" data-id="${id}"><span class="item-icon ${id==='requests'&&value?'ask':''}">${icon(symbol)}</span><span class="stat-copy"><small>${label}</small><strong>${value}</strong></span>${icon('chevron-right')}</button>`).join('')}</section>
   <div class="dashboard-grid"><section class="panel activity-panel"><div class="section-heading"><h2>Recent activity</h2>${button('nav','View all','arrow-right','text small','history')}</div>${history(4)}</section>
@@ -465,6 +491,7 @@ function overview(){
   <div class="route">${icon('monitor')}<div><h3>Local server</h3><p>${state.local?esc(state.local+'/mcp'):'Not listening'}</p></div><span class="tag ${state.local?'outcome':'denied'}">${state.local?'Online':'Offline'}</span></div>
  <div class="route">${icon('link-2')}<div><h3>External connection</h3><p>${publicURL?esc(publicURL):'Not configured'}</p></div></div>
  <div class="route">${icon('globe')}<div><h3>Temporary connection</h3><p>${readyTemp?esc(state.web.origin+'/mcp'):'Not running'}</p></div></div>
+ ${emergencyRow}
   </section></div>`
 }
 function connectionMethods(){
@@ -914,6 +941,15 @@ async function sync(full=true){
  if(draft.id&&!state.clients.some(c=>c.id===draft.id)||!draft.whole&&Object.keys(draft.rules).some(id=>!state.folders.some(w=>w.id===id))){
   reset();modal.close();full=true
  }
+ if(draft.inputReview){
+  const reviewed=state.clients.find(c=>c.id===draft.id&&!c.inputReview)
+  if(reviewed){
+   const previousPage=page
+   editClient(reviewed)
+   page=previousPage
+   full=true
+  }
+ }
  if(!full&&page==='history'){chrome();$('#matches').innerHTML=history(1000,filterText)}
  else if(full||['requests','overview','clients','folders'].includes(page))draw()
  else if(page==='setup'){
@@ -1038,7 +1074,7 @@ document.addEventListener('change',e=>{
   rule[e.target.name]=e.target.value
   $('#counts').innerHTML=counts()
  }
- if(e.target.id==='confirm'&&e.target.checked){
+ if((e.target.id==='confirm'||e.target.id==='confirmInputRestore')&&e.target.checked){
   e.target.removeAttribute('aria-invalid')
   modal.querySelector('.problem').textContent=''
  }
@@ -1067,6 +1103,21 @@ document.addEventListener('click',async e=>{
   await invoke('startTrust',{id,tools,minutes:Number($('#trustDuration').value)})
   modal.close();await sync();notice(state.paused?'Trust set. Sharing is still paused.':'Trusted session started.');return}
  case 'endTrust':await invoke('endTrust');await sync();notice('Session ended. Saved permissions apply.');return
+ case 'keepInputOff':await invoke('reviewInput',{id,restore:false});await sync();notice('Desktop input kept off.');return
+ case 'restoreInput':{
+  const target=state.clients.find(c=>c.id===id)
+  if(!target)throw Error('Connection no longer exists.')
+  if(Object.values(target.rules).some(r=>r.input==='allow')){
+   return show('Restore desktop input for '+target.name,`<div class="warn"><div><strong>System-wide automatic input</strong><p>Restoring previous rules re-enables OS mouse and keyboard control without per-action prompts whenever sharing is on. External native apps cannot be targeted individually; use Browser automation for isolated PC Use browser windows.</p></div></div><label class="check"><input type="checkbox" id="confirmInputRestore">I understand and want to restore system-wide automatic desktop input for ${esc(target.name)}.</label>`,'Restore previous rules','confirmRestoreInput',target.id)
+  }
+  await invoke('reviewInput',{id,restore:true});await sync();notice('Previous desktop input rules restored.');return}
+ case 'confirmRestoreInput':{
+  if(!$('#confirmInputRestore')?.checked){
+   $('#confirmInputRestore')?.setAttribute('aria-invalid','true')
+   $('#confirmInputRestore')?.focus()
+   throw Error('Confirm system-wide automatic desktop input to continue.')
+  }
+  await invoke('reviewInput',{id,restore:true});modal.close();await sync();notice('Previous desktop input rules restored.');return}
  case 'duration':return show('Limit access time','<p>At expiry, PC Use stops active sessions and turns off every permission for this connection.</p><label class="field">Duration<select id="duration"><option value="15">15 minutes</option><option value="60">1 hour</option><option value="480">8 hours</option><option value="0">No time limit</option></select></label>','Apply','setDuration',id)
  case 'setDuration':await invoke('limitAccess',{id,minutes:Number($('#duration').value)});modal.close();await sync();return
  case 'stopSchedule':{

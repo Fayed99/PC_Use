@@ -1,8 +1,10 @@
-const {app,BrowserWindow,ipcMain,dialog,shell}=require('electron')
+const {app,BrowserWindow,ipcMain,dialog,shell,globalShortcut}=require('electron')
 const fs=require('node:fs'),path=require('node:path'),exec=require('node:util').promisify(require('node:child_process').execFile)
 const {Control}=require('./control.cjs'),{workspace,available,block}=require('./files.cjs'),{start}=require('./server.cjs')
 const {QuickTunnel,verify}=require('./tunnel.cjs')
 const {detectCapabilities,refreshCapabilities}=require('./capabilities.cjs')
+const {registerEmergency,stopSharing,dispatchInput}=require('./emergency.cjs')
+let emergency
 let win,c,service,config,status='',volumes=[],timer,tunnel,updateInfo={current:require('./package.json').version,available:false}
 function binDir(){
  const platform=({darwin:'mac',win32:'win'})[process.platform]||process.platform
@@ -121,7 +123,7 @@ const checks=new WeakMap()
    w.available=await checks.get(w)
   })
  ])
-  return {...c.data,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
+  return {...c.data,emergencyShortcut:emergency?.label??null,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
 }
 async function handle(e,cmd,p){
  if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Desktop access only')
@@ -131,6 +133,11 @@ async function handle(e,cmd,p){
   const caps=await refreshCapabilities({electron:require('electron'),binDir:binDir()})
   changed()
   return caps
+ }
+ case 'reviewInput':{
+  c.reviewInput(p)
+  if(status)throw Error(status)
+  return
  }
  case 'startTrust':return c.startTrust(p)
  case 'endTrust':return c.endTrust(p)
@@ -220,21 +227,17 @@ else{
  const data=fs.existsSync(filename)?JSON.parse(fs.readFileSync(filename,'utf8')):undefined
   c=new Control(data,notify,process.platform==='linux'?undefined:p=>shell.trashItem(p));config=filename
   c.expire()
-  c.desktopInput=async r=>{
-   const direct=['move','click','scroll','drag','type','shortcut'].includes(r.args.action)
-   if(direct)win.hide()
-   try{
-    if(direct)await new Promise(resolve=>setTimeout(resolve,600))
-    if(r.cancelled)throw Error('Permissions changed')
-    return await require('./input.cjs').input(r.args)
-   }finally{if(direct&&!win.isDestroyed())win.showInactive()}
-  }
+  c.desktopInput=r=>dispatchInput(win,r)
   tunnel=new QuickTunnel(c,path.join(binDir(),process.platform==='win32'?'cloudflared.exe':'cloudflared'),changed)
  registrationsFile=path.join(dir,'oauth-clients.json')
  volumes=await discover().catch(()=>[])
  await listen()
  win=new BrowserWindow({width:1180,height:900,minWidth:860,minHeight:660,icon:path.join(__dirname,'ui/icon.png'),backgroundColor:'#111218',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}})
  win.setMenu(null)
+ // Disposable desktop tests must never take over the owner's global shortcut.
+ if(!app.commandLine.hasSwitch('ephemeral-port')){
+  emergency=registerEmergency(globalShortcut,()=>stopSharing(c,tunnel,win))
+ }
  win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
  win.webContents.on('will-navigate',e=>e.preventDefault())
  win.webContents.on('render-process-gone',()=>{c.pause(true);tunnel.stop()})
@@ -248,5 +251,5 @@ else{
  if(!app.commandLine.hasSwitch('ephemeral-port'))setTimeout(()=>checkUpdate().catch(()=>{}),5000).unref()
  }).catch(e=>{dialog.showErrorBox('PC Use could not start',e.message);app.quit()})
  app.on('window-all-closed',()=>app.quit())
- app.on('before-quit',()=>{c?.clear();tunnel?.stop();service?.close()})
+ app.on('before-quit',()=>{emergency?.dispose();c?.clear();tunnel?.stop();service?.close()})
 }

@@ -28,10 +28,16 @@ function normalizeLimits(raw){
 }
 function label(s){if(typeof s!=='string'||!s.trim()||s.length>64)throw Error('Choose a name up to 64 characters.');return s.trim()}
 function overlap(a,b){const r=path.relative(a.normalize().toLowerCase(),b.normalize().toLowerCase());return !r||(!r.startsWith('..'+path.sep)&&r!=='..'&&!path.isAbsolute(r))}
+const hasEnabledInput=rules=>Object.values(rules||{}).some(rule=>rule&&(rule.input==='ask'||rule.input==='allow'))
+function syncInputReview(client){
+ if(client.inputReviewed!==true&&hasEnabledInput(client.rules))client.inputReview=true
+ else delete client.inputReview
+}
 class Control{
  constructor(data,notify=()=>{},trash){
  this.data=data||{folders:[],clients:[],log:[],origin:''}
  this.notify=notify;this.trash=trash;this.paused=true;this.queue=new Map();this.done=new Map()
+ for(const client of this.data.clients)syncInputReview(client)
  // An interrupted dispatch may have reached the OS before the app exited.
  for(const entry of this.data.log)if(entry.inputDetail){
   if(entry.outcome==='Started')entry.outcome='Outcome unknown'
@@ -52,7 +58,7 @@ class Control{
  if(whole&&confirmed!==true)throw Error('Confirm whole computer access first.')
  const old=this.data.clients.find(c=>c.id===id)
  if(id&&!old)throw Error('Connection no longer exists.')
-  const next={expiresAt:old?.expiresAt,id:id||randomUUID(),name:label(name),rules:{},whole,volumes:[],last:old?.last}
+  const next={expiresAt:old?.expiresAt,id:id||randomUUID(),name:label(name),rules:{},whole,volumes:[],last:old?.last,inputReviewed:true}
   if(this.data.clients.some(c=>c.id!==next.id&&c.name.toLowerCase()===next.name.toLowerCase()))throw Error('That connection already exists. Use Connections → Edit access to change it.')
  const folders=whole?volumes:this.data.folders.filter(w=>Object.hasOwn(rules,w.id))
  if(!folders.length||(!whole&&folders.length!==Object.keys(rules).length))throw Error('Select available folders again.')
@@ -68,14 +74,28 @@ class Control{
   return [op,['allow','ask'].includes(v)?v:'off']
  }))
  }
+ if(old?.inputReview&&hasEnabledInput(next.rules))throw Error('Review keyboard and mouse control before enabling input.')
   this.clear(next.id)
  for(const w of folders)for(const op of sensitiveTools){
   if(next.rules[w.id][op]==='allow'&&old?.rules[w.id]?.[op]!=='allow'){
    this.log({client:next.name,workspace:w.name,op,args:{}},'Automatic access granted',false)
   }
  }
- if(old)Object.assign(old,next);else this.data.clients.push(next)
+ if(old){Object.assign(old,next);delete old.inputReview}else this.data.clients.push(next)
   this.notify();return next
+ }
+ reviewInput({id,restore}={}){
+  if(typeof restore!=='boolean')throw Error('Choose whether to keep keyboard and mouse control off or restore it.')
+  this.expire()
+  const client=this.client(id)
+  if(!client.inputReview)throw Error('No desktop input review is pending. Refresh Connections.')
+  this.clear(id)
+  if(!restore)for(const rule of Object.values(client.rules))if(rule&&typeof rule==='object')rule.input='off'
+  client.inputReviewed=true
+  delete client.inputReview
+  this.log({client:client.name,workspace:'All',op:'input',args:{}},restore?'Input access restored after review':'Input access turned off after review',false)
+  this.notify()
+  return client
  }
  restrict(id){
   const client=this.client(id)
@@ -83,6 +103,7 @@ class Control{
   // Drop the saved grant before the picker opens, even if the edit is abandoned.
   this.clear(id)
   Object.assign(client,{whole:false,volumes:[],rules:{}})
+  syncInputReview(client)
   this.notify()
  }
  clear(id,channel){
@@ -106,7 +127,7 @@ class Control{
  }
  remove(id){this.backups=this.backups.filter(b=>b.w.id!==id);this.data.folders=this.data.folders.filter(w=>w.id!==id)
  this.epoch++
- for(const c of this.data.clients)if(c.rules[id]){delete c.rules[id];this.clear(c.id)}
+ for(const c of this.data.clients)if(c.rules[id]){delete c.rules[id];syncInputReview(c);this.clear(c.id)}
  this.notify()}
  revoke(id){this.clear(id);this.data.clients=this.data.clients.filter(c=>c.id!==id);this.notify()}
  pause(value){this.paused=value;if(value)this.clear();this.notify()}
@@ -117,7 +138,7 @@ class Control{
  if(this.paused)throw Error('Sharing paused: the owner has paused PC Use on their computer. Ask them to choose Resume sharing, then try again.')
  const c=this.client(id)
  if(c.expiresAt&&c.expiresAt<=Date.now())throw Error('Temporary access expired')
- return (c.whole?c.volumes:this.data.folders).filter(w=>c.rules[w.id]&&Object.values(c.rules[w.id]).some(v=>v!=='off'))
+ return (c.whole?c.volumes:this.data.folders).filter(w=>c.rules[w.id]&&Object.entries(c.rules[w.id]).some(([op,v])=>v!=='off'&&!(op==='input'&&c.inputReview)))
  }
  log(r,outcome,notify=true){
  if(r.completedDuringChange)outcome='Completed during policy change'
@@ -143,6 +164,7 @@ class Control{
   if(![0,15,60,480].includes(minutes))throw Error('Invalid duration')
   if(!Array.isArray(tools)||!tools.length)throw Error('Choose at least one tool.')
   for(const [folder,op] of tools){
+   if(op==='input'&&client.inputReview)throw Error('Review keyboard and mouse control before trusting it.')
    if(!operations.includes(op)||client.rules[folder]?.[op]!=='ask')throw Error('Only tools set to Ask every time can be trusted.')
   }
   const until=minutes?Date.now()+minutes*60000:null
@@ -159,6 +181,7 @@ class Control{
   this.notify()
  }
  permission(client,folder,op){
+  if(op==='input'&&client.inputReview)return 'off'
   const value=client.rules[folder]?.[op]
   if(value!=='ask')return value
   const grant=this.trust.get(client.id)
@@ -177,6 +200,7 @@ class Control{
   this.clear(client.id)
   for(const rule of Object.values(client.rules))for(const op of Object.keys(rule))rule[op]='off'
   delete client.expiresAt
+  syncInputReview(client)
   this.log({client:client.name,workspace:'All',op:'Temporary access',args:{}},'Expired')
  }
  for(const [k,r] of this.queue)if(r.expires<=Date.now()){this.queue.delete(k);this.finish(k,r,{error:'Timed out'});this.log(r,'Timed out')}
@@ -338,6 +362,7 @@ class Control{
   this.log(r,'Started')
   if(r.cancelled||this.paused)throw Error('Sharing paused before input')
  }
+ if(r.op==='input')r.abort=new AbortController()
  const out=['find_files','semantic_search'].includes(r.op)?await require('./search.cjs').search(r,this.limits())
   :r.op==='snapshot'?await this.snapshot(r)
   :r.op==='schedule'?this.automations.add(scopeOf(r),r.args)

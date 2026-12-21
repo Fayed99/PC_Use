@@ -163,8 +163,28 @@ function getSession(deps = {}) {
   throw Error('No active graphical display session (X11 or Wayland) detected.')
 }
 
+function makeAbortError() {
+  return Object.assign(Error('Input action aborted.'), { name: 'AbortError', code: 'ABORT_ERR' })
+}
+
+function isAbortError(err, signal) {
+  return Boolean(
+    (signal && signal.aborted) ||
+    (err && (err.name === 'AbortError' || err.code === 'ABORT_ERR'))
+  )
+}
+
+function throwIfAborted(signal) {
+  if (signal && signal.aborted) {
+    throw makeAbortError()
+  }
+}
+
 function defaultRunFile(file, args, options = {}) {
   return new Promise((resolve, reject) => {
+    if (options.signal && options.signal.aborted) {
+      return reject(makeAbortError())
+    }
     try {
       execFile(
         file,
@@ -172,6 +192,7 @@ function defaultRunFile(file, args, options = {}) {
         {
           timeout: options.timeout ?? CMD_TIMEOUT_MS,
           maxBuffer: options.maxBuffer ?? CMD_MAX_BUFFER,
+          signal: options.signal,
           windowsHide: true,
           encoding: 'utf8',
         },
@@ -189,19 +210,30 @@ function defaultRunFile(file, args, options = {}) {
   })
 }
 
-function defaultSpawnDetached(binary) {
+function defaultSpawnDetached(binary, options = {}) {
   return new Promise((resolve, reject) => {
+    const signal = options.signal
+    if (signal && signal.aborted) {
+      return reject(makeAbortError())
+    }
     let settled = false
+    let child = null
+    const onAbort = () => {
+      try { if (child && child.pid) child.kill('SIGKILL') } catch {}
+      finish(makeAbortError())
+    }
     const finish = (err, res) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
+      if (signal) signal.removeEventListener('abort', onAbort)
       if (err) reject(err)
       else resolve(res)
     }
+    if (signal) signal.addEventListener('abort', onAbort, { once: true })
     const timer = setTimeout(() => finish(Error(`Timed out launching ${binary}.`)), LAUNCH_TIMEOUT_MS)
     try {
-      const child = spawn(binary, [], {
+      child = spawn(binary, [], {
         detached: true,
         stdio: 'ignore',
         shell: false,
@@ -218,10 +250,15 @@ function defaultSpawnDetached(binary) {
   })
 }
 
-async function execUtility(run, bin, args, missingHint) {
+async function execUtility(run, bin, args, missingHint, options = {}) {
+  const signal = options.signal
+  throwIfAborted(signal)
   try {
-    return await run(bin, args)
+    return await run(bin, args, signal ? { signal } : {})
   } catch (err) {
+    if (isAbortError(err, signal)) {
+      throw makeAbortError()
+    }
     if (err && err.code === 'ENOENT') {
       throw Error(missingHint || `Required native utility "${bin}" is not installed.`)
     }
@@ -248,15 +285,16 @@ function collectSwayWindows(node, out) {
   }
 }
 
-async function handleX11(args, run) {
+async function handleX11(args, run, signal) {
   const { action } = args
   const hint = 'X11 input control requires xdotool, which is not installed.'
+  const opts = { signal }
 
   switch (action) {
     case 'move': {
       const x = validateCoord(args.x, 'x')
       const y = validateCoord(args.y, 'y')
-      await execUtility(run, 'xdotool', ['mousemove', '--sync', '--', String(x), String(y)], hint)
+      await execUtility(run, 'xdotool', ['mousemove', '--sync', '--', String(x), String(y)], hint, opts)
       return { ok: true, action, x, y }
     }
     case 'click': {
@@ -265,9 +303,9 @@ async function handleX11(args, run) {
       if (hasCoords) {
         const x = validateCoord(args.x, 'x')
         const y = validateCoord(args.y, 'y')
-        await execUtility(run, 'xdotool', ['mousemove', '--sync', '--', String(x), String(y)], hint)
+        await execUtility(run, 'xdotool', ['mousemove', '--sync', '--', String(x), String(y)], hint, opts)
       }
-      await execUtility(run, 'xdotool', ['click', '--', BUTTON_X11[button]], hint)
+      await execUtility(run, 'xdotool', ['click', '--', BUTTON_X11[button]], hint, opts)
       return { ok: true, action, button }
     }
     case 'scroll': {
@@ -276,11 +314,11 @@ async function handleX11(args, run) {
       if (hasCoords) {
         const x = validateCoord(args.x, 'x')
         const y = validateCoord(args.y, 'y')
-        await execUtility(run, 'xdotool', ['mousemove', '--sync', '--', String(x), String(y)], hint)
+        await execUtility(run, 'xdotool', ['mousemove', '--sync', '--', String(x), String(y)], hint, opts)
       }
       const wheelBtn = delta > 0 ? '5' : '4'
       const repeat = String(Math.abs(delta))
-      await execUtility(run, 'xdotool', ['click', '--repeat', repeat, '--delay', '20', '--', wheelBtn], hint)
+      await execUtility(run, 'xdotool', ['click', '--repeat', repeat, '--delay', '20', '--', wheelBtn], hint, opts)
       return { ok: true, action, delta }
     }
     case 'drag': {
@@ -290,35 +328,47 @@ async function handleX11(args, run) {
       const toY = validateCoord(args.toY, 'toY')
       const button = validateButton(args.button)
       const btn = BUTTON_X11[button]
-      await execUtility(
-        run,
-        'xdotool',
-        [
-          'mousemove', '--sync', '--', String(x), String(y),
-          'mousedown', btn,
-          'mousemove', '--sync', '--', String(toX), String(toY),
-          'mouseup', btn,
-        ],
-        hint
-      )
+      throwIfAborted(signal)
+      try {
+        await execUtility(
+          run,
+          'xdotool',
+          [
+            'mousemove', '--sync', '--', String(x), String(y),
+            'mousedown', btn,
+            'mousemove', '--sync', '--', String(toX), String(toY),
+            'mouseup', btn,
+          ],
+          hint,
+          opts
+        )
+      } catch (err) {
+        try {
+          await execUtility(run, 'xdotool', ['mouseup', '--', btn], hint)
+        } catch {
+          // Best-effort release must not mask the original error.
+        }
+        throw err
+      }
       return { ok: true, action, x, y, toX, toY, button }
     }
     case 'type': {
       const text = validateText(args.text)
-      await execUtility(run, 'xdotool', ['type', '--clearmodifiers', '--delay', '12', '--', text], hint)
+      await execUtility(run, 'xdotool', ['type', '--clearmodifiers', '--delay', '12', '--', text], hint, opts)
       return { ok: true, action, length: text.length }
     }
     case 'shortcut': {
       const parsed = validateKeys(args.keys)
       const combo = parsed.map(k => k.x11).join('+')
-      await execUtility(run, 'xdotool', ['key', '--clearmodifiers', '--', combo], hint)
+      await execUtility(run, 'xdotool', ['key', '--clearmodifiers', '--', combo], hint, opts)
       return { ok: true, action, keys: parsed.map(k => k.token) }
     }
     case 'windows': {
       let out = ''
       try {
-        out = await execUtility(run, 'xdotool', ['search', '--onlyvisible', '--name', ''], hint)
+        out = await execUtility(run, 'xdotool', ['search', '--onlyvisible', '--name', ''], hint, opts)
       } catch (err) {
+        if (isAbortError(err, signal)) throw makeAbortError()
         // xdotool search exits with code 1 when no windows match.
         if (!/failed/.test(err.message)) throw err
         return { windows: [] }
@@ -330,10 +380,12 @@ async function handleX11(args, run) {
         .slice(0, MAX_WINDOWS)
       const windows = []
       for (const id of ids) {
+        throwIfAborted(signal)
         try {
-          const title = (await run('xdotool', ['getwindowname', '--', id])).trim()
+          const title = (await run('xdotool', ['getwindowname', '--', id], signal ? { signal } : {})).trim()
           windows.push({ id, title })
-        } catch {
+        } catch (err) {
+          if (isAbortError(err, signal)) throw makeAbortError()
           // Window closed between search and query.
         }
       }
@@ -341,12 +393,12 @@ async function handleX11(args, run) {
     }
     case 'focus': {
       const id = validateWindowId(args.windowId)
-      await execUtility(run, 'xdotool', ['windowactivate', '--sync', '--', id], hint)
+      await execUtility(run, 'xdotool', ['windowactivate', '--sync', '--', id], hint, opts)
       return { ok: true, action, windowId: id }
     }
     case 'close': {
       const id = validateWindowId(args.windowId)
-      await execUtility(run, 'xdotool', ['windowclose', '--', id], hint)
+      await execUtility(run, 'xdotool', ['windowclose', '--', id], hint, opts)
       return { ok: true, action, windowId: id }
     }
     default:
@@ -354,16 +406,17 @@ async function handleX11(args, run) {
   }
 }
 
-async function handleWayland(args, run, env) {
+async function handleWayland(args, run, env, signal) {
   const { action } = args
   const ydotoolHint = 'Wayland pointer control requires ydotool (and user-authorized ydotoold), which is unavailable.'
   const wtypeHint = 'Wayland keyboard input requires wtype, which is not installed.'
+  const opts = { signal }
 
   switch (action) {
     case 'move': {
       const x = validateCoord(args.x, 'x')
       const y = validateCoord(args.y, 'y')
-      await execUtility(run, 'ydotool', ['mousemove', '--absolute', '-x', String(x), '-y', String(y)], ydotoolHint)
+      await execUtility(run, 'ydotool', ['mousemove', '--absolute', '-x', String(x), '-y', String(y)], ydotoolHint, opts)
       return { ok: true, action, x, y }
     }
     case 'click': {
@@ -372,9 +425,9 @@ async function handleWayland(args, run, env) {
       if (hasCoords) {
         const x = validateCoord(args.x, 'x')
         const y = validateCoord(args.y, 'y')
-        await execUtility(run, 'ydotool', ['mousemove', '--absolute', '-x', String(x), '-y', String(y)], ydotoolHint)
+        await execUtility(run, 'ydotool', ['mousemove', '--absolute', '-x', String(x), '-y', String(y)], ydotoolHint, opts)
       }
-      await execUtility(run, 'ydotool', ['click', BUTTON_YDOTOOL[button]], ydotoolHint)
+      await execUtility(run, 'ydotool', ['click', BUTTON_YDOTOOL[button]], ydotoolHint, opts)
       return { ok: true, action, button }
     }
     case 'scroll': {
@@ -383,10 +436,10 @@ async function handleWayland(args, run, env) {
       if (hasCoords) {
         const x = validateCoord(args.x, 'x')
         const y = validateCoord(args.y, 'y')
-        await execUtility(run, 'ydotool', ['mousemove', '--absolute', '-x', String(x), '-y', String(y)], ydotoolHint)
+        await execUtility(run, 'ydotool', ['mousemove', '--absolute', '-x', String(x), '-y', String(y)], ydotoolHint, opts)
       }
       // ydotool wheel: positive is up, negative is down; invert from DOM deltaY convention.
-      await execUtility(run, 'ydotool', ['mousemove', '-w', '--', '0', String(-delta)], ydotoolHint)
+      await execUtility(run, 'ydotool', ['mousemove', '-w', '--', '0', String(-delta)], ydotoolHint, opts)
       return { ok: true, action, delta }
     }
     case 'drag': {
@@ -395,18 +448,32 @@ async function handleWayland(args, run, env) {
       const toX = validateCoord(args.toX, 'toX')
       const toY = validateCoord(args.toY, 'toY')
       const button = validateButton(args.button)
-      await execUtility(run, 'ydotool', ['mousemove', '--absolute', '-x', String(x), '-y', String(y)], ydotoolHint)
-      await execUtility(run, 'ydotool', ['click', BUTTON_YDOTOOL_DOWN[button]], ydotoolHint)
+      await execUtility(run, 'ydotool', ['mousemove', '--absolute', '-x', String(x), '-y', String(y)], ydotoolHint, opts)
+      let held = false
+      let failed = false
       try {
-        await execUtility(run, 'ydotool', ['mousemove', '--absolute', '-x', String(toX), '-y', String(toY)], ydotoolHint)
+        throwIfAborted(signal)
+        held = true
+        await execUtility(run, 'ydotool', ['click', BUTTON_YDOTOOL_DOWN[button]], ydotoolHint, opts)
+        await execUtility(run, 'ydotool', ['mousemove', '--absolute', '-x', String(toX), '-y', String(toY)], ydotoolHint, opts)
+      } catch (err) {
+        failed = true
+        throw err
       } finally {
-        await execUtility(run, 'ydotool', ['click', BUTTON_YDOTOOL_UP[button]], ydotoolHint)
+        if (held) {
+          try {
+            await execUtility(run, 'ydotool', ['click', BUTTON_YDOTOOL_UP[button]], ydotoolHint)
+          } catch (releaseErr) {
+            if (!failed) throw releaseErr
+          }
+        }
       }
+      throwIfAborted(signal)
       return { ok: true, action, x, y, toX, toY, button }
     }
     case 'type': {
       const text = validateText(args.text)
-      await execUtility(run, 'wtype', ['--', text], wtypeHint)
+      await execUtility(run, 'wtype', ['--', text], wtypeHint, opts)
       return { ok: true, action, length: text.length }
     }
     case 'shortcut': {
@@ -420,12 +487,12 @@ async function handleWayland(args, run, env) {
       for (const m of mods) wArgs.push('-M', m)
       for (const k of keys) wArgs.push('-k', k)
       for (const m of [...mods].reverse()) wArgs.push('-m', m)
-      await execUtility(run, 'wtype', wArgs, wtypeHint)
+      await execUtility(run, 'wtype', wArgs, wtypeHint, opts)
       return { ok: true, action, keys: parsed.map(k => k.token) }
     }
     case 'windows': {
       if (env.HYPRLAND_INSTANCE_SIGNATURE) {
-        const out = await execUtility(run, 'hyprctl', ['clients', '-j'], 'hyprctl is not installed.')
+        const out = await execUtility(run, 'hyprctl', ['clients', '-j'], 'hyprctl is not installed.', opts)
         let parsed
         try {
           parsed = JSON.parse(out)
@@ -441,7 +508,7 @@ async function handleWayland(args, run, env) {
         }
       }
       if (env.SWAYSOCK) {
-        const out = await execUtility(run, 'swaymsg', ['-t', 'get_tree'], 'swaymsg is not installed.')
+        const out = await execUtility(run, 'swaymsg', ['-t', 'get_tree'], 'swaymsg is not installed.', opts)
         let tree
         try {
           tree = JSON.parse(out)
@@ -457,12 +524,12 @@ async function handleWayland(args, run, env) {
     case 'focus': {
       const id = validateWindowId(args.windowId)
       if (env.HYPRLAND_INSTANCE_SIGNATURE) {
-        await execUtility(run, 'hyprctl', ['dispatch', 'focuswindow', `address:${id}`], 'hyprctl is not installed.')
+        await execUtility(run, 'hyprctl', ['dispatch', 'focuswindow', `address:${id}`], 'hyprctl is not installed.', opts)
         return { ok: true, action, windowId: id }
       }
       if (env.SWAYSOCK) {
         if (!/^\d+$/.test(id)) throw Error('Invalid Sway windowId: expected numeric container ID.')
-        await execUtility(run, 'swaymsg', [`[con_id=${id}]`, 'focus'], 'swaymsg is not installed.')
+        await execUtility(run, 'swaymsg', [`[con_id=${id}]`, 'focus'], 'swaymsg is not installed.', opts)
         return { ok: true, action, windowId: id }
       }
       throw Error('Wayland window focus requires a supported compositor utility (hyprctl or swaymsg).')
@@ -470,12 +537,12 @@ async function handleWayland(args, run, env) {
     case 'close': {
       const id = validateWindowId(args.windowId)
       if (env.HYPRLAND_INSTANCE_SIGNATURE) {
-        await execUtility(run, 'hyprctl', ['dispatch', 'closewindow', `address:${id}`], 'hyprctl is not installed.')
+        await execUtility(run, 'hyprctl', ['dispatch', 'closewindow', `address:${id}`], 'hyprctl is not installed.', opts)
         return { ok: true, action, windowId: id }
       }
       if (env.SWAYSOCK) {
         if (!/^\d+$/.test(id)) throw Error('Invalid Sway windowId: expected numeric container ID.')
-        await execUtility(run, 'swaymsg', [`[con_id=${id}]`, 'kill'], 'swaymsg is not installed.')
+        await execUtility(run, 'swaymsg', [`[con_id=${id}]`, 'kill'], 'swaymsg is not installed.', opts)
         return { ok: true, action, windowId: id }
       }
       throw Error('Wayland window close requires a supported compositor utility (hyprctl or swaymsg).')
@@ -489,12 +556,15 @@ async function handleLaunch(args, deps = {}) {
   const alias = validateAppAlias(args.app)
   const candidates = APP_ALIASES[alias]
   const spawnApp = deps.spawnApp || defaultSpawnDetached
+  const signal = deps.signal
 
   for (const binary of candidates) {
+    throwIfAborted(signal)
     try {
-      await spawnApp(binary)
+      await spawnApp(binary, signal ? { signal } : {})
       return { ok: true, action: 'launch', app: alias, binary }
     } catch (err) {
+      if (isAbortError(err, signal)) throw makeAbortError()
       if (err && err.code === 'ENOENT') continue
       throw Error(`Failed to launch "${alias}" (${binary}): ${err.message}`)
     }
@@ -511,6 +581,7 @@ async function input(args = {}, deps = {}) {
   }
 
   const session = getSession(deps)
+  throwIfAborted(deps.signal)
   if (args.action === 'launch') {
     return handleLaunch(args, deps)
   }
@@ -519,9 +590,9 @@ async function input(args = {}, deps = {}) {
   const env = deps.env || process.env
 
   if (session === 'x11') {
-    return handleX11(args, run)
+    return handleX11(args, run, deps.signal)
   }
-  return handleWayland(args, run, env)
+  return handleWayland(args, run, env, deps.signal)
 }
 
 // Only summarize explicit tool requests. Never serialize input text, form values,

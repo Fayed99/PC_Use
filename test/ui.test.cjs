@@ -296,3 +296,100 @@ test('Browser only preset clears prior grants across all workspaces in draft, se
   }
  }
 })
+
+test('inputReview shows overview link, keeps pending input off in summary, supports Keep off and confirmed Restore',async()=>{
+ const {window}=parseHTML(fs.readFileSync('ui/index.html','utf8')),document=window.document
+ const folder={id:'abc',name:'Docs',root:'/docs',available:true}
+ const state={
+  folders:[folder],
+  clients:[
+   {id:'c-auto',name:'Auto <bot>',whole:false,inputReview:true,rules:{abc:{browse:'allow',input:'allow'}}},
+   {id:'c-ask',name:'Ask bot',whole:false,inputReview:true,rules:{abc:{input:'ask'}}}
+  ],
+  paused:true,log:[],pending:[],local:'http://127.0.0.1:47663',volumes:[],
+  emergencyShortcut:'Ctrl+Shift+Pause'
+ }
+ const calls=[]
+ const api={async invoke(cmd,p){
+  calls.push({cmd,p})
+  if(cmd==='reviewInput'){
+   const target=state.clients.find(c=>c.id===p.id)
+   if(target){
+    target.inputReview=false
+    if(!p.restore)for(const r of Object.values(target.rules))r.input='off'
+   }
+   return {ok:true}
+  }
+  return structuredClone(state)
+ },onChange(){}}
+ const dialog=document.querySelector('dialog')
+ dialog.showModal=function(){this.open=true}
+ dialog.close=function(){this.open=false}
+ const tick=()=>new Promise(r=>setImmediate(r))
+ const click=async selector=>{const el=document.querySelector(selector);a.ok(el,selector);el.click();await tick()}
+ vm.runInContext(fs.readFileSync('ui/app.js','utf8'),vm.createContext({document,window,api,setTimeout,clearTimeout,structuredClone,console,navigator:{},Intl,URL}))
+ await tick()
+
+ // Overview links to Connections for pending inputReview and displays emergencyShortcut
+ const banner=document.querySelector('#input-review-banner')
+ a.ok(banner,'expected overview input review banner')
+ a.match(banner.textContent,/Auto <bot>/)
+ a.equal(banner.querySelector('bot'),null)
+ const emergency=document.querySelector('#emergency-pause')
+ a.ok(emergency,'expected emergency pause row in overview')
+ a.match(emergency.textContent,/Ctrl\+Shift\+Pause/)
+ a.match(emergency.textContent,/pause sharing/i)
+
+ // Follow overview link to Connections
+ await click('#input-review-banner [data-act="nav"][data-id="clients"]')
+ const cards=[...document.querySelectorAll('.connection')]
+ a.equal(cards.length,2)
+
+ // Pending input must NOT be displayed as enabled under Allowed or Ask every time, while old rule remains visible for review
+ const autoCard=cards[0]
+ const autoWarn=autoCard.querySelector('[data-input-review="c-auto"]')
+ a.ok(autoWarn)
+ const dts=[...autoCard.querySelectorAll('.summary dt')]
+ const allowDd=dts.find(el=>el.className==='allow')?.nextElementSibling?.textContent||''
+ const askDd=dts.find(el=>el.className==='ask'&&el.textContent==='Ask every time')?.nextElementSibling?.textContent||''
+ a.doesNotMatch(allowDd,/Mouse, keyboard and apps/)
+ a.doesNotMatch(askDd,/Mouse, keyboard and apps/)
+ a.match(autoCard.textContent,/Mouse, keyboard and apps/)
+
+ // Ask-only client with inputReview should not be treated as having active access
+ const askCard=cards[1]
+ a.match(askCard.textContent,/No file access/)
+
+ // Keep off calls reviewInput {id, restore:false} and syncs
+ await click('[data-input-review="c-ask"] [data-act="keepInputOff"]')
+ a.deepEqual({...calls.find(c=>c.cmd==='reviewInput')?.p},{id:'c-ask',restore:false})
+ a.equal(document.querySelector('[data-input-review="c-ask"]'),null)
+
+ // Restore previous rules for automatic input requires explicit confirmation
+ await click('[data-input-review="c-auto"] [data-act="restoreInput"]')
+ a.equal(dialog.open,true)
+ a.equal(calls.filter(c=>c.cmd==='reviewInput').length,1)
+ await click('dialog [data-act="confirmRestoreInput"]')
+ a.equal(calls.filter(c=>c.cmd==='reviewInput').length,1)
+ a.equal(document.querySelector('#confirmInputRestore').getAttribute('aria-invalid'),'true')
+ document.querySelector('#confirmInputRestore').checked=true
+ await click('dialog [data-act="confirmRestoreInput"]')
+ a.deepEqual({...calls.filter(c=>c.cmd==='reviewInput').at(-1).p},{id:'c-auto',restore:true})
+ a.equal(document.querySelector('[data-input-review="c-auto"]'),null)
+})
+
+test('overview shows unavailable fallback when emergencyShortcut is null',async()=>{
+ const {window}=parseHTML(fs.readFileSync('ui/index.html','utf8')),document=window.document
+ const state={folders:[],clients:[],paused:true,log:[],pending:[],local:'http://127.0.0.1:47663',volumes:[],emergencyShortcut:null}
+ const api={async invoke(){return structuredClone(state)},onChange(){}}
+ const dialog=document.querySelector('dialog')
+ dialog.showModal=function(){this.open=true}
+ dialog.close=function(){this.open=false}
+ const tick=()=>new Promise(r=>setImmediate(r))
+ vm.runInContext(fs.readFileSync('ui/app.js','utf8'),vm.createContext({document,window,api,setTimeout,clearTimeout,structuredClone,console,navigator:{},Intl,URL}))
+ await tick()
+ const emergency=document.querySelector('#emergency-pause')
+ a.ok(emergency)
+ a.match(emergency.textContent,/unavailable/i)
+ a.match(emergency.textContent,/Pause sharing/i)
+})

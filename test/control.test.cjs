@@ -241,3 +241,113 @@ test('agent input audit is saved before dispatch and tracks outcomes without rec
  assert.equal(disk.log[0].outcome,'Blocked')
  assert.equal(disk.log[0].inputDetail,'Shortcut · Ctrl + V')
 })
+
+test('legacy saved input connections require review, enforce input off, and support reviewInput',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pc-review-'))
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+ fs.writeFileSync(dir+'/note','hello')
+ const seed=new Control()
+ const w=await seed.add(dir,'Desk')
+ const legacyAsk={id:'legacy-ask',name:'LegacyAsk',whole:false,volumes:[],rules:{[w.id]:{input:'ask',read:'allow',execute_command:'ask'}}}
+ const legacyAllow={id:'legacy-allow',name:'LegacyAllow',whole:false,volumes:[],rules:{[w.id]:{input:'allow'}}}
+ const legacyOff={id:'legacy-off',name:'LegacyOff',whole:false,volumes:[],rules:{[w.id]:{input:'off',read:'allow'}}}
+ const legacyExpired={id:'legacy-exp',name:'LegacyExp',whole:false,volumes:[],expiresAt:Date.now()-1000,rules:{[w.id]:{input:'allow',read:'allow'}}}
+ let notifications=0,disk
+ const c=new Control({folders:[w],clients:[legacyAsk,legacyAllow,legacyOff,legacyExpired],log:[],origin:''},()=>{
+  notifications++
+  disk=JSON.parse(JSON.stringify(c.data))
+ })
+ c.pause(false)
+
+ // Legacy connections with input ask/allow expose inputReview=true and retain rules for review
+ const askClient=c.client('legacy-ask'),allowClient=c.client('legacy-allow'),offClient=c.client('legacy-off')
+ assert.equal(askClient.inputReview,true)
+ assert.equal(askClient.rules[w.id].input,'ask')
+ assert.equal(allowClient.inputReview,true)
+ assert.equal(allowClient.rules[w.id].input,'allow')
+ assert.equal(Boolean(offClient.inputReview),false)
+
+ // Input is enforced off (including trust and calls), while unrelated tools stay usable
+ assert.equal(c.permission(askClient,w.id,'input'),'off')
+ assert.equal(c.permission(allowClient,w.id,'input'),'off')
+ assert.deepEqual(c.locations('legacy-allow'),[])
+ assert.throws(()=>c.startTrust({id:'legacy-ask',minutes:15,tools:[[w.id,'input']]}))
+ await assert.rejects(c.call('legacy-ask','input',{workspace:w.id,action:'click',x:1,y:1},'local'),/Permission denied/)
+ await assert.rejects(c.call('legacy-allow','input',{workspace:w.id,action:'click',x:1,y:1},'local'),/Workspace denied|Permission denied/)
+ assert.equal((await c.call('legacy-ask','read',{workspace:w.id,path:'note'},'local')).text,'hello')
+ c.startTrust({id:'legacy-ask',minutes:15,tools:[[w.id,'execute_command']]})
+ assert.equal(c.trust.has('legacy-ask'),true)
+
+ // Normal editor saves cannot bypass pending review by saving enabled input
+ const beforeNotify=notifications
+ await assert.rejects(c.save({id:'legacy-ask',name:'LegacyAsk',rules:{[w.id]:{input:'ask',read:'allow'}}}),/review/i)
+ await assert.rejects(c.save({id:'legacy-ask',name:'LegacyAsk',confirmAutomatic:true,rules:{[w.id]:{input:'allow',read:'allow'}}}),/review/i)
+ assert.equal(askClient.inputReview,true)
+ assert.equal(notifications,beforeNotify)
+
+ // Non-boolean restore is rejected
+ assert.throws(()=>c.reviewInput({id:'legacy-ask',restore:'yes'}))
+
+ // reviewInput({restore:true}) restores prior rules, sets inputReviewed=true, clears trust, logs and persists
+ c.reviewInput({id:'legacy-ask',restore:true})
+ assert.equal(askClient.inputReviewed,true)
+ assert.equal(Boolean(askClient.inputReview),false)
+ assert.equal(askClient.rules[w.id].input,'ask')
+ assert.equal(c.trust.has('legacy-ask'),false)
+ assert.equal(c.permission(askClient,w.id,'input'),'ask')
+ assert.ok(c.data.log.some(e=>e.client==='LegacyAsk'&&e.op==='input'))
+ assert.equal(disk.clients.find(x=>x.id==='legacy-ask').inputReviewed,true)
+ c.startTrust({id:'legacy-ask',minutes:15,tools:[[w.id,'input']]})
+ assert.equal(c.permission(askClient,w.id,'input'),'allow')
+ const reloaded=new Control(structuredClone(disk))
+ assert.equal(Boolean(reloaded.client('legacy-ask').inputReview),false)
+
+ // reviewInput({restore:false}) turns all input rules off, sets inputReviewed=true, clears review and persists
+ c.reviewInput({id:'legacy-allow',restore:false})
+ assert.equal(allowClient.inputReviewed,true)
+ assert.equal(Boolean(allowClient.inputReview),false)
+ assert.equal(allowClient.rules[w.id].input,'off')
+ assert.equal(c.permission(allowClient,w.id,'input'),'off')
+ await assert.rejects(c.call('legacy-allow','input',{workspace:w.id,action:'click',x:1,y:1},'local'),/Workspace denied|Permission denied/)
+
+ // reviewInput({restore:true}) must not revive expired permissions
+ assert.throws(()=>c.reviewInput({id:'legacy-exp',restore:true}),/pending/i)
+ const expClient=c.client('legacy-exp')
+ assert.throws(()=>c.reviewInput({id:'legacy-ask',restore:false}),/pending/i)
+ assert.equal(askClient.rules[w.id].input,'ask')
+ assert.equal(Boolean(expClient.inputReview),false)
+ assert.equal(expClient.rules[w.id].input,'off')
+ assert.equal(expClient.rules[w.id].read,'off')
+
+ // Normal editor save allows saving input off on a pending-review client, and new clients are reviewed
+ const legacySaveOff={id:'legacy-save-off',name:'LegacySaveOff',whole:false,volumes:[],rules:{[w.id]:{input:'allow',read:'allow'}}}
+ const c2=new Control({folders:[w],clients:[legacySaveOff],log:[],origin:''})
+ assert.equal(c2.client('legacy-save-off').inputReview,true)
+ await c2.save({id:'legacy-save-off',name:'LegacySaveOff',rules:{[w.id]:{input:'off',read:'allow'}}})
+ assert.equal(c2.client('legacy-save-off').inputReviewed,true)
+ assert.equal(Boolean(c2.client('legacy-save-off').inputReview),false)
+ assert.equal(c2.client('legacy-save-off').rules[w.id].input,'off')
+ const created=await c2.save({name:'FreshClient',rules:{[w.id]:{input:'ask'}}})
+ assert.equal(created.inputReviewed,true)
+ assert.equal(Boolean(created.inputReview),false)
+})
+
+test('run attaches AbortController before desktopInput so clear interrupts in-flight input',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pc-input-abort-'))
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+ const c=new Control()
+ const w=await c.add(dir,'Desk')
+ const {id}=await c.save({name:'Runner',confirmAutomatic:true,rules:{[w.id]:{input:'allow'}}})
+ c.pause(false)
+ let capturedSignal,aborted=false
+ c.desktopInput=r=>new Promise((resolve,reject)=>{
+  assert.ok(r.abort instanceof AbortController)
+  capturedSignal=r.abort.signal
+  assert.equal(capturedSignal.aborted,false)
+  capturedSignal.addEventListener('abort',()=>{aborted=true;reject(Error('Aborted'))},{once:true})
+  c.clear(id)
+ })
+ await assert.rejects(c.call(id,'input',{workspace:w.id,action:'click',x:10,y:20},'local'),/Aborted/)
+ assert.equal(aborted,true)
+ assert.equal(capturedSignal.aborted,true)
+})

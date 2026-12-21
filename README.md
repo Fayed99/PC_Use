@@ -104,6 +104,12 @@ Open **System & tasks → Feature compatibility** to check this computer’s pre
 
 Each connection has its own folder rules. Choose **Off**, **Ask every time** or **Allow** for each available action. For a first edit, set **Modify** to **Ask every time**. Open **Approvals** to compare the current text with the proposed change.
 
+### 🛑 Emergency pause
+
+Check **Overview → Emergency pause** before sharing. When available, press **Ctrl+Shift+F12** to pause all connections and stop the built-in temporary link. If the shortcut is unavailable, use **Pause sharing** in PC Use. Stop external tunnels separately.
+
+Upgrading with existing mouse or keyboard access? Open **Connections** and choose **Keep off** or **Restore previous rules** for each affected connection. Desktop input stays blocked until you choose. Restoring automatic control requires an extra confirmation because input can affect any app.
+
 ### ⏱️ Work without repeated approvals
 
 - **For one session**, go to **Connections → Trusted session**. Check the tools and folders you need, then choose 15 minutes, one hour, eight hours or until sharing pauses. Only actions set to **Ask every time** appear here.

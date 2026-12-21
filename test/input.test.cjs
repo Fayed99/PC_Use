@@ -225,3 +225,200 @@ test('agent input summaries distinguish pointer actions and shortcuts without co
  a.equal(auditInput('browser',{action:'click',selector:'Secret'}),'Browser click')
  a.equal(auditInput('terminal_input',{input:'Secret'}),'Terminal input · 6 characters hidden')
 })
+
+test('pre-aborted signal rejects immediately before invoking any helper or launch', async () => {
+  const { calls, runFile } = makeRecorder()
+  const ac = new AbortController()
+  ac.abort()
+
+  await a.rejects(
+    input({ action: 'move', x: 10, y: 20 }, { platform: 'linux', env: X11_ENV, runFile, signal: ac.signal }),
+    /aborted/i
+  )
+  await a.rejects(
+    input({ action: 'type', text: 'hi' }, { platform: 'linux', env: WAYLAND_ENV, runFile, signal: ac.signal }),
+    /aborted/i
+  )
+  let spawned = false
+  await a.rejects(
+    input(
+      { action: 'launch', app: 'browser' },
+      { platform: 'linux', env: X11_ENV, spawnApp: async () => { spawned = true }, signal: ac.signal }
+    ),
+    /aborted/i
+  )
+  a.equal(calls.length, 0)
+  a.equal(spawned, false)
+})
+
+test('abort stops multi-step X11, Wayland, and launch actions and forwards signal to helpers', async () => {
+  // X11 click with coords: abort during mousemove prevents click step
+  const ac1 = new AbortController()
+  const x11Calls = []
+  await a.rejects(
+    input(
+      { action: 'click', x: 10, y: 20, button: 'left' },
+      {
+        platform: 'linux',
+        env: X11_ENV,
+        signal: ac1.signal,
+        runFile: async (bin, args, opts) => {
+          x11Calls.push({ bin, args, signal: opts?.signal })
+          ac1.abort()
+          return ''
+        },
+      }
+    ),
+    /aborted/i
+  )
+  a.equal(x11Calls.length, 1)
+  a.equal(x11Calls[0].args[0], 'mousemove')
+  a.equal(x11Calls[0].signal, ac1.signal)
+
+  // X11 windows: abort after first getwindowname stops querying remaining windows
+  const ac2 = new AbortController()
+  const winCalls = []
+  await a.rejects(
+    input(
+      { action: 'windows' },
+      {
+        platform: 'linux',
+        env: X11_ENV,
+        signal: ac2.signal,
+        runFile: async (bin, args, opts) => {
+          winCalls.push({ bin, args, signal: opts?.signal })
+          if (args[0] === 'search') return '1001\n1002\n1003\n'
+          if (args[0] === 'getwindowname') {
+            ac2.abort()
+            return 'First\n'
+          }
+          return ''
+        },
+      }
+    ),
+    /aborted/i
+  )
+  a.equal(winCalls.length, 2)
+  a.equal(winCalls[1].args[2], '1001')
+
+  // Wayland scroll with coords: abort during mousemove prevents wheel scroll
+  const ac3 = new AbortController()
+  const wlCalls = []
+  await a.rejects(
+    input(
+      { action: 'scroll', x: 5, y: 5, delta: 3 },
+      {
+        platform: 'linux',
+        env: WAYLAND_ENV,
+        signal: ac3.signal,
+        runFile: async (bin, args, opts) => {
+          wlCalls.push({ bin, args, signal: opts?.signal })
+          ac3.abort()
+          return ''
+        },
+      }
+    ),
+    /aborted/i
+  )
+  a.equal(wlCalls.length, 1)
+  a.equal(wlCalls[0].args[0], 'mousemove')
+
+  // Launch: abort during first candidate stops trying remaining candidates
+  const ac4 = new AbortController()
+  const launchAttempts = []
+  await a.rejects(
+    input(
+      { action: 'launch', app: 'browser' },
+      {
+        platform: 'linux',
+        env: X11_ENV,
+        signal: ac4.signal,
+        spawnApp: async (bin, opts) => {
+          launchAttempts.push({ bin, signal: opts?.signal })
+          ac4.abort()
+          throw Object.assign(Error('ENOENT'), { code: 'ENOENT' })
+        },
+      }
+    ),
+    /aborted/i
+  )
+  a.equal(launchAttempts.length, 1)
+  a.equal(launchAttempts[0].signal, ac4.signal)
+})
+
+test('aborted drag guarantees best-effort button release on X11 and Wayland without aborted signal', async () => {
+  // X11 drag aborted mid-execution must send mouseup without aborted signal
+  const acX = new AbortController()
+  const xCalls = []
+  await a.rejects(
+    input(
+      { action: 'drag', x: 10, y: 20, toX: 100, toY: 200, button: 'right' },
+      {
+        platform: 'linux',
+        env: X11_ENV,
+        signal: acX.signal,
+        runFile: async (bin, args, opts) => {
+          xCalls.push({ bin, args, signal: opts?.signal })
+          if (args[0] === 'mousemove') {
+            acX.abort()
+            throw Object.assign(Error('The operation was aborted'), { name: 'AbortError', code: 'ABORT_ERR' })
+          }
+          return ''
+        },
+      }
+    ),
+    /aborted/i
+  )
+  a.equal(xCalls.length, 2)
+  a.deepEqual(xCalls[1], { bin: 'xdotool', args: ['mouseup', '--', '3'], signal: undefined })
+
+  // Wayland drag aborted during second mousemove must send BUTTON_YDOTOOL_UP without aborted signal
+  const acW = new AbortController()
+  const wCalls = []
+  await a.rejects(
+    input(
+      { action: 'drag', x: 10, y: 20, toX: 100, toY: 200, button: 'left' },
+      {
+        platform: 'linux',
+        env: WAYLAND_ENV,
+        signal: acW.signal,
+        runFile: async (bin, args, opts) => {
+          wCalls.push({ bin, args, signal: opts?.signal })
+          if (args[0] === 'mousemove' && args.includes('100')) {
+            acW.abort()
+            throw Object.assign(Error('The operation was aborted'), { name: 'AbortError', code: 'ABORT_ERR' })
+          }
+          return ''
+        },
+      }
+    ),
+    /aborted/i
+  )
+  a.equal(wCalls.length, 4)
+  a.deepEqual(wCalls[1].args, ['click', '0x40'])
+  a.deepEqual(wCalls[3], { bin: 'ydotool', args: ['click', '0x80'], signal: undefined })
+
+  // Even if best-effort release fails, the original abort error still surfaces
+  const acW2 = new AbortController()
+  await a.rejects(
+    input(
+      { action: 'drag', x: 1, y: 2, toX: 3, toY: 4, button: 'middle' },
+      {
+        platform: 'linux',
+        env: WAYLAND_ENV,
+        signal: acW2.signal,
+        runFile: async (_bin, args) => {
+          if (args[0] === 'mousemove' && args.includes('3')) {
+            acW2.abort()
+            throw Object.assign(Error('aborted'), { name: 'AbortError', code: 'ABORT_ERR' })
+          }
+          if (args[0] === 'click' && args[1] === '0x82') {
+            throw Error('release failed')
+          }
+          return ''
+        },
+      }
+    ),
+    /aborted/i
+  )
+})

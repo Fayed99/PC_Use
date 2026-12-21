@@ -7,7 +7,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const { auditReport, writeAudit } = require('../audit-export.cjs')
+const { auditReport, writeAudit, _internal } = require('../audit-export.cjs')
 
 test('auditReport whitelists fields, redacts credentials, omits paths/raw/arbitrary fields, and caps at 1000 events', () => {
   const eventId = crypto.randomUUID()
@@ -122,6 +122,9 @@ test('writeAudit creates new UTF-8 file with mode 0600 (wx), refuses overwrite a
   const outFile = path.join(dir, 'audit.json')
   await writeAudit(outFile, [{ time: 1700000000000, client: 'A', workspace: 'W', op: 'read', outcome: 'Allowed', path: 'secret.txt' }])
 
+  const listTmp = () => fs.readdirSync(dir).filter(n => n.startsWith('.pc-use-audit-'))
+  a.deepEqual(listTmp(), [], 'temp file must be removed after successful export')
+
   const raw = fs.readFileSync(outFile, 'utf8')
   const parsed = JSON.parse(raw)
   a.equal(parsed.version, 1)
@@ -133,8 +136,28 @@ test('writeAudit creates new UTF-8 file with mode 0600 (wx), refuses overwrite a
     a.equal(mode, 0o600)
   }
 
-  // Never overwrite existing file
+  // Never overwrite existing file and clean up temp on failure
   await a.rejects(writeAudit(outFile, []), /exists|overwrite/i)
+  a.deepEqual(listTmp(), [], 'temp file must be removed after overwrite rejection')
+
+  // Reject unsupported filesystem (e.g. ENOTSUP on link) safely without rename fallback and clean up temp
+  let unlinkedTemp = null
+  const mockFs = {
+    constants: fs.constants,
+    promises: {
+      open: async p => fs.promises.open(p, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600),
+      link: async () => { throw Object.assign(Error('ENOTSUP'), { code: 'ENOTSUP' }) },
+      unlink: async p => { unlinkedTemp = p; return fs.promises.unlink(p) },
+    },
+  }
+  const unsupDest = path.join(dir, 'unsup.json')
+  await a.rejects(_internal.writeAuditWithFs(unsupDest, [], mockFs), /filesystem.*safe atomic/i)
+  a.ok(unlinkedTemp && !fs.existsSync(unlinkedTemp))
+  a.equal(fs.existsSync(unsupDest), false)
+  a.deepEqual(listTmp(), [])
+
+  // Reject UNC path
+  await a.rejects(writeAudit('\\\\server\\share\\audit.json', []), /path/i)
 
   // Never follow symlink to existing file
   const target = path.join(dir, 'target.txt')
@@ -147,6 +170,7 @@ test('writeAudit creates new UTF-8 file with mode 0600 (wx), refuses overwrite a
   }
   await a.rejects(writeAudit(linkExisting, []))
   a.equal(fs.readFileSync(target, 'utf8'), 'keep-me')
+  a.deepEqual(listTmp(), [], 'temp file must be removed after existing symlink rejection')
 
   // Never follow dangling symlink
   const danglingTarget = path.join(dir, 'never-create.json')
@@ -154,7 +178,5 @@ test('writeAudit creates new UTF-8 file with mode 0600 (wx), refuses overwrite a
   fs.symlinkSync(danglingTarget, linkDangling)
   await a.rejects(writeAudit(linkDangling, []))
   a.equal(fs.existsSync(danglingTarget), false)
-
-  // Reject UNC path
-  await a.rejects(writeAudit('\\\\server\\share\\audit.json', []), /path/i)
+  a.deepEqual(listTmp(), [], 'temp file must be removed after dangling symlink rejection')
 })

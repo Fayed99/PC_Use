@@ -1,6 +1,8 @@
 'use strict'
 
+const crypto = require('node:crypto')
 const fs = require('node:fs')
+const path = require('node:path')
 const { redact } = require('./credential-guard.cjs')
 
 const MAX_EVENTS = 1000
@@ -81,37 +83,62 @@ function auditReport(log) {
   })
 }
 
-async function writeAudit(file, log) {
+async function writeAuditWithFs(file, log, fsMod = fs) {
   if (typeof file !== 'string' || !file || file.length > MAX_PATH_LEN || /[\x00-\x1f\x7f]/.test(file) || REMOTE_OR_DEVICE_RE.test(file)) {
     throw Error('Invalid audit export path.')
   }
 
   const content = auditReport(log)
+  const dir = path.dirname(file)
+  const temp = path.join(dir, `.pc-use-audit-${crypto.randomBytes(12).toString('hex')}.tmp`)
   const flags =
-    fs.constants.O_WRONLY |
-    fs.constants.O_CREAT |
-    fs.constants.O_EXCL |
-    (fs.constants.O_NOFOLLOW || 0)
+    fsMod.constants.O_WRONLY |
+    fsMod.constants.O_CREAT |
+    fsMod.constants.O_EXCL |
+    (fsMod.constants.O_NOFOLLOW || 0)
 
   let fh
+  let createdTemp = false
   try {
-    fh = await fs.promises.open(file, flags, 0o600)
-  } catch (err) {
-    if (err && err.code === 'EEXIST') {
-      throw Error('Export file already exists and will not be overwritten.')
+    try {
+      fh = await fsMod.promises.open(temp, flags, 0o600)
+      createdTemp = true
+    } catch {
+      throw Error('Could not create temporary audit export file.')
     }
-    throw Error('Could not create audit export file.')
-  }
 
-  try {
-    const stat = await fh.stat()
-    if (!stat.isFile()) {
-      throw Error('Audit export target must be a regular file.')
+    try {
+      const stat = await fh.stat()
+      if (!stat.isFile()) {
+        throw Error('Audit export target must be a regular file.')
+      }
+      await fh.writeFile(content, 'utf8')
+      await fh.sync()
+    } finally {
+      await fh.close().catch(() => {})
+      fh = null
     }
-    await fh.writeFile(content, 'utf8')
+
+    try {
+      await fsMod.promises.link(temp, file)
+    } catch (err) {
+      const code = err && err.code
+      if (code === 'EEXIST') {
+        throw Error('Export file already exists and will not be overwritten.')
+      }
+      if (code === 'ENOTSUP' || code === 'EOPNOTSUPP' || code === 'EXDEV' || code === 'ENOSYS' || code === 'EPERM') {
+        throw Error('Destination filesystem does not support safe atomic export.')
+      }
+      throw Error('Could not save audit export file.')
+    }
   } finally {
-    await fh.close().catch(() => {})
+    if (fh) await fh.close().catch(() => {})
+    if (createdTemp) await fsMod.promises.unlink(temp).catch(() => {})
   }
 }
 
-module.exports = { auditReport, writeAudit }
+async function writeAudit(file, log) {
+  return writeAuditWithFs(file, log, fs)
+}
+
+module.exports = { auditReport, writeAudit, _internal: { writeAuditWithFs } }

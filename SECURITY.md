@@ -12,7 +12,7 @@ Use a separate connection for each assistant and start with a dedicated folder. 
 
 ## Activity reports
 
-Choose **Activity → Export activity** and select a new JSON file in a private folder outside shared workspaces. The export includes up to 1,000 events across all connections, regardless of the search filter. New events have independent event and request IDs so you can match decisions to requests without sharing approval keys. The report omits path fields, raw arguments and results. Names, timestamps, plugin labels, shortcut summaries and pointer coordinates can still be sensitive. Review reports before sharing. Redaction is best effort. Local activity and exports can be changed by anyone with sufficient file access.
+Choose **Activity → Export activity** and select a new JSON file in a private folder outside shared workspaces. Choose a local filesystem with hard link support so PC Use can publish the complete report without replacing an existing file. Windows inherits the folder’s access permissions. The export includes up to 1,000 events across all connections, regardless of the search filter. New events have independent event and request IDs so you can match decisions to requests without sharing approval keys. The report omits path fields, raw arguments and results. Names, timestamps, plugin labels, shortcut summaries and pointer coordinates can still be sensitive. Review reports before sharing. Redaction is best effort. Local activity and exports can be changed by anyone with sufficient file access.
 
 ## Recovering a file
 

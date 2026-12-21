@@ -4,14 +4,17 @@ const {Tasks,output}=require('../tasks.cjs')
 
 test('Tasks redacts sensitive command and display labels in start/list/read/output and does not retain plaintext command, while preserving execution and stdout/stderr',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fp-task-priv-'))
- t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+
  const win=process.platform==='win32'
  if(win)fs.writeFileSync(path.join(dir,'emit.cjs'),'process.stdout.write("out-ok\\n");process.stderr.write("err-ok\\n")\n')
  const nodeExe=process.execPath.includes(' ')?'node':process.execPath
  const shell=win?'cmd':'sh'
  const w=await workspace(dir,'Work')
  const tasks=new Tasks()
- t.after(()=>tasks.clear(()=>true))
+ t.after(async()=>{
+  tasks.clear(()=>true)
+  await fs.promises.rm(dir,{recursive:true,force:true,maxRetries:8})
+ })
 
  const fakeSecret='FAKE_API_TOKEN=synth_not_real_99887766'
  const cmd=win
@@ -84,6 +87,10 @@ test('Tasks redacts sensitive command and display labels in start/list/read/outp
  a.equal(benign.command,benignCmd)
  a.equal(benign.client,'Plain assistant')
  a.equal(benign.folder,'Docs')
+ const clean=tasks.items.get(benign.session)
+ if(clean.status==='running')await require('node:events').once(clean.child,'close',{signal:AbortSignal.timeout(10000)})
+ a.equal(clean.exitCode,0)
+ a.match(clean.output,/plain-ok/)
 })
 
 test('output() and Tasks.list() always redact sensitive metadata across platforms',()=>{

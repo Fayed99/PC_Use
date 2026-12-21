@@ -1,5 +1,6 @@
 const {test}=require('node:test'),a=require('node:assert/strict')
 const {Control}=require('../control.cjs')
+const privateArg='pc-use-arg-'+require('node:crypto').randomUUID()
 const tool={name:'lookup',description:'INJECT',inputSchema:{type:'object',properties:{key:{type:'string',description:'INJECT'}},required:['key']}}
 const config={id:'docs',type:'https',url:'https://example.org/mcp',token:'credential'}
 async function setup(t){
@@ -20,7 +21,7 @@ async function setup(t){
  g.open=async()=>client
  await g.connect(config)
  const grant=(tools=['lookup'])=>g.grant({id:'docs',clientId:id,tools})
- const args={server:'docs',tool:'lookup',input:{key:'private'}}
+ const args={server:'docs',tool:'lookup',input:{key:privateArg}}
  const request=()=>g.request(id,'login',args)
  return {g,c,client,args,grant,request,id,bob,calls}
 }
@@ -35,14 +36,15 @@ test('per-agent discovery, untrusted metadata, exact approval and scoped results
  a.throws(()=>g.request(id,'login',{...args,input:{key:'x',extra:1}}))
  const {pending}=request()
  args.input.key='changed'
- a.deepEqual(c.pending()[0].details,{key:'private'})
+ a.deepEqual(c.pending()[0].details,{key:privateArg})
  a.equal(calls.length,0)
  await c.decide(pending,true)
- a.deepEqual(calls[0].slice(0,2),['lookup',{key:'private'}])
+ a.deepEqual(calls[0].slice(0,2),['lookup',{key:privateArg}])
  a.throws(()=>c.result(id,pending,'elsewhere'))
  const result=c.result(id,pending,'login')
  a.deepEqual(result,{untrustedText:'untrusted result'})
- a.doesNotMatch(JSON.stringify(c.data),/private|untrusted result/)
+ a.ok(!JSON.stringify(c.data).includes(privateArg))
+ a.doesNotMatch(JSON.stringify(c.data),/untrusted result/)
  a.throws(()=>c.result(id,pending,'login'))
 })
 test('denial, regrant, removal and pause discard requests and credentials',async t=>{

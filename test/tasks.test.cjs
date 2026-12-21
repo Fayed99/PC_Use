@@ -2,7 +2,13 @@ const test=require('node:test'),a=require('node:assert/strict'),fs=require('node
 const {Control}=require('../control.cjs')
 test('approved sessions isolate output, approve stdin and stop on pause',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pc-tasks-')),c=new Control()
- t.after(()=>{c.pause(true);fs.rmSync(dir,{recursive:true,force:true})})
+ t.after(async()=>{
+  c.pause(true)
+  await fs.promises.rm(dir,{recursive:true,force:true,maxRetries:8})
+ })
+ // A cancelled session is hidden immediately. Wait for the shell and its
+ // stdio handles to close before Windows can release the working directory.
+ const closing=session=>require('node:events').once(c.tasks.items.get(session).child,'close',{signal:AbortSignal.timeout(10000)})
  const win=process.platform==='win32'
  if(win)fs.writeFileSync(path.join(dir,'echo-stdin.cjs'),'process.stdin.pipe(process.stdout)\n')
  const echoCmd=win?(process.execPath.includes(' ')?'node echo-stdin.cjs':`${process.execPath} echo-stdin.cjs`):'cat'
@@ -25,7 +31,9 @@ test('approved sessions isolate output, approve stdin and stop on pause',async t
  const out=await call('terminal_read',{session,waitMs:2000})
  a.equal(out.output,'hello\n')
  a.equal((await call('terminal_read',{session,cursor:out.cursor})).output,'')
+ const cancelled=closing(session)
  await call('terminal_cancel',{session})
+ await cancelled
  a.equal((await call('terminal_read',{session})).status,'cancelled')
  c.startTrust({id:x.id,minutes:15,tools:[[w.id,'terminal_start']]})
  const trusted=await call('terminal_start',{command:echoCmd,shell})
@@ -33,10 +41,14 @@ test('approved sessions isolate output, approve stdin and stop on pause',async t
  await call('terminal_input',{session:trusted.session,input:'automatic\n'})
  a.equal((await call('terminal_read',{session:trusted.session,waitMs:2000})).output,'automatic\n')
  a.ok((await call('terminal_start',{command:echoCmd},y.id)).pending)
+ const ended=closing(trusted.session)
  c.endTrust(x.id)
+ await ended
  a.equal(c.tasks.list().length,0)
- await grant('terminal_start',{command:echoCmd})
+ const last=await grant('terminal_start',{command:echoCmd})
+ const paused=closing(last.session)
  c.pause(true)
+ await paused
  a.equal(c.tasks.list().length,0)
 })
 test('batch checks every permission and uses one approval, text history refuses stale restores',async t=>{

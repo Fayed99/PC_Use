@@ -135,7 +135,14 @@ const checks=new WeakMap()
   })
  ])
   const {skills,...settings}=c.data
-  return {...settings,skillCatalog:c.skills.catalog.list(),skillGrants:c.skills.state(),relay:c.relay.state,upstreams:c.upstreams.state(),pluginCatalog:c.plugins.catalog.list(),pluginGrants:c.plugins.state(),checkpoints:checkpoints.list(),deviceReady:fs.existsSync(registryPath()),deviceGrants:[...c.deviceGrants.values()].map(({id,expiresAt,fleet})=>({id,expiresAt,devices:fleet.status})),sharedTabs:c.tabBridge?.status()||[],activeInput,emergencyShortcut:emergency?.label??null,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
+  return {...settings,skillCatalog:c.skills.catalog.list(),skillGrants:c.skills.state(),relay:c.relay.state,upstreams:c.upstreams.state(),pluginCatalog:c.plugins.catalog.list(),pluginGrants:c.plugins.state(),checkpoints:checkpoints.list(),deviceReady:fs.existsSync(registryPath()),deviceGrants:[...c.deviceGrants.values()].map(({id,expiresAt,fleet})=>({id,expiresAt,devices:fleet.status})),sharedTabs:c.tabBridge?.status()||[],activeInput,emergencyCount:c.emergencyCount||0,emergencyShortcut:emergency?.label??null,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
+}
+function emergencyStop(){
+ try{stopSharing(c,tunnel,win,service)}
+ catch{
+  status='Emergency cleanup incomplete. Quit PC Use and check for running tasks and tunnels.'
+  changed()
+ }
 }
 async function handle(e,cmd,p){
  if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Desktop access only')
@@ -261,6 +268,7 @@ async function handle(e,cmd,p){
   if(!c.tabBridge)throw Error('Tab sharing needs local port 47664. Close any other PC Use instance and restart.')
   return c.tabBridge.issue(p.id,p.workspace)
  case 'stopTab':c.tabBridge?.clear(p);break
+ case 'emergencyStop':emergencyStop();return
  case 'pause':if(!p&&(!service||status))throw Error('Start the server before sharing.');c.pause(p);break
  case 'limits':c.setLimits(p);break
  case 'checkUpdate':return checkUpdate()
@@ -275,8 +283,9 @@ async function handle(e,cmd,p){
   if(!service||status)throw Error('Check Server setup before connecting.')
   if(cmd==='local')return service.localToken(p)
   if(cmd==='web')return tunnel.pair(p)
-   const current=service
+   const current=service,generation=c.epoch
    await checkPermanent()
+   if(generation!==c.epoch)throw Error('Sharing changed. Start pairing again.')
    return current.pair(p)}
  case 'connector':case 'help':{
   const destinations=cmd==='connector'?connectors:providers
@@ -362,7 +371,7 @@ else{
  win.setMenu(null)
  // Disposable desktop tests must never take over the owner's global shortcut.
  if(!app.commandLine.hasSwitch('ephemeral-port')){
-  emergency=registerEmergency(globalShortcut,()=>stopSharing(c,tunnel,win))
+  emergency=registerEmergency(globalShortcut,emergencyStop)
  }
  win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
  win.webContents.on('will-navigate',e=>e.preventDefault())

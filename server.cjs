@@ -63,13 +63,19 @@ function formatToolResult(name,out){
  }
  return {content:[{type:'text',text:JSON.stringify(out)}],isError:!!out?.error}
 }
-function protocol(c,id,channel,origin,allowed){
+function protocol(c,id,channel,origin,allowed,valid=()=>true){
+ function requireSession(){if(!valid())throw Error('Session ended. Reconnect to PC Use.')}
  const icons=appIcon&&origin?[{src:origin+'/icon.png',mimeType:'image/png',sizes:['512x512']}]:undefined
  const server=new McpServer({name:'PC Use',version:require('./package.json').version,icons})
  function register(name,description,inputSchema,fn){
  if(allowed&&!allowed.has(name))return
  server.registerTool(name,{description,inputSchema,annotations:{readOnlyHint:!writeOps.includes(name),destructiveHint:destructiveOps.includes(name),openWorldHint:['upstream_run','workflow_create','workflow_resume','input','developer','desktop','browser','execute_command','terminal_start','terminal_input'].includes(name)}},async args=>{
- try{return formatToolResult(name,await fn(args))}
+ try{
+  requireSession()
+  const out=await fn(args)
+  requireSession()
+  return formatToolResult(name,out)
+ }
  catch(e){return {isError:true,content:[{type:'text',text:e.message}]}}
  })
  }
@@ -93,7 +99,12 @@ function protocol(c,id,channel,origin,allowed){
    args=>c.upstreams.request(id,channel,args))
  }
  const devices=c.deviceGrants?.get(id)
- if(!allowed&&devices&&(!devices.channel||devices.channel===channel))require('./devices.cjs').registerFleet(server,(name,args,signal)=>c.deviceCall(id,channel,name,args,signal))
+ if(!allowed&&devices&&(!devices.channel||devices.channel===channel))require('./devices.cjs').registerFleet(server,async(name,args,signal)=>{
+  requireSession()
+  const out=await c.deviceCall(id,channel,name,args,signal)
+  requireSession()
+  return out
+ })
  register('developer','Run a predefined local tool with Run commands permission. Requires the relevant CLI.',{...scope,task:z.enum(Object.keys(commands)),cwd:short.optional()},args=>c.call(id,'execute_command',{workspace:args.workspace,command:commands[args.task],cwd:args.cwd,timeoutMs:120000},channel))
  register('approval_result','Retrieve a pending result once, after the desktop owner decides.',{pending:z.string().uuid()},args=>c.result(id,args.pending,channel))
  return server
@@ -235,7 +246,13 @@ function authorization(c,origin,app,store,pairOrigins,marker){
  app.get('/.well-known/oauth-authorization-server',(req,res)=>res.set('Access-Control-Allow-Origin','*').json(metadata))
  app.use(mcpAuthRouter(options))
  app.use('/mcp',requireBearerAuth({verifier:provider,expectedResource:resource,resourceMetadataUrl:getOAuthProtectedResourceMetadataUrl(resource)}))
- return {pair:id=>{
+ return {
+ revokeSessions:()=>entries.clear(),
+ valid:token=>{
+  const entry=entries.get(token)
+  return entry?.type==='access'&&entry.until>Date.now()&&c.data.clients.some(client=>client.id===entry.id)
+ },
+ pair:id=>{
   c.client(id)
   for(const [k,x] of entries)if(x.type==='pair'&&x.id===id)entries.delete(k)
   return issue('pair',{id},300)
@@ -299,9 +316,12 @@ function createService(c,port,{clients:store,origin:configured=c.data.origin}={}
  },express.json({limit:'8mb',inflate:false}),async(req,res)=>{
  if(Array.isArray(req.body))return res.status(400).json({error:'Batch calls unavailable'})
  // While paused, assistants can still connect and list tools, but every tool call is refused with a clear message.
+ // The owner may have ended this session while the request body was arriving.
+ const valid=()=>auth.valid(req.auth.token)
+ if(!valid())return res.sendStatus(401)
  const id=req.auth.extra.id
  c.client(id).last=Date.now();c.notify()
- const server=protocol(c,id,marker+':'+req.auth.extra.grant,origin),transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true})
+ const server=protocol(c,id,marker+':'+req.auth.extra.grant,origin,undefined,valid),transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true})
  res.on('close',()=>{transport.close();server.close()})
  await server.connect(transport)
  await transport.handleRequest(req,res,req.body)

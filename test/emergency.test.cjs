@@ -44,3 +44,10 @@ test('dispatch uses the owner cancellation signal and never hides the window for
  })
  assert.equal(result,'windows')
 })
+
+test('emergency invalidates sessions and stops tunnels even if pause cleanup throws',()=>{
+ const events=[]
+ assert.throws(()=>stopSharing({pause(){throw Error('cleanup')}},{stop(){events.push('stop')}},
+  {isDestroyed:()=>true},{revokeSessions(){events.push('revoke')}}),/cleanup/)
+ assert.deepEqual(events,['revoke','stop'])
+})

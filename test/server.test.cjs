@@ -128,7 +128,7 @@ async function oauth(t){
  const refresh=(refresh_token,extra)=>exchange({grant_type:'refresh_token',refresh_token,...extra})
  const ping=token=>fetch(base+'/mcp',{method:'POST',headers:{authorization:'Bearer '+token,accept:'application/json, text/event-stream','content-type':'application/json'},
   body:JSON.stringify({jsonrpc:'2.0',id:1,method:'ping'})}).then(r=>r.status)
- return {fetch,base,pair,exchange,refresh,ping,post,pin:()=>s.pair(id),local:()=>s.localToken(id)}
+ return {c,s,fetch,base,pair,exchange,refresh,ping,post,pin:()=>s.pair(id),local:()=>s.localToken(id)}
 }
 if(!live)test('pairing replacement, one-time use, PKCE and credential lifetimes',async t=>{
  let now=Date.now()
@@ -243,4 +243,24 @@ if(!live)test('new MCP tools: image, binary, document, copy, move, rename, and a
  a.match((await data('execute_command',{workspace:w.id,command:'echo pc-use-trusted'})).stdout,/pc-use-trusted/)
  c.endTrust(x.id)
  a.equal((await data('workspaces',{}))[0].permissions.execute_command,'ask')
+})
+
+if(!live)test('emergency stop retires credentials and pending pairings while preserving owner settings',async t=>{
+ const {c,s,pair,exchange,refresh,ping,pin,local}=await oauth(t)
+ const issued=await exchange(await pair()),desktop=local(),pending=await pair(),code=pin()
+ c.pause(false)
+ c.pause(true)
+ c.pause(false)
+ a.equal(await ping(desktop),200)
+ require('../emergency.cjs').stopSharing(c,{stop(){}},{isDestroyed:()=>true},s)
+ a.equal(c.paused,true)
+ a.equal(c.data.clients.length,1)
+ a.equal(c.data.log[0].outcome,'Emergency stop')
+ c.pause(false)
+ a.equal(await ping(desktop),401)
+ a.equal(await ping(issued.access_token),401)
+ a.equal((await refresh(issued.refresh_token)).error,'invalid_grant')
+ a.equal((await exchange(pending)).error,'invalid_grant')
+ await pair(code,400)
+ a.equal(await ping((await exchange(await pair())).access_token),200)
 })

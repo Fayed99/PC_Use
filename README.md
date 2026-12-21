@@ -163,9 +163,9 @@ Choose **Connections → Edit access → Command environment**. Restricted mode 
 
 The agent can inspect accessible controls, press buttons and replace text in supported fields. It cannot send raw desktop clicks or shortcuts in this mode. An app can still open other apps or change files. Keep shell, terminal, clipboard and screen permissions off if the assistant only needs one app. [Platform requirements and limitations](docs/feature-preview.md#selected-running-apps).
 
-### 🛑 Emergency pause
+### 🛑 Emergency stop
 
-Check **Overview → Emergency pause** before sharing. When available, press **Ctrl+Shift+F12** to pause all connections and stop the built-in temporary link. If the shortcut is unavailable, use **Pause sharing** in PC Use. Stop external tunnels separately.
+Use **Overview → Emergency stop** or press **Ctrl+Shift+F12** where supported. PC Use pauses sharing, signs out all agents, cancels pending approvals and stops the built-in temporary link and relay connection. Saved permissions stay in place. Review them and pair again before resuming. Stop external tunnels separately. For a short break, **Pause sharing** keeps local sign-ins valid.
 
 Upgrading with existing mouse or keyboard access? Open **Connections** and choose **Keep off** or **Restore previous rules** for each affected connection. Desktop input stays blocked until you choose. Restoring automatic control requires an extra confirmation because input can affect any app.
 
@@ -175,7 +175,7 @@ Upgrading with existing mouse or keyboard access? Open **Connections** and choos
 - **For ongoing access**, open **Edit access**, choose **Allow** for the specific tools, review the changes and confirm automatic access. The Full access preset keeps sensitive tools on **Ask every time**.
 - **To stop**, choose **End session** for that connection or **Pause sharing** for all connections. Temporary trust applies to every sign-in using the same saved connection. It never enables an action set to Off. Bulk file operations still require one review per batch.
 
-**See what happened.** Search **Activity** by agent, action, shortcut or outcome. The latest 1,000 events include requested clicks and shortcuts. Typed text is hidden.
+**See what happened.** Search **Activity** by agent, action, shortcut or outcome. The latest 1,000 events include requested clicks and shortcuts. Typed text is hidden. **Export activity** saves a local JSON report with request IDs and outcomes. Review names and input summaries before sharing it.
 
 ![A proposed edit changes Monday to Tuesday. The owner can deny it or approve it once.](docs/approval.png)
 

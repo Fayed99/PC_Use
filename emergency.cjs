@@ -12,17 +12,25 @@ function registerEmergency(shortcuts,stop){
  return {label:null,dispose(){}}
 }
 
-function stopSharing(control,tunnel,win){
- try{control.pause(true)}
- finally{
-  try{tunnel.stop()}
-  finally{
-   if(!win.isDestroyed()){
-    if(win.isMinimized())win.restore()
-    win.show()
-   }
-  }
+function stopSharing(control,tunnel,win,service){
+ // Always attempt every independent stop action, even if one backend fails.
+ let failure
+ function attempt(fn){
+  try{fn()}catch(error){failure??=error}
  }
+ attempt(()=>control.pause(true))
+ attempt(()=>service?.revokeSessions())
+ attempt(()=>tunnel.stop())
+ attempt(()=>{
+  if(!win.isDestroyed()){
+   if(win.isMinimized())win.restore()
+   win.show()
+  }
+ })
+ control.emergencyCount=(control.emergencyCount||0)+1
+ control.ownerEvent?.(failure?'Emergency stop · check cleanup':'Emergency stop')
+ control.notify?.()
+ if(failure)throw failure
 }
 
 async function dispatchInput(win,request,send=require('./input.cjs').input){

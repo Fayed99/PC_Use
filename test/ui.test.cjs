@@ -393,6 +393,7 @@ test('overview shows unavailable fallback when emergencyShortcut is null',async(
  a.ok(emergency)
  a.match(emergency.textContent,/unavailable/i)
  a.match(emergency.textContent,/Pause sharing/i)
+ a.ok(emergency.querySelector('[data-act=emergencyStop]'))
 })
 
 test('desktop input scope discovers running apps via explicit button, shows missing/installed, saves inputApps, and requires confirmGlobalInput when broadening',async()=>{

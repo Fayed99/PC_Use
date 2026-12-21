@@ -888,9 +888,8 @@ function overview(){
   ?`<div class="warn" role="alert" id="input-review-banner">${icon('shield-alert')}<div><strong>Desktop input review required</strong><br>Mouse and keyboard control is paused for ${esc(pendingInputReview.map(c=>c.name).join(', '))}. Review to keep it off or restore previous rules.</div>${button('nav','Review in Connections','arrow-right','small','clients')}</div>`
   :''
  const shortcut=typeof state.emergencyShortcut==='string'&&state.emergencyShortcut.trim()?state.emergencyShortcut.trim():''
- const emergencyRow=shortcut
-  ?`<div class="route" id="emergency-pause">${icon('shield-alert')}<div><h3>Emergency pause</h3><p>Press <code class="inline">${esc(shortcut)}</code> to pause sharing and stop the temporary link.</p></div><span class="tag outcome">Ready</span></div>`
-  :`<div class="route" id="emergency-pause">${icon('shield-alert')}<div><h3>Emergency pause</h3><p>Global shortcut unavailable on this system. Use Pause sharing in PC Use to block new requests.</p></div><span class="tag muted">Unavailable</span></div>`
+ const stopHint=shortcut?`Press <code class="inline">${esc(shortcut)}</code> or use the button to pause sharing, sign out all agents and stop the temporary link.`:'Global shortcut unavailable. Emergency stop will pause sharing, sign out all agents and stop the temporary link.'
+ const emergencyRow=`<div class="route" id="emergency-pause">${icon('shield-alert')}<div><h3>Emergency stop</h3><p>${stopHint}</p></div>${button('emergencyStop','Emergency stop','','danger small')}</div>`
  const stats=[
    ['clipboard-check',pending,'Pending approvals','requests'],
    ['plug',state.clients.length,'Saved connections','clients'],
@@ -1374,6 +1373,11 @@ async function sync(full=true){
  const prevOrigin=state?.origin
  const next=await api.invoke('state')
  const initial=!state
+ if(!initial&&next.emergencyCount>state.emergencyCount){
+  if(modal.open)modal.close()
+  notice('Emergency stop. Sharing paused. Pair again to reconnect agents.')
+  full=true
+ }
  state=next
  const code=modal.querySelector('#tabCode')
  if(code&&(state.paused||state.sharedTabs?.some(t=>t.id===code.dataset.owner)))modal.close()
@@ -2012,6 +2016,7 @@ document.addEventListener('click',async e=>{
   return
  }
  case 'stopTab':await invoke('stopTab');await sync();return
+ case 'emergencyStop':await api.invoke('emergencyStop');await sync();return
  case 'pause':await invoke('pause',!state.paused);await sync(false);return
  case 'editLimits':editingLimits=true;draw();return
  case 'cancelLimits':editingLimits=false;draw();return

@@ -34,7 +34,7 @@ test('non-native sandbox policy rejects whole-volume connections',async t=>{
    whole:true,
    confirmed:true,
    rules:{all:{browse:'allow',execute_command:'ask'}},
-   sandbox:POLICY
+   sandbox:{mode:'restricted',backend:'docker',image:'alpine:3.20'}
   },[vol]),
   /Choose a folder for isolated execution/i
  )

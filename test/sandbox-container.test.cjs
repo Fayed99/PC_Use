@@ -285,8 +285,8 @@ test('fails closed on remote contexts, non-linux runtimes, missing local images,
   await a.rejects(
     containerSpec({ ...base, backend: 'podman' }, {
       runFile: makeMockRuntime().runFile,
-      hostEnv: { HOME: '/home/alice' },
-      readFile: makeMockReadFile({ '/home/alice/.config/containers/mounts.conf': '/host/a:/ctr/a\n' }),
+      hostEnv: { HOME: dir },
+      readFile: makeMockReadFile({ [path.join(dir, '.config', 'containers', 'mounts.conf')]: '/host/a:/ctr/a\n' }),
     }),
     /mounts\.conf/i
   )

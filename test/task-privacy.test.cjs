@@ -2,15 +2,21 @@ const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('no
 const {workspace}=require('../files.cjs')
 const {Tasks,output}=require('../tasks.cjs')
 
-test('Tasks redacts sensitive command and display labels in start/list/read/output and does not retain plaintext command, while preserving execution and stdout/stderr',{skip:process.platform==='win32'},async t=>{
+test('Tasks redacts sensitive command and display labels in start/list/read/output and does not retain plaintext command, while preserving execution and stdout/stderr',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fp-task-priv-'))
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+ const win=process.platform==='win32'
+ if(win)fs.writeFileSync(path.join(dir,'emit.cjs'),'process.stdout.write("out-ok\\n");process.stderr.write("err-ok\\n")\n')
+ const nodeExe=process.execPath.includes(' ')?'node':process.execPath
+ const shell=win?'cmd':'sh'
  const w=await workspace(dir,'Work')
  const tasks=new Tasks()
  t.after(()=>tasks.clear(()=>true))
 
  const fakeSecret='FAKE_API_TOKEN=synth_not_real_99887766'
- const cmd=`${fakeSecret} sh -c 'printf "out-ok\\n"; printf "err-ok\\n" >&2'`
+ const cmd=win
+  ?`set ${fakeSecret} && ${nodeExe} emit.cjs`
+  :`${fakeSecret} sh -c 'printf "out-ok\\n"; printf "err-ok\\n" >&2'`
  const req={
   op:'terminal_start',
   id:'client-1',
@@ -18,7 +24,7 @@ test('Tasks redacts sensitive command and display labels in start/list/read/outp
   client:'Assistant Bearer synth_client_tok_123',
   workspace:'Folder API_KEY=synth_folder_key_456',
   w,
-  args:{workspace:w.id,cwd:'.',command:cmd,shell:'sh'}
+  args:{workspace:w.id,cwd:'.',command:cmd,shell}
  }
 
  const started=await tasks.run(req)
@@ -65,6 +71,7 @@ test('Tasks redacts sensitive command and display labels in start/list/read/outp
  a.match(finalOut.output,/err-ok/)
 
  // Benign command and labels remain unredacted
+ const benignCmd=win?'echo plain-ok':'printf "plain-ok"'
  const benign=await tasks.run({
   op:'terminal_start',
   id:'client-1',
@@ -72,9 +79,9 @@ test('Tasks redacts sensitive command and display labels in start/list/read/outp
   client:'Plain assistant',
   workspace:'Docs',
   w,
-  args:{workspace:w.id,cwd:'.',command:'printf "plain-ok"',shell:'sh'}
+  args:{workspace:w.id,cwd:'.',command:benignCmd,shell}
  })
- a.equal(benign.command,'printf "plain-ok"')
+ a.equal(benign.command,benignCmd)
  a.equal(benign.client,'Plain assistant')
  a.equal(benign.folder,'Docs')
 })

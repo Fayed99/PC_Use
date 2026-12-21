@@ -130,11 +130,20 @@ test('appId and elementId SHA-256 hex contracts are deterministic and detect sta
 })
 
 test('Windows UI Automation helper handles discovery and stale requests without sending input',{skip:process.platform!=='win32'},()=>{
- const {execFileSync}=require('node:child_process')
- const run=payload=>JSON.parse(execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-File',SCRIPT_PATH],
-  {input:JSON.stringify(payload),encoding:'utf8',timeout:20000}))
- const result=run({action:'list'})
+ const {spawnSync}=require('node:child_process')
+ const run=(payload,expectedStatus)=>{
+  const result=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-File',SCRIPT_PATH],
+   {input:JSON.stringify(payload),encoding:'utf8',timeout:20000})
+  assert.ifError(result.error)
+  assert.equal(result.status,expectedStatus,result.stderr)
+  return JSON.parse(result.stdout)
+ }
+ const result=run({action:'list'},0)
  assert.ok(Array.isArray(result.apps)&&Array.isArray(result.installed))
- const appId='0'.repeat(64)
- assert.equal(typeof run({action:'inspect',appId}).error,'string')
+ const appId='0'.repeat(64),elementId='1'.repeat(64)
+ for(const action of ['inspect','click','type']){
+  const denied=run({action,appId,elementId,text:'fixture'},1)
+  assert.match(denied.error,/not found or stale/i)
+  assert.equal(denied.ok,undefined)
+ }
 })

@@ -1,8 +1,12 @@
 const test=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path')
 const {Control}=require('../control.cjs')
-test('approved sessions isolate output, approve stdin and stop on pause', {skip:process.platform==='win32'},async t=>{
+test('approved sessions isolate output, approve stdin and stop on pause',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pc-tasks-')),c=new Control()
  t.after(()=>{c.pause(true);fs.rmSync(dir,{recursive:true,force:true})})
+ const win=process.platform==='win32'
+ if(win)fs.writeFileSync(path.join(dir,'echo-stdin.cjs'),'process.stdin.pipe(process.stdout)\n')
+ const echoCmd=win?(process.execPath.includes(' ')?'node echo-stdin.cjs':`${process.execPath} echo-stdin.cjs`):'cat'
+ const shell=win?'cmd':'sh'
  const w=await c.add(dir),rules={[w.id]:{terminal_start:'ask'}}
  const x=await c.save({name:'A',rules}),y=await c.save({name:'B',rules})
  c.pause(false)
@@ -13,7 +17,7 @@ test('approved sessions isolate output, approve stdin and stop on pause', {skip:
   await c.decide(pending,true)
   return c.result(x.id,pending,'local')
  }
- const {session}=await grant('terminal_start',{command:'cat',shell:'sh'})
+ const {session}=await grant('terminal_start',{command:echoCmd,shell})
  a.ok(session)
  await a.rejects(call('terminal_read',{session},y.id))
  await a.rejects(call('terminal_read',{session},x.id,'web'))
@@ -24,14 +28,14 @@ test('approved sessions isolate output, approve stdin and stop on pause', {skip:
  await call('terminal_cancel',{session})
  a.equal((await call('terminal_read',{session})).status,'cancelled')
  c.startTrust({id:x.id,minutes:15,tools:[[w.id,'terminal_start']]})
- const trusted=await call('terminal_start',{command:'cat',shell:'sh'})
+ const trusted=await call('terminal_start',{command:echoCmd,shell})
  a.ok(trusted.session)
  await call('terminal_input',{session:trusted.session,input:'automatic\n'})
  a.equal((await call('terminal_read',{session:trusted.session,waitMs:2000})).output,'automatic\n')
- a.ok((await call('terminal_start',{command:'cat'},y.id)).pending)
+ a.ok((await call('terminal_start',{command:echoCmd},y.id)).pending)
  c.endTrust(x.id)
  a.equal(c.tasks.list().length,0)
- await grant('terminal_start',{command:'cat'})
+ await grant('terminal_start',{command:echoCmd})
  c.pause(true)
  a.equal(c.tasks.list().length,0)
 })

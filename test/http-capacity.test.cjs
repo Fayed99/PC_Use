@@ -62,6 +62,7 @@ function makeInMemoryRequester(app) {
 
     return {
       response,
+      finish(tail) { req.end(tail) },
       abort() {
         req.destroy()
         incoming.destroy()
@@ -186,4 +187,31 @@ test('POST /mcp enforces per-connection max 5 and global max 10 concurrent bodie
 
   // Clean up remaining open handles
   for (const h of [...heldA.slice(1), ...heldB]) h.abort()
+})
+
+
+test('an authenticated request still receiving its body cannot survive emergency stop and resume', async t => {
+  const c = makeControlWithClients()
+  const svc = createService(c, 47663)
+  t.after(() => svc.reset())
+  const token = svc.localToken('c1')
+  const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' })
+  const open = makeInMemoryRequester(svc.app)
+  const h = open(svc.local + '/mcp', {
+    headers: {
+      authorization: 'Bearer ' + token,
+      accept: 'application/json, text/event-stream',
+      'content-type': 'application/json',
+      'content-length': String(Buffer.byteLength(body)),
+    },
+    body: body.slice(0, -1),
+    keepOpen: true,
+  })
+  t.after(() => h.abort())
+  await new Promise(resolve => setImmediate(resolve))
+  require('../emergency.cjs').stopSharing(c, { stop() {} }, { isDestroyed: () => true }, svc)
+  c.pause(false)
+  h.finish(body.slice(-1))
+  a.equal((await h.response).status, 401)
+  a.equal(c.client('c1').last, undefined)
 })

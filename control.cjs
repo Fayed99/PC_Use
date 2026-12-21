@@ -273,7 +273,7 @@ class Control{
   return true
  }
  if(r.op==='workflow_create'){
-  r.args=this.workflows.validate(r.id,r.args)
+  r.args=this.workflows.validate(r.id,r.args,true)
   r.w=w
   return true
  }
@@ -462,7 +462,7 @@ class Control{
  throw Error('Policy changed during request')
  }
  const event=({write:'file_updated',modify:'file_updated',create:'file_created',upload_binary:'file_created',copy_file:'file_created',move_file:'file_moved',rename_file:'file_moved'})[r.op]
- if(event&&!r.workflow)void Promise.all([this.automations.emit(scopeOf(r),event),this.workflows.emit(scopeOf(r),event)]).catch(()=>this.pause(true))
+ if(event&&!r.workflow)void Promise.all([this.automations.emit(scopeOf(r),event),this.workflows.emit(scopeOf(r),event,r.destW?undefined:out.destination??r.args.path)]).catch(()=>this.pause(true))
  return out
  }
  if(!mutation)return execute()

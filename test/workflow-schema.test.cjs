@@ -155,3 +155,117 @@ test('parseWorkflow enforces browser sequencing, per-action fields, and 32 KiB t
  const hugeSteps=Array.from({length:5},(_,i)=>({op:'create',path:`f${i}.txt`,text:'x'.repeat(7000)}))
  a.throws(()=>parseWorkflow(baseWorkflow({steps:hugeSteps})),/32 KiB/i)
 })
+
+test('Phase 8: event trigger filters, calendar trigger, and when conditions on create/write/modify',()=>{
+ // Valid event trigger options: path alone, or directory + extension + debounceSeconds
+ const evPath=parseWorkflow(baseWorkflow({
+  trigger:{kind:'event',event:'file_updated',path:'docs/spec.md',debounceSeconds:15}
+ }))
+ a.equal(evPath.trigger.path,'docs/spec.md')
+ a.equal(evPath.trigger.debounceSeconds,15)
+
+ const evDirExt=parseWorkflow(baseWorkflow({
+  trigger:{kind:'event',event:'file_created',directory:'.',extension:'.md',debounceSeconds:300}
+ }))
+ a.equal(evDirExt.trigger.directory,'.')
+ a.equal(evDirExt.trigger.extension,'.md')
+
+ const evSubDir=parseWorkflow(baseWorkflow({
+  trigger:{kind:'event',event:'file_moved',directory:'src/notes',extension:'.txt1',debounceSeconds:1}
+ }))
+ a.equal(evSubDir.trigger.directory,'src/notes')
+
+ // Event mutual exclusivity: path cannot combine with directory or extension
+ a.throws(()=>parseWorkflow(baseWorkflow({
+  trigger:{kind:'event',event:'file_updated',path:'a.md',directory:'docs'}
+ })),/mutually exclusive|combine|path/i)
+ a.throws(()=>parseWorkflow(baseWorkflow({
+  trigger:{kind:'event',event:'file_updated',path:'a.md',extension:'.md'}
+ })),/mutually exclusive|combine|path/i)
+
+ // Invalid event path, directory, extension, debounceSeconds
+ a.throws(()=>parseWorkflow(baseWorkflow({trigger:{kind:'event',event:'file_updated',path:'.'}})))
+ a.throws(()=>parseWorkflow(baseWorkflow({trigger:{kind:'event',event:'file_updated',path:'../a.md'}})))
+ a.throws(()=>parseWorkflow(baseWorkflow({trigger:{kind:'event',event:'file_updated',directory:'../dir'}})))
+ for(const badExt of ['md','.','.a-b','.a_b','.'+'a'.repeat(17),'.md/']){
+  a.throws(()=>parseWorkflow(baseWorkflow({trigger:{kind:'event',event:'file_updated',extension:badExt}})),`expected extension ${badExt} to fail`)
+ }
+ a.throws(()=>parseWorkflow(baseWorkflow({trigger:{kind:'event',event:'file_updated',debounceSeconds:0}})))
+ a.throws(()=>parseWorkflow(baseWorkflow({trigger:{kind:'event',event:'file_updated',debounceSeconds:301}})))
+
+ // Calendar trigger: unique ISO weekdays 1..7, strict 24h UTC HH:MM
+ const cal=parseWorkflow(baseWorkflow({
+  trigger:{kind:'calendar',days:[1,3,5,7],time:'00:05'}
+ }))
+ a.deepEqual(cal.trigger,{kind:'calendar',days:[1,3,5,7],time:'00:05'})
+ a.equal(parseWorkflow(baseWorkflow({trigger:{kind:'calendar',days:[2],time:'23:59'}})).trigger.time,'23:59')
+
+ // Invalid calendar triggers
+ a.throws(()=>parseWorkflow(baseWorkflow({trigger:{kind:'calendar',days:[],time:'09:00'}})))
+ a.throws(()=>parseWorkflow(baseWorkflow({trigger:{kind:'calendar',days:[0],time:'09:00'}})))
+ a.throws(()=>parseWorkflow(baseWorkflow({trigger:{kind:'calendar',days:[8],time:'09:00'}})))
+ a.throws(()=>parseWorkflow(baseWorkflow({trigger:{kind:'calendar',days:[1,1],time:'09:00'}})))
+ for(const badTime of ['9:00','24:00','12:60','12:00Z','12:00:00','ab:cd']){
+  a.throws(()=>parseWorkflow(baseWorkflow({trigger:{kind:'calendar',days:[1],time:badTime}})),`expected time ${badTime} to fail`)
+ }
+
+ // Valid when on create, write, modify referencing earlier read step
+ const condWf=parseWorkflow(baseWorkflow({
+  steps:[
+   {op:'read',path:'status.txt'},
+   {op:'create',path:'out.txt',text:'ok',when:{fromStep:1,operator:'contains',value:'READY'}},
+   {op:'write',path:'status.txt',version:VER,text:'DONE',when:{fromStep:1,operator:'equals',value:'READY'}},
+   {op:'modify',path:'status.txt',version:VER,find:'A',text:'B',when:{fromStep:1,operator:'not_contains',value:'ERR'}},
+   {op:'create',path:'out2.txt',text:'ok2',when:{fromStep:1,operator:'not_equals',value:'STOP'}}
+  ]
+ }))
+ a.equal(condWf.steps.length,5)
+
+ // when is NOT allowed on read, execute_command, or browser
+ a.throws(()=>parseWorkflow(baseWorkflow({
+  steps:[{op:'read',path:'a.txt',when:{fromStep:1,operator:'contains',value:'x'}}]
+ })))
+ a.throws(()=>parseWorkflow(baseWorkflow({
+  steps:[
+   {op:'read',path:'a.txt'},
+   {op:'execute_command',command:'echo hi',timeoutMs:2000,sandbox:true,when:{fromStep:1,operator:'contains',value:'x'}}
+  ]
+ })))
+ a.throws(()=>parseWorkflow(baseWorkflow({
+  steps:[
+   {op:'read',path:'a.txt'},
+   {op:'browser',action:'open',url:'https://example.com',when:{fromStep:1,operator:'contains',value:'x'}}
+  ]
+ })))
+
+ // when must reference an EARLIER READ step ONLY
+ a.throws(()=>parseWorkflow(baseWorkflow({
+  steps:[{op:'create',path:'a.txt',text:'hi',when:{fromStep:1,operator:'contains',value:'x'}}]
+ })),/read/i)
+ a.throws(()=>parseWorkflow(baseWorkflow({
+  steps:[
+   {op:'execute_command',command:'echo hi',timeoutMs:2000,sandbox:true},
+   {op:'create',path:'a.txt',text:'hi',when:{fromStep:1,operator:'contains',value:'hi'}}
+  ]
+ })),/read/i)
+ a.throws(()=>parseWorkflow(baseWorkflow({
+  steps:[
+   {op:'create',path:'a.txt',text:'hi',when:{fromStep:2,operator:'contains',value:'x'}},
+   {op:'read',path:'b.txt'}
+  ]
+ })),/read/i)
+
+ // when value bounds: nonempty string <= 1024
+ a.throws(()=>parseWorkflow(baseWorkflow({
+  steps:[
+   {op:'read',path:'a.txt'},
+   {op:'create',path:'b.txt',text:'x',when:{fromStep:1,operator:'contains',value:''}}
+  ]
+ })))
+ a.throws(()=>parseWorkflow(baseWorkflow({
+  steps:[
+   {op:'read',path:'a.txt'},
+   {op:'create',path:'b.txt',text:'x',when:{fromStep:1,operator:'contains',value:'x'.repeat(1025)}}
+  ]
+ })))
+})

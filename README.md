@@ -100,7 +100,7 @@ Ask your agent to open a report, download its CSV and summarize it while you wor
 
 Enable **Scheduled requests**, **Browser automation** and **Create** for the same workspace. You can leave them on **Ask every time**. Ask your assistant to propose a `workflow_create` plan, review the exact steps in **Approvals**, then choose **Authorize workflow**. That approval covers the listed steps for the approved number of runs. Other requests still follow your normal rules.
 
-PC Use can run a plan on a timer, after a matching PC Use file operation or from a signed webhook. Leave the desktop app open with sharing enabled. Review results, resume paused workflows or remove them under **System & tasks → Scheduled requests**. [Workflow examples, security and limits](docs/workflows.md).
+Schedule a plan for weekday mornings in UTC, trigger it from a signed webhook, or wait for a burst of Markdown edits in one folder to finish. A file step can check a status file before writing a report. File events come from PC Use operations on the same sign-in. Leave the desktop app open with sharing enabled. Review results, resume paused workflows or remove them under **System & tasks → Scheduled requests**. [Workflow examples, security and limits](docs/workflows.md).
 
 ### 🗂️ Turn a messy drive into an organized workspace
 

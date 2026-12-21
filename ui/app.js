@@ -582,7 +582,7 @@ function webStatus(){
 function folders(){
   return `<div class="bar space"><h2>Saved folders <span class="tag">${state.folders.length}</span></h2>${pick()}</div>`+(state.folders.length?`<section class="panel">${state.folders.map(w=>`<div class="row"><div class="item-title"><span class="item-icon">${icon('folder')}</span><div><h3>${esc(w.name)}</h3><small class="path">${esc(w.root)}</small><small>${w.available?'Assigned to '+state.clients.filter(c=>c.rules[w.id]).length+' connections':'Unavailable. Remove and select again.'}</small></div></div><div class="buttons">${button('rename','Rename','','small',w.id)}${button('remove','Remove','','danger small',w.id)}</div></div>`).join('')}</section>`:empty('folders','No folders selected','Use Add folder to select a folder with your system file picker.'))
 }
-const workflowWarning='Approval authorizes every listed step without further prompts, including tools set to Ask. Unsandboxed commands can access your entire account. The definition is saved locally in plain text. Reject plans containing secrets. Only unchanged text edits can be rolled back. A fromStep reference copies previous output into a new file.'
+const workflowWarning='Approval authorizes every listed step without further prompts, including tools set to Ask. Unsandboxed commands can access your entire account. The definition is saved locally in plain text. Reject plans containing secrets. Only unchanged text edits can be rolled back. Calendar times use UTC. A when condition controls only its own file step. Later steps can still run. A text reference copies previous output into a new file.'
 function workflowRows(){
  return (state.workflows||[]).map(j=>{
   const owner=state.clients.find(c=>c.id===j.id)

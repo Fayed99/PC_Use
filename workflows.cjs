@@ -6,6 +6,19 @@ const {WorkflowHooks}=require('./workflow-hooks.cjs')
 const active=new Set(['waiting','running'])
 const safe=step=>step?.op==='read'||step?.op==='browser'&&['inspect','network'].includes(step.action)
 const matches=(j,s)=>j.id===s.id&&j.workspace===s.workspace&&j.channel===s.channel
+const {nextCalendar}=require('./workflow-calendar.cjs')
+const {matchesEvent}=require('./workflow-events.cjs')
+function conditionMatches({fromStep,operator,value},outputs){
+ const text=outputs.get(fromStep)
+ if(typeof text!=='string')throw Error('Condition requires a complete read of at most 256 KiB.')
+ switch(operator){
+  case 'equals':return text===value
+  case 'not_equals':return text!==value
+  case 'contains':return text.includes(value)
+  case 'not_contains':return !text.includes(value)
+  default:throw Error('Unsupported condition')
+ }
+}
 const limit=64
 class Workflows{
  constructor(c){
@@ -17,9 +30,10 @@ class Workflows{
    if(active.has(j.state))this.suspend(j)
   }
  }
- validate(id,args){
+ validate(id,args,creating=false){
   const plan=parseWorkflow(args)
-  if(plan.trigger.seconds>=plan.ttlSeconds)throw Error('Expiry must be later than the first run.')
+  const now=Date.now()
+  if(plan.trigger.seconds>=plan.ttlSeconds||creating&&plan.trigger.kind==='calendar'&&nextCalendar(plan.trigger,now)>=now+plan.ttlSeconds*1000)throw Error('Expiry must be later than the first run.')
   const w=this.c.locations(id).find(w=>w.id===plan.workspace)
   if(!w)throw Error('Workspace denied')
   const client=this.c.client(id)
@@ -35,11 +49,12 @@ class Workflows{
   return plan
  }
  add(scope,args){
-  const plan=this.validate(scope.id,args)
+  const plan=this.validate(scope.id,args,true)
   if(this.jobs.length>=limit||this.jobs.filter(j=>j.id===scope.id).length>=16)throw Error('Remove an old workflow first.')
   const now=Date.now()
   const job={...scope,plan,key:randomUUID(),state:'waiting',runs:0,history:[],
-   expiresAt:now+plan.ttlSeconds*1000,next:plan.trigger.seconds?now+plan.trigger.seconds*1000:null}
+   expiresAt:now+plan.ttlSeconds*1000,next:plan.trigger.kind==='calendar'?nextCalendar(plan.trigger,now):plan.trigger.seconds?now+plan.trigger.seconds*1000:null}
+  if(job.next!==null&&job.next>=job.expiresAt)throw Error('Expiry must be later than the first run.')
   this.jobs.push(job)
   this.c.notify()
   return this.view(job)
@@ -56,6 +71,7 @@ class Workflows{
  }
  suspend(j){
   this.hooks.clear(j.key)
+  if(j.plan.trigger.kind==='event')j.next=null
   const run=this.running.get(j.key)
   if(run){
    run.cancelled=true
@@ -103,6 +119,7 @@ class Workflows{
    this.review(key,scope)
    j.channel=scope.channel
   }
+  if(j.plan.trigger.kind==='calendar'&&!j.recover)j.next=nextCalendar(j.plan.trigger,Date.now())
   j.state='waiting'
   this.c.notify()
   return this.view(j)
@@ -131,9 +148,17 @@ class Workflows{
   }
   await Promise.all(pending)
  }
- async emit(scope,event){
+ async emit(scope,event,path,now=Date.now()){
   const pending=[]
-  for(const j of this.jobs)if(matches(j,scope)&&j.plan.trigger.event===event&&this.ready(j,Date.now()))pending.push(this.fire(j))
+  for(const j of this.jobs){
+   const trigger=j.plan.trigger
+   if(!matches(j,scope)||trigger.kind!=='event'||!matchesEvent(trigger,event,path))continue
+   if(trigger.debounceSeconds){
+    if(this.c.paused||j.state!=='waiting'||j.expiresAt<=now||j.recover)continue
+    // Retain only the deadline. No path or file contents enter the saved plan.
+    j.next=Math.max(now+trigger.debounceSeconds*1000,(j.last||0)+10000)
+   }else if(this.ready(j,now))pending.push(this.fire(j,now))
+  }
   await Promise.all(pending)
  }
  check(j,run){
@@ -147,7 +172,7 @@ class Workflows{
   }
  }
  async step(j,run,step){
-  const {op,...args}=step
+  const {op,when,...args}=step
   if(op==='create'&&typeof args.text==='object'){
    const text=run.outputs.get(args.text.fromStep)
    if(typeof text!=='string')throw Error('Text result unavailable or too large.')
@@ -172,6 +197,7 @@ class Workflows{
   this.running.set(j.key,run)
   const record={time:now,state:'running',steps:[]}
   const {plan}=j
+  if(plan.trigger.kind==='event')j.next=null
   if(!j.recover)j.runs++
   j.index=0
   j.recover=false
@@ -184,6 +210,13 @@ class Workflows{
     const step=plan.steps[j.index]
     const result={op:step.op,attempts:0,state:'started'}
     record.steps.push(result)
+    if(step.when){
+     this.check(j,run)
+     if(!conditionMatches(step.when,run.outputs)){
+      result.state='skipped'
+      continue
+     }
+    }
     while(true){
      this.check(j,run)
      result.attempts++
@@ -202,6 +235,10 @@ class Workflows{
    this.check(j,run)
    record.state='success'
    j.state=plan.trigger.kind==='delay'||j.runs>=plan.maxRuns?'complete':'waiting'
+   if(plan.trigger.kind==='calendar'){
+    j.next=j.state==='waiting'?nextCalendar(plan.trigger,Math.max(now,Date.now())):null
+    if(j.next>=j.expiresAt){j.state='complete';j.next=null}
+   }
    if(plan.trigger.kind==='interval')j.next=Math.max(now,Date.now())+plan.trigger.seconds*1000
   }catch{
    if(run.cancelled)return

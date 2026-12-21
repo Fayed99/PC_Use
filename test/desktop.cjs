@@ -551,6 +551,8 @@ test('Electron, picker, two live MCP connections, approvals, pause, revoke and r
  await click('viewSession')
  await page.locator('#terminalOutput').filter({hasText:'pc-use-session'}).waitFor()
  await nav('requests')
+ const filtered=await approved('workflow_create',{name:'After note edit',trigger:{kind:'event',event:'file_updated',path:'note.txt',debounceSeconds:1},maxRuns:1,ttlSeconds:120,retries:0,rollback:false,steps:[{op:'create',path:'event.txt',text:'Approved edit'}]})
+ a.ok(filtered.key)
  for(const action of ['deny','approve']){
   const {pending}=await edit('modify',change)
   a.ok(pending)
@@ -558,7 +560,13 @@ test('Electron, picker, two live MCP connections, approvals, pause, revoke and r
   await page.locator('[data-act="approve"]').waitFor({state:'detached'})
   const out=await edit('approval_result',{pending})
   a.ok(action==='approve'?out.updated:out.error)
+  if(action==='deny')a.equal((await edit('workflow_list',{workspace:id})).workflows[0].next,null)
  }
+ await nav('monitor')
+ await page.locator('#scheduled').filter({hasText:'After note edit · complete'}).waitFor({timeout:10000})
+ a.equal(fs.readFileSync(path.join(folder,'event.txt'),'utf8'),'Approved edit')
+ await click('workflowCancel')
+ await page.locator('[data-act=reviewWorkflow]').waitFor({state:'detached'})
  await click('pause')
  await page.getByText('Sharing paused',{exact:false}).first().waitFor()
  a.ok((await read('workspaces')).error)

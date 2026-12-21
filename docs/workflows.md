@@ -43,9 +43,43 @@ After approval the assistant calls `approval_result` with the pending ID to obta
 | `{"kind":"delay","seconds":60}` | Once after 1 to 86,400 seconds. |
 | `{"kind":"interval","seconds":3600}` | Every 60 to 86,400 seconds. Missed intervals do not accumulate. |
 | `{"kind":"event","event":"file_updated"}` | On matching PC Use file operations by the same connection, workspace and sign-in. Also supports `file_created` and `file_moved`. External filesystem changes and other workflow steps do not trigger it. |
+| `{"kind":"calendar","days":[1,2,3,4,5],"time":"09:00"}` | At 09:00 UTC Monday through Friday. Use unique ISO weekdays from 1 (Monday) to 7 (Sunday) and a 24-hour UTC time. |
 | `{"kind":"webhook"}` | On an authenticated empty POST. The sender cannot supply step arguments. |
 
-Expiry must be later than the first scheduled run. Events and webhooks have a ten-second cooldown. Busy or overlapping events are dropped. A failed step stops the run and further repeats.
+Expiry must be later than the first scheduled run. After a pause, a waiting calendar job resumes at the next future slot. If the machine sleeps while sharing remains on, a late tick can run one overdue occurrence. Missed slots never create a backlog. A failed step stops the run and further repeats.
+
+## Filter events and combine bursts
+
+For example, ask your assistant to watch for Markdown files created under `docs` by this sign-in. After five quiet seconds, read a fixed status file and create a review note if it contains a marker. The following is a template for `workflow_create`. Replace the workspace placeholder with the ID from `workspaces`.
+
+```json
+{
+  "name": "Flag documentation for review",
+  "workspace": "WORKSPACE_ID",
+  "trigger": {
+    "kind": "event", "event": "file_created",
+    "directory": "docs", "extension": ".md", "debounceSeconds": 5
+  },
+  "maxRuns": 1, "ttlSeconds": 86400, "retries": 1, "rollback": false,
+  "steps": [
+    {"op": "read", "path": "status.txt"},
+    {
+      "op": "create", "path": "review.txt", "text": "Documentation needs review.",
+      "when": {"fromStep": 1, "operator": "contains", "value": "REVIEW_REQUIRED"}
+    }
+  ]
+}
+```
+
+- Use `path` for one exact relative path, or combine `directory` and `extension`. A directory includes descendants. Use `.` for the workspace root. Matching is case-sensitive on every OS. Use forward slashes. Extensions start with a dot followed by 1–16 ASCII letters or digits.
+- Filters use the resulting path, including the destination of a same-workspace copy, move or rename. Cross-workspace transfers cannot satisfy path filters. The event never supplies a dynamic path to a step.
+- Optional `debounceSeconds` waits 1–300 seconds after the last matching event. Another match resets the deadline. Pausing or restarting drops pending events. A match during an active run is ignored. Events and webhooks have a ten-second cooldown. Debounced jobs can wait for cooldown or capacity. Immediate events are dropped while busy.
+
+## Conditional file steps
+
+Only `create`, `write` and `modify` accept `when`. Use the one-based index of an earlier `read`. Choose `equals`, `not_equals`, `contains` or `not_contains` with 1–1,024 characters of literal text. Comparison is case-sensitive and includes whitespace and line endings. A missing, truncated or oversized read (over 256 KiB) fails the run, even for negative tests.
+
+A false comparison marks that step **skipped** and later steps continue. The run still counts toward the budget. A condition cannot guard an entire sequence or change a command, browser action or path. Review every step independently. The saved plan includes the comparison value, so keep secrets out of it. History shows the outcome without storing read contents.
 
 ## Signed webhooks
 

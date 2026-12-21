@@ -22,7 +22,13 @@ class Workflows{
   if(plan.trigger.seconds>=plan.ttlSeconds)throw Error('Expiry must be later than the first run.')
   const w=this.c.locations(id).find(w=>w.id===plan.workspace)
   if(!w)throw Error('Workspace denied')
-  const rule=this.c.client(id).rules[w.id]
+  const client=this.c.client(id)
+  const rule=client.rules[w.id]
+  for(const step of plan.steps)if(step.op==='execute_command'){
+   const policy=require('./sandbox-policy.cjs')
+   policy.validateInvocation(client.sandbox,step,w)
+   if(step.sandbox===undefined&&policy.normalizeSandbox(client.sandbox).mode==='native')throw Error('Choose sandbox true or false for native workflow commands.')
+  }
   for(const op of ['schedule',...plan.steps.map(s=>s.op)]){
    if(!['ask','allow'].includes(rule[op]))throw Error('Permission denied for '+op)
   }

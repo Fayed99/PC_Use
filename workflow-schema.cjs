@@ -33,7 +33,7 @@ const stepSchema = z.discriminatedUnion('op', [
   command: z.string().trim().min(1).max(4096),
   cwd: relCwdPath.optional(),
   timeoutMs: z.number().int().min(1000).max(120000),
-  sandbox: z.boolean()
+  sandbox: z.boolean().optional()
  }),
  z.strictObject({
   op: z.literal('write'),

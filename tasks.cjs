@@ -69,14 +69,21 @@ class Tasks{
    this.items.delete(old.session)
   }
   const shells=windows?{cmd:process.env.ComSpec,powershell:process.env.SystemRoot+'\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'}:{sh:'/bin/sh',bash:'/bin/bash',zsh:'/bin/zsh'}
-  if(!Object.hasOwn(shells,shell)||!shells[shell])throw Error('Shell unavailable')
+  const isolated=await require('./sandbox.cjs').prepare(r.w,r.args,r.policy,r.abort?.signal)
+  if(!isolated&&(!Object.hasOwn(shells,shell)||!shells[shell]))throw Error('Shell unavailable')
   let exe=shells[shell],args=shell==='cmd'?['/d','/s','/c',command]:shell==='powershell'?['-NoProfile','-Command',command]:['-c',command]
   // Do not pass the desktop process's cloud credentials and agent tokens to shells.
   const environment={...env}
   for(const name of ['PATH','HOME','USER','LANG','LC_ALL','TMPDIR','TEMP','TMP','SystemRoot','ComSpec','USERPROFILE','APPDATA','LOCALAPPDATA','PATHEXT']){
    if(process.env[name]!==undefined&&!Object.hasOwn(environment,name))environment[name]=process.env[name]
   }
-  if(sandbox){
+  if(isolated){
+   if(r.cancelled||this.list().filter(t=>t.status==='running').length>=8){
+    await isolated.cleanup()
+    throw Error('Session cancelled or terminal limit reached.')
+   }
+   exe=isolated.exe;args=isolated.args
+  }else if(sandbox){
    if(process.platform!=='linux'||r.w.whole)throw Error('Sandbox requires a Linux folder workspace')
    const fs=require('node:fs')
    args=['--unshare-all','--die-with-parent','--new-session','--clearenv','--setenv','PATH','/usr/bin:/bin','--setenv','HOME','/tmp',
@@ -85,7 +92,10 @@ class Tasks{
     '--proc','/proc','--dev','/dev','--tmpfs','/tmp','--bind',resolved.cwd,'/work','--chdir','/work',exe,...args]
    exe='/usr/bin/bwrap'
   }
-  const child=spawn(exe,args,{cwd:resolved.cwd,env:sandbox?{PATH:'/usr/bin:/bin'}:environment,windowsHide:true,detached:!windows,stdio:'pipe'})
+  let child
+  try{
+   child=spawn(exe,args,{cwd:isolated?.cwd||resolved.cwd,env:isolated?.env||(sandbox?{PATH:'/usr/bin:/bin'}:environment),windowsHide:true,detached:!windows,stdio:'pipe'})
+  }catch(e){await isolated?.cleanup();throw e}
   const t={session:randomUUID(),id:r.id,channel:r.channel,workspace:r.w.id,folder:r.workspace,client:r.client,command,child,
    started:Date.now(),status:'running',cursor:0,output:'',listeners:new Set()}
   this.items.set(t.session,t)
@@ -94,6 +104,7 @@ class Tasks{
   t.finish=(status,exitCode)=>{
    if(t.status!=='running')return
    clearTimeout(timer)
+   if(isolated)void isolated.cleanup().catch(()=>{t.status='cleanup failed';wake()})
    Object.assign(t,{status,exitCode,ended:Date.now()})
    wake()
   }

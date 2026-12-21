@@ -131,6 +131,10 @@ Open **System & tasks → Feature compatibility** to check this computer’s pre
 
 Each connection has its own folder rules. Choose **Off**, **Ask every time** or **Allow** for each available action. For a first edit, set **Modify** to **Ask every time**. Open **Approvals** to compare the current text with the proposed change.
 
+### 📦 Test a change without writing to your project
+
+Choose **Connections → Edit access → Command environment**. Restricted mode runs commands on a temporary copy with networking disabled. Development allows network access. Disposable starts empty. Native runs directly on the host. The owner can also create text checkpoints in Activity before editing files. [Sandbox requirements and limits](docs/sandbox.md).
+
 ### 🎯 Give an assistant access to one app
 
 1. Open the app, then choose **Connections → Edit access** in PC Use.

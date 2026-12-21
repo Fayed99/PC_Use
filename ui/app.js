@@ -56,12 +56,76 @@ const resetInputAppsDiscovery=()=>{inputAppsLoaded=false;discoveredApps=[];disco
 function normalizedInputApps(list){
  return Array.isArray(list)?list.map(a=>[String(a?.id||''),String(a?.name||'')]).sort((a,b)=>a[0].localeCompare(b[0])):null
 }
+const DEFAULT_SANDBOX_IMAGE='node:24-bookworm-slim'
+const SANDBOX_LIMIT_DEFAULTS={cpus:2,memoryMB:512,pids:128,storageMB:128}
+const SANDBOX_LIMIT_RANGES={cpus:[1,8],memoryMB:[128,8192],pids:[16,512],storageMB:[16,2048]}
+function clampSandboxInt(v,key){
+ const [min,max]=SANDBOX_LIMIT_RANGES[key],def=SANDBOX_LIMIT_DEFAULTS[key]
+ if(v===undefined||v===null||v==='')return def
+ const n=Math.floor(Number(v))
+ if(!Number.isFinite(n))return def
+ return Math.max(min,Math.min(max,n))
+}
+function normalizeSandbox(raw){
+ if(!raw||typeof raw!=='object'||!['restricted','disposable','development'].includes(raw.mode))return {mode:'native'}
+ const mode=raw.mode
+ const backend=raw.backend==='podman'?'podman':raw.backend==='bubblewrap'&&mode!=='development'?'bubblewrap':'docker'
+ if(backend==='bubblewrap')return {mode,backend:'bubblewrap',limits:{storageMB:clampSandboxInt(raw.limits?.storageMB,'storageMB')}}
+ const image=typeof raw.image==='string'?raw.image:DEFAULT_SANDBOX_IMAGE
+ return {
+  mode,
+  backend,
+  image,
+  limits:{
+   cpus:clampSandboxInt(raw.limits?.cpus,'cpus'),
+   memoryMB:clampSandboxInt(raw.limits?.memoryMB,'memoryMB'),
+   pids:clampSandboxInt(raw.limits?.pids,'pids'),
+   storageMB:clampSandboxInt(raw.limits?.storageMB,'storageMB')
+  }
+ }
+}
+function validateSandbox(raw){
+ if(!raw||typeof raw!=='object'||raw.mode==='native')return {mode:'native'}
+ if(!['restricted','disposable','development'].includes(raw.mode))throw Error('Choose a valid command environment mode.')
+ const {mode,backend}=raw
+ if(backend==='bubblewrap'){
+  if(mode==='development')throw Error('Bubblewrap supports Linux offline modes only.')
+  const storage=Number(raw.limits?.storageMB)
+  if(!Number.isInteger(storage)||storage<16||storage>2048){$('#sandbox-storage')?.focus();throw Error('Storage limit must be an integer between 16 and 2048 MB.')}
+  return {mode,backend:'bubblewrap',limits:{storageMB:storage}}
+ }
+ if(backend!=='docker'&&backend!=='podman')throw Error('Choose a valid sandbox backend.')
+ const image=typeof raw.image==='string'?raw.image.trim():''
+ if(!image){$('#sandbox-image')?.focus();throw Error('Enter a local container image name.')}
+ const check=(field,id,label)=>{
+  const [min,max]=SANDBOX_LIMIT_RANGES[field]
+  const n=Number(raw.limits?.[field])
+  if(!Number.isInteger(n)||n<min||n>max){$(id)?.focus();throw Error(`${label} must be an integer between ${min} and ${max}.`)}
+  return n
+ }
+ return {
+  mode,
+  backend,
+  image,
+  limits:{
+   cpus:check('cpus','#sandbox-cpus','CPU limit'),
+   memoryMB:check('memoryMB','#sandbox-memory','Memory limit (MB)'),
+   pids:check('pids','#sandbox-pids','PID limit'),
+   storageMB:check('storageMB','#sandbox-storage','Storage limit (MB)')
+  }
+ }
+}
+function sandboxSnapshot(raw){
+ if(!raw||raw.mode==='native')return ['native']
+ if(raw.backend==='bubblewrap')return [raw.mode,'bubblewrap',String(raw.limits?.storageMB??'')]
+ return [raw.mode,raw.backend||'',String(raw.image??''),String(raw.limits?.cpus??''),String(raw.limits?.memoryMB??''),String(raw.limits?.pids??''),String(raw.limits?.storageMB??'')]
+}
 function draftSnapshot(name=draft.name){
  const entries=Object.keys(draft.rules).sort().map(id=>[id,...keys.map(op=>draft.rules[id][op])])
- return JSON.stringify([name,draft.whole,normalizedInputApps(draft.inputApps),entries,entries.length?null:keys.map(op=>rule[op])])
+ return JSON.stringify([name,draft.whole,normalizedInputApps(draft.inputApps),sandboxSnapshot(draft.sandbox),entries,entries.length?null:keys.map(op=>rule[op])])
 }
 const draftChanged=()=>draftSnapshot()!==draftBase
-const reset=()=>{draft={name:'My assistant',rules:{},whole:false,inputApps:[]};current=null;rule=emptyRule();resetInputAppsDiscovery();draftBase=draftSnapshot()}
+const reset=()=>{draft={name:'My assistant',rules:{},whole:false,inputApps:[],sandbox:{mode:'native'}};current=null;rule=emptyRule();resetInputAppsDiscovery();draftBase=draftSnapshot()}
 reset()
 const stamp=t=>new Date(t).toLocaleString([],{dateStyle:'medium',timeStyle:'short'})
 const notice=msg=>{clearTimeout(timer);$('#message').textContent=msg;timer=setTimeout(()=>$('#message').textContent='',5000)}
@@ -110,6 +174,7 @@ const selection=()=>state.folders.find(w=>w.id===current)
 function editClient(c){
  draft=structuredClone(c)
  draft.inputApps=Array.isArray(c.inputApps)?c.inputApps.map(a=>({id:String(a?.id||''),name:String(a?.name||'')})):null
+ draft.sandbox=normalizeSandbox(c.sandbox)
  for(const [id,saved] of Object.entries(draft.rules))draft.rules[id]={...emptyRule(),...saved}
  current=null;rule=emptyRule()
  if(c.whole){rule=Object.values(draft.rules)[0]||emptyRule();draft.rules={all:rule}}
@@ -233,6 +298,65 @@ function inputScopeCard(){
   ${installedHtml}
  </section>`
 }
+function sandboxSummary(client){
+ const sb=normalizeSandbox(client?.sandbox)
+ if(sb.mode==='native')return 'Native (runs directly with your OS account)'
+ const modeLabel=sb.mode==='development'?'Development (bridge network)':sb.mode==='restricted'?'Restricted (offline)':'Disposable (offline)'
+ const workDesc=sb.mode==='disposable'?'empty offline work directory, changes discarded':'filtered copy of working folder, changes discarded'
+ if(sb.backend==='bubblewrap')return `${modeLabel} · bubblewrap · ${sb.limits.storageMB} MB storage — Linux offline, ${workDesc}`
+ return `${modeLabel} · ${sb.backend} · ${sb.image||DEFAULT_SANDBOX_IMAGE} · ${sb.limits.cpus} CPU, ${sb.limits.memoryMB} MB RAM, ${sb.limits.pids} PIDs, ${sb.limits.storageMB} MB storage — ${workDesc}`
+}
+function sandboxWarning(client){
+ const sb=normalizeSandbox(client?.sandbox)
+ if(sb.mode==='native')return ''
+ const parts=['Applies to commands and terminal sessions, including workflows.']
+ if(sb.mode==='disposable'){
+  parts.push('Each run starts with an empty offline work directory and discards changes on exit.')
+ }else{
+  parts.push('Each run starts with a filtered copy of the working folder and discards changes on exit.')
+  if(sb.mode==='restricted'&&(sb.backend==='docker'||sb.backend==='podman'))parts.push('CLI restricted containers use the shared local runtime image offline.')
+  else if(sb.mode==='development')parts.push('Development mode uses a bridge network and can access the network.')
+  else parts.push('Runs offline without network access.')
+ }
+ return `<div class="warn sandbox-warn"><div><strong>Command environment · ${esc(sb.mode)}</strong><p>${esc(parts.join(' '))}</p></div></div>`
+}
+function sandboxCard(){
+ const sb=draft.sandbox&&typeof draft.sandbox==='object'?draft.sandbox:{mode:'native'}
+ const mode=sb.mode||'native'
+ const backend=sb.backend||'docker'
+ const modes=[
+  ['native','Native'],
+  ['restricted','Restricted (offline)'],
+  ['disposable','Disposable (offline)'],
+  ['development','Development (bridge network)']
+ ]
+ const modeToggle=`<div class="scope sandbox-mode-toggle" role="group" aria-label="Command environment mode">${modes.map(([id,label])=>`<button type="button" data-act="sandboxMode" data-id="${id}" aria-pressed="${mode===id}">${esc(label)}</button>`).join('')}</div>`
+ let configHtml=''
+ if(mode!=='native'){
+  const backends=[
+   ['docker','Docker',false],
+   ['podman','Podman',false],
+   ['bubblewrap','Bubblewrap (Linux offline)',mode==='development']
+  ]
+  const backendToggle=`<div class="scope sandbox-backend-toggle space" role="group" aria-label="Sandbox backend">${backends.map(([id,label,disabled])=>`<button type="button" data-act="sandboxBackend" data-id="${id}" aria-pressed="${backend===id}" ${disabled?'disabled data-locked="true"':''}>${esc(label)}</button>`).join('')}</div>`
+  const lim=sb.limits||{}
+  const fields=backend==='bubblewrap'
+   ?`<div class="limits-grid space"><label class="field" for="sandbox-storage">Storage (MB)<input type="number" id="sandbox-storage" min="16" max="2048" step="1" value="${esc(lim.storageMB??128)}"><small>16–2048 MB</small></label></div>`
+   :`<label class="field space" for="sandbox-image">Local container image<input type="text" id="sandbox-image" value="${esc(sb.image??DEFAULT_SANDBOX_IMAGE)}" placeholder="${DEFAULT_SANDBOX_IMAGE}" required><small>Local image name required. ${mode==='restricted'?'CLI restricted containers use this shared local runtime image offline with a filtered copy of the working folder.':mode==='development'?'Development containers use a filtered copy of the working folder and can access the network via bridge networking.':'Disposable containers start with an empty offline work directory and discard changes on exit.'}</small></label>
+   <div class="limits-grid space">
+    <label class="field" for="sandbox-cpus">CPUs<input type="number" id="sandbox-cpus" min="1" max="8" step="1" value="${esc(lim.cpus??2)}"><small>1–8</small></label>
+    <label class="field" for="sandbox-memory">Memory (MB)<input type="number" id="sandbox-memory" min="128" max="8192" step="1" value="${esc(lim.memoryMB??512)}"><small>128–8192 MB</small></label>
+    <label class="field" for="sandbox-pids">PIDs<input type="number" id="sandbox-pids" min="16" max="512" step="1" value="${esc(lim.pids??128)}"><small>16–512</small></label>
+    <label class="field" for="sandbox-storage">Storage (MB)<input type="number" id="sandbox-storage" min="16" max="2048" step="1" value="${esc(lim.storageMB??128)}"><small>16–2048 MB</small></label>
+   </div>`
+  configHtml=backendToggle+fields
+ }
+ return `<section id="sandbox-section" class="panel pad sandbox-panel" aria-labelledby="sandbox-heading">
+  <div class="bar"><div><h2 id="sandbox-heading">${icon('terminal')} Command environment</h2><small>Applies to commands and terminal sessions, including workflows. Restricted and development runs start with a filtered copy of the working folder; disposable runs start with an empty offline work directory. Changes are discarded on exit.</small></div></div>
+  <div class="space">${modeToggle}</div>
+  ${configHtml}
+ </section>`
+}
 function editor(){
  if(draft.inputReview)return `<section id="editor-input-review" class="panel pad">
   <h2>Review desktop input for ${esc(draft.name)}</h2>
@@ -268,6 +392,7 @@ function editor(){
  <div class="field">Access scope${scope}</div></div>${locations}</section>
  <section class="panel permissions"><div class="bar"><h2>${current&&!whole?'Permissions for '+esc(selection()?.name):'File permissions'}</h2><div class="buttons">${button('readonly','Read only','eye','small')}${button('readwrite','Read & write','file-pen-line','small')}${button('browseronly','Browser only','globe','small')}${button('full','Full access','terminal','small')}${button('reset','Turn all off','lock-keyhole','small')}</div></div><div class="pad-hint preset-hint"><small><strong>Browser only</strong> clears prior draft permissions across all folders and sets only Browser automation to Ask (isolated by default, with optional tab sharing and no OS mouse or keyboard input). Nothing changes until you review and save.</small></div>${noRuleYet?'<div class="pad-hint"><small>All permissions are currently off. Click <strong>Read only</strong>, <strong>Read &amp; write</strong>, <strong>Browser only</strong>, or <strong>Full access</strong> above — or toggle individual rows below.</small></div>':''}${rows}</section>
  ${inputScopeCard()}
+ ${sandboxCard()}
  ${limitsCard()}
  <div class="actions"><div id="counts" role="status" aria-label="Current permissions">${counts()}</div>${button('review','Review access','arrow-right','primary')}</div>`
 }
@@ -286,7 +411,8 @@ function summary(client){
  return `<div class="summary"><h3>${icon(id==='all'?'monitor':'folder')}${esc(id==='all'?'Whole computer':w?.name||'Unavailable folder')}</h3><small class="path">${esc(id==='all'?(client.volumes?.length?client.volumes.map(v=>v.root):state.volumes).join(', '):w?.root)}</small><dl>${[['allow','Allowed'],['ask',state.trust?.[client.id]&&client!==draft?'Ask by default':'Ask every time'],['off','Off']].map(([v,title])=>`<dt class="${v}">${title}</dt><dd>${ops(v)}</dd>`).join('')}${prevInput}</dl></div>`
  }).join('')
  const showScope=client.inputApps?.length||Object.values(client.rules).some(r=>r.input==='allow'||r.input==='ask')
- return folderSummaries+(showScope?`<div class="summary input-scope-summary"><h3>${icon('monitor')}Desktop input scope</h3><small>${esc(inputScopeSummary(client))}</small></div>`:'')
+ const showSandbox=(client.sandbox&&client.sandbox.mode&&client.sandbox.mode!=='native')||Object.values(client.rules).some(r=>r.execute_command==='allow'||r.execute_command==='ask'||r.terminal_start==='allow'||r.terminal_start==='ask')
+ return folderSummaries+(showScope?`<div class="summary input-scope-summary"><h3>${icon('monitor')}Desktop input scope</h3><small>${esc(inputScopeSummary(client))}</small></div>`:'')+(showSandbox?`<div class="summary sandbox-summary"><h3>${icon('terminal')}Command environment</h3><small>${esc(sandboxSummary(client))}</small></div>`:'')
 }
 const automaticWarning='Commands and terminal sessions can reach files outside the selected folder. Desktop input can control apps within its configured scope (system-wide unless limited to selected running app instances). Screen, clipboard and browser access can expose secrets.'
 function automaticReview(client){
@@ -316,7 +442,7 @@ function trustDialog(c){
  }).join('')
  show('Trusted session for '+c.name,`<p>Skip prompts for the checked tools on every sign-in using this connection. Saved permissions stay unchanged.</p>
  <label class="field">Duration<select id="trustDuration"><option value="15">15 minutes</option><option value="60">1 hour</option><option value="480">8 hours</option><option value="0">Until sharing pauses or PC Use closes</option></select></label>
- ${groups}<div class="warn">${automaticWarning}</div>
+ ${groups}${sandboxWarning(c)}<div class="warn">${automaticWarning}</div>
  <p>Pausing or editing access ends trust. Ending trust stops tracked tasks, browser sessions and schedules for this connection. Pending requests still need a decision.</p>`,
  'Start trusted session','startTrust',c.id)
 }
@@ -376,11 +502,24 @@ function workflowRows(){
   return `<div class="row"><div><h3>${esc(j.plan.name)} · ${esc(j.state)}</h3><small>${esc(owner?.name)} · ${esc(j.plan.trigger.kind)} · ${j.runs} runs · ${last?esc(last.state)+' · ':''}Expires ${stamp(j.expiresAt)}</small></div><div class="buttons">${button('reviewWorkflow','Details','','small',j.key)}${button('workflowCancel','Remove','x','small',j.key)}</div></div>`
  }).join('')
 }
+function approvalEnvWarning(r){
+ const env=r.environment
+ if(env&&env.mode&&env.mode!=='native'){
+  const backend=env.backend?` (${esc(env.backend)})`:''
+  const loc=`${esc(r.workspace)}/${esc(r.cwd||'.')}`
+  if(env.mode==='disposable')return `Runs in a disposable offline environment${backend} with an empty work directory. Changes are discarded on exit.`
+  if(env.mode==='restricted')return `Runs in a restricted offline environment${backend} with a filtered copy of ${loc}. Changes are discarded on exit.`
+  if(env.mode==='development')return `Runs in a development environment${backend} with a filtered copy of ${loc} and bridge network access. Changes are discarded on exit.`
+  return `Runs in a ${esc(env.mode)} sandbox environment${backend}.`
+ }
+ if(r.op==='execute_command')return `This command can access files outside the workspace. Run it in ${esc(r.workspace)}/${esc(r.cwd||'.')}?`
+ return r.details?.sandbox?'Linux sandbox with write access to the working directory.':'Runs as your OS user with access outside the workspace.'
+}
 function requests(){
   return state.pending.map(r=>`<section class="panel pad approval"><div class="bar"><div class="item-title"><span class="item-icon ask">${icon(actions[r.op]?.[0]||'clipboard-check')}</span><div><h2>${esc((r.op==='workflow_resume'?'Resume workflow on this sign-in':r.op==='workflow_create'?'Unattended workflow':actions[r.op]?.[1])||(r.op==='bulk_files'?'Bulk file changes':null)||(r.op==='terminal_input'?'Send terminal input':null)||'Get version for '+r.forOperation)}</h2><small>Requested by ${esc(r.client)}</small></div></div><span class="tag ask">${icon('clock-3')} Expires ${stamp(r.expires)}</span></div><p class="request-path">${esc(r.workspace)} / <bdi>${esc(r.path)}</bdi></p>
  ${r.op==='delete'?'<div class="warn">Move this file to Trash or Recycle Bin?</div>':''}
- ${r.details?`<div class="warn">${r.op==='workflow_resume'?'This sign-in will receive workflow history and control. '+workflowWarning:r.op==='workflow_create'?workflowWarning:r.op==='schedule'?'Each run checks Scheduled requests and Run commands.':r.op==='input'?(r.inputTarget?'Selected app · '+esc(r.inputTarget)+(r.details.action==='type'?' · Replaces the field contents.':''):r.details.action==='windows'?'List windows or approved apps.':'System-wide input can affect any application.'):r.op==='upload_binary'?'Binary file contents cannot be previewed. Only accept a file you expect.':r.op==='bulk_files'?'Review all changes. If a step fails, earlier changes remain.':r.op==='desktop'?'This action can expose private screen or clipboard data or replace your clipboard.':r.op==='browser'?'The website may receive data or change your account.':r.op==='terminal_input'?'Input may execute more commands.':r.details.sandbox?'Linux sandbox with write access to the working directory.':'Runs as your OS user with access outside the workspace.'}</div><pre>${esc(JSON.stringify(r.details,null,2))}</pre>`:''}
- ${r.op==='execute_command'?`<div class="warn">This command can access files outside the workspace. Run it in ${esc(r.workspace)}/${esc(r.cwd||'.')}?</div><pre>$ ${esc(r.command)}</pre>`:''}
+ ${r.details?`<div class="warn">${r.op==='workflow_resume'?'This sign-in will receive workflow history and control. '+workflowWarning:r.op==='workflow_create'?workflowWarning:r.op==='schedule'?'Each run checks Scheduled requests and Run commands.':r.op==='input'?(r.inputTarget?'Selected app · '+esc(r.inputTarget)+(r.details.action==='type'?' · Replaces the field contents.':''):r.details.action==='windows'?'List windows or approved apps.':'System-wide input can affect any application.'):r.op==='upload_binary'?'Binary file contents cannot be previewed. Only accept a file you expect.':r.op==='bulk_files'?'Review all changes. If a step fails, earlier changes remain.':r.op==='desktop'?'This action can expose private screen or clipboard data or replace your clipboard.':r.op==='browser'?'The website may receive data or change your account.':r.op==='terminal_input'?'Input may execute more commands.':approvalEnvWarning(r)}</div><pre>${esc(JSON.stringify(r.details,null,2))}</pre>`:''}
+ ${r.op==='execute_command'?`<div class="warn">${approvalEnvWarning(r)}</div><pre>$ ${esc(r.command)}</pre>`:''}
  ${r.destination?`<p>Destination: ${r.destWorkspace?esc(r.destWorkspace)+' / ':''}<bdi>${esc(r.destination)}</bdi></p>`:''}
  ${r.newName?`<p>New name: <bdi>${esc(r.newName)}</bdi></p>`:''}
  ${r.folder?'<p>Create an empty folder.</p>':''}
@@ -388,10 +527,22 @@ function requests(){
  ${r.diff?`<pre>${esc(r.diff)}</pre>`:''}
   <div class="buttons approval-actions">${button('deny','Deny','x','',r.key)}${button('approve',['workflow_create','workflow_resume'].includes(r.op)?'Authorize workflow':'Approve once','check','primary',r.key)}</div></section>`).join('')||empty('check-check','Nothing waiting','Actions set to Ask every time appear here for two minutes.')
 }
-let filterText='',selectedSession='',refreshTimer,capabilitiesOpen=false
+let filterText='',selectedSession='',refreshTimer,capabilitiesOpen=false,pendingCheckpointReview=null
+function checkpointsPanel(){
+ const folders=Array.isArray(state.folders)?state.folders:[]
+ const list=Array.isArray(state.checkpoints)?state.checkpoints:[]
+ if(!folders.length&&!list.length)return ''
+ const captureBar=folders.length
+  ?`<div class="bar space"><label class="field" for="checkpoint-folder">Folder<select id="checkpoint-folder">${folders.map(f=>`<option value="${esc(f.id)}">${esc(f.name)}</option>`).join('')}</select></label>${button('checkpointCapture','Capture checkpoint','history','small')}</div>`
+  :''
+ const rows=list.length
+  ?list.map(cp=>`<div class="row"><div><h3>${esc(cp.name||cp.workspace)}</h3><small>${esc(cp.workspace)} · ${stamp(cp.time)} · ${esc(cp.files)} files${cp.skipped?` · ${esc(cp.skipped)} skipped`:''}</small></div><div class="buttons">${button('checkpointReview','Review changes','eye','small',cp.key)}${button('checkpointForget','Forget','x','danger text small',cp.key)}</div></div>`).join('')
+  :'<small>No checkpoints captured yet.</small>'
+ return `<section id="checkpoints-panel" class="panel pad" aria-labelledby="checkpoints-heading"><h2 id="checkpoints-heading">Text checkpoints</h2><small>Manual owner text snapshots for reviewing and restoring one file at a time.</small>${captureBar}<div class="space">${rows}</div></section>`
+}
 function activity(){
  const backups=state.backups||[]
- return `${backups.length?`<details class="panel pad"><summary>Undo text edits (${backups.length})</summary><p>In memory until you close PC Use. Restore the most recent edit first.</p>${backups.map(b=>`<div class="row"><div><h3>${esc(b.workspace)} / ${esc(b.path)}</h3><small>${esc(b.client)} · ${stamp(b.time)}</small></div>${button('undoText','Undo','','small',b.key)}</div>`).join('')}</details>`:''}<label class="field">Search activity<input type="search" id="activityFilter" placeholder="Connection, path, shortcut or outcome" value="${esc(filterText)}"></label><small class="activity-hint">Agent input shows requested clicks and shortcuts. Typed text stays hidden. The latest 1,000 events are kept.</small><div id="matches">${history(1000,filterText)}</div>`
+ return `${backups.length?`<details class="panel pad"><summary>Undo text edits (${backups.length})</summary><p>In memory until you close PC Use. Restore the most recent edit first.</p>${backups.map(b=>`<div class="row"><div><h3>${esc(b.workspace)} / ${esc(b.path)}</h3><small>${esc(b.client)} · ${stamp(b.time)}</small></div>${button('undoText','Undo','','small',b.key)}</div>`).join('')}</details>`:''}${checkpointsPanel()}<label class="field">Search activity<input type="search" id="activityFilter" placeholder="Connection, path, shortcut or outcome" value="${esc(filterText)}"></label><small class="activity-hint">Agent input shows requested clicks and shortcuts. Typed text stays hidden. The latest 1,000 events are kept.</small><div id="matches">${history(1000,filterText)}</div>`
 }
 document.addEventListener('input',e=>{
  if(e.target.id!=='activityFilter')return
@@ -1135,6 +1286,14 @@ async function prepare(act,id){
 
 document.addEventListener('input',e=>{
  if(e.target.id==='name')draft.name=e.target.value
+ if(e.target.id==='sandbox-image'&&draft.sandbox&&draft.sandbox.mode!=='native'){
+  draft.sandbox.image=e.target.value
+ }
+ if(['sandbox-cpus','sandbox-memory','sandbox-pids','sandbox-storage'].includes(e.target.id)&&draft.sandbox&&draft.sandbox.mode!=='native'){
+  const field=({['sandbox-cpus']:'cpus',['sandbox-memory']:'memoryMB',['sandbox-pids']:'pids',['sandbox-storage']:'storageMB'})[e.target.id]
+  if(!draft.sandbox.limits)draft.sandbox.limits={}
+  draft.sandbox.limits[field]=e.target.value===''?'':Number(e.target.value)
+ }
  if(e.target.id==='origin'){
   const wasDirty=originDirty
   originDraft=e.target.value
@@ -1175,7 +1334,7 @@ document.addEventListener('change',e=>{
   draw()
   $(`input[data-input-app-id="${typeof CSS!=='undefined'&&CSS.escape?CSS.escape(appId):appId.replaceAll('"','\\"')}"]`)?.focus({preventScroll:true})
  }
- if((e.target.id==='confirm'||e.target.id==='confirmInputRestore'||e.target.id==='confirmGlobalInput')&&e.target.checked){
+ if((e.target.id==='confirm'||e.target.id==='confirmInputRestore'||e.target.id==='confirmGlobalInput'||e.target.id==='confirmCheckpointRestore')&&e.target.checked){
   e.target.removeAttribute('aria-invalid')
   modal.querySelector('.problem').textContent=''
  }
@@ -1240,6 +1399,45 @@ document.addEventListener('click',async e=>{
  }
  case 'undoText':return show('Undo this edit?','<p>This restores the previous text only if the current file still matches the edit.</p>','Restore text','restoreText',id)
  case 'restoreText':await invoke('restore');modal.close();await sync();return
+ case 'checkpointCapture':{
+  const folderId=$('#checkpoint-folder')?.value
+  if(!folderId)throw Error('Choose a folder first.')
+  await invoke('checkpointCapture',folderId)
+  await sync()
+  notice('Checkpoint captured.')
+  return}
+ case 'checkpointReview':{
+  const changed=await invoke('checkpointReview',id)
+  const list=Array.isArray(changed)?changed:[]
+  pendingCheckpointReview={key:id,changed:list}
+  const body=list.length
+   ?`<p>Select one changed file to review and confirm restore.</p><div class="stack">${list.map((item,idx)=>`<div class="row"><div><bdi>${esc(item.path)}</bdi></div>${button('checkpointConfirm','Restore file','history','small',String(idx))}</div>`).join('')}</div>`
+   :'<p>No text files have changed since this checkpoint.</p>'
+  return show('Review checkpoint changes',body)}
+ case 'checkpointConfirm':{
+  const item=pendingCheckpointReview?.changed?.[Number(id)]
+  if(!item)throw Error('Checkpoint review is no longer active.')
+  return show('Confirm file restore',`<p>Replace <bdi>${esc(item.path)}</bdi> with the checkpoint contents? Restore succeeds only if the file still matches the reviewed version.</p><label class="check"><input type="checkbox" id="confirmCheckpointRestore">I reviewed <bdi>${esc(item.path)}</bdi> and want to restore it.</label>`,'Restore file','checkpointRestore',id)}
+ case 'checkpointRestore':{
+  if(!$('#confirmCheckpointRestore')?.checked){
+   $('#confirmCheckpointRestore')?.setAttribute('aria-invalid','true')
+   $('#confirmCheckpointRestore')?.focus()
+   throw Error('Confirm restoring this file to continue.')
+  }
+  const key=pendingCheckpointReview?.key
+  const item=pendingCheckpointReview?.changed?.[Number(id)]
+  if(!key||!item)throw Error('Checkpoint review is no longer active.')
+  await invoke('checkpointRestore',{key,path:item.path,version:item.version})
+  pendingCheckpointReview=null
+  modal.close()
+  await sync()
+  notice('File restored from checkpoint.')
+  return}
+ case 'checkpointForget':{
+  await invoke('checkpointForget',id)
+  await sync()
+  notice('Checkpoint forgotten.')
+  return}
  case 'viewSession':selectedSession=id;draw();return
  case 'stopSession':await invoke('stopSession');draw();return
  case 'refreshCapabilities':{
@@ -1297,6 +1495,47 @@ document.addEventListener('click',async e=>{
   btn.disabled=false;delete btn.dataset.busy;return}
  case 'inputScopeGlobal':draft.inputApps=null;break
  case 'inputScopeApps':if(!Array.isArray(draft.inputApps))draft.inputApps=[];break
+ case 'sandboxMode':{
+  if(id==='native'){draft.sandbox={mode:'native'};break}
+  if(!['restricted','disposable','development'].includes(id))break
+  const prev=draft.sandbox||{}
+  const prevBackend=prev.backend==='podman'?'podman':prev.backend==='bubblewrap'&&id!=='development'?'bubblewrap':'docker'
+  if(prevBackend==='bubblewrap'){
+   draft.sandbox={mode:id,backend:'bubblewrap',limits:{storageMB:clampSandboxInt(prev.limits?.storageMB,'storageMB')}}
+  }else{
+   draft.sandbox={
+    mode:id,
+    backend:prevBackend,
+    image:typeof prev.image==='string'&&prev.image.trim()?prev.image:DEFAULT_SANDBOX_IMAGE,
+    limits:{
+     cpus:clampSandboxInt(prev.limits?.cpus,'cpus'),
+     memoryMB:clampSandboxInt(prev.limits?.memoryMB,'memoryMB'),
+     pids:clampSandboxInt(prev.limits?.pids,'pids'),
+     storageMB:clampSandboxInt(prev.limits?.storageMB,'storageMB')
+    }
+   }
+  }
+  break}
+ case 'sandboxBackend':{
+  if(!draft.sandbox||draft.sandbox.mode==='native')break
+  const mode=draft.sandbox.mode
+  if(id==='bubblewrap'){
+   if(mode==='development')throw Error('Bubblewrap supports Linux offline modes only.')
+   draft.sandbox={mode,backend:'bubblewrap',limits:{storageMB:clampSandboxInt(draft.sandbox.limits?.storageMB,'storageMB')}}
+  }else if(id==='docker'||id==='podman'){
+   draft.sandbox={
+    mode,
+    backend:id,
+    image:typeof draft.sandbox.image==='string'&&draft.sandbox.image.trim()?draft.sandbox.image:DEFAULT_SANDBOX_IMAGE,
+    limits:{
+     cpus:clampSandboxInt(draft.sandbox.limits?.cpus,'cpus'),
+     memoryMB:clampSandboxInt(draft.sandbox.limits?.memoryMB,'memoryMB'),
+     pids:clampSandboxInt(draft.sandbox.limits?.pids,'pids'),
+     storageMB:clampSandboxInt(draft.sandbox.limits?.storageMB,'storageMB')
+    }
+   }
+  }
+  break}
  case 'discoverInputApps':{
   const res=await invoke('listInputApps')
   inputAppsLoaded=true
@@ -1330,11 +1569,13 @@ document.addEventListener('click',async e=>{
  case 'review':
  if(!draft.name.trim()){$('#name').focus();throw Error('Enter a connection name.')}
  if(!Object.keys(draft.rules).length){$('[data-act=pick]').focus();throw Error('Add a folder or choose Whole computer.')}
+ validateSandbox(draft.sandbox)
  const broadenWarning=broadeningInputScope(draft)
   ?`<div class="warn"><div><strong>Broadening desktop input scope</strong><p>This changes desktop input from selected running apps to system-wide control across all apps.</p></div></div><label class="check"><input type="checkbox" id="confirmGlobalInput">I understand and want to broaden desktop input to system-wide control for ${esc(draft.name)}.</label>`
   :''
- return show('Review access for '+draft.name,summary(draft)+automaticReview(draft)+broadenWarning+(hasAccess(draft)?'<p>Authorized names, search results and file contents can be sent to the assistant. Pausing cannot recall data already sent.</p>':`<div class="warn"><div><strong>All permissions are off.</strong> Saving this way keeps the connection without file access.</div>${button('commitReadonly','Enable Read only & save','eye','primary small')}</div>`)+(draft.whole?`<div class="warn">Includes personal files on the listed volumes. System restrictions apply. App data, known key folders and special files are blocked. Other private files may still be exposed. Editing scripts can affect other programs.</div><label class="check"><input type="checkbox" id="confirm">I understand and want to grant whole-computer access to ${esc(draft.name)}.</label>`:''),'Save connection','commit')
+ return show('Review access for '+draft.name,summary(draft)+sandboxWarning(draft)+automaticReview(draft)+broadenWarning+(hasAccess(draft)?'<p>Authorized names, search results and file contents can be sent to the assistant. Pausing cannot recall data already sent.</p>':`<div class="warn"><div><strong>All permissions are off.</strong> Saving this way keeps the connection without file access.</div>${button('commitReadonly','Enable Read only & save','eye','primary small')}</div>`)+(draft.whole?`<div class="warn">Includes personal files on the listed volumes. System restrictions apply. App data, known key folders and special files are blocked. Other private files may still be exposed. Editing scripts can affect other programs.</div><label class="check"><input type="checkbox" id="confirm">I understand and want to grant whole-computer access to ${esc(draft.name)}.</label>`:''),'Save connection','commit')
  case 'commitReadonly':{
+  const sandbox=validateSandbox(draft.sandbox)
   for(const fid of Object.keys(draft.rules))draft.rules[fid]=Object.assign(emptyRule(),presets.readonly)
   if(draft.whole&&!$('#confirm').checked){
    $('#confirm').setAttribute('aria-invalid','true')
@@ -1347,9 +1588,10 @@ document.addEventListener('click',async e=>{
    $('#confirmGlobalInput').focus()
    throw Error('Confirm broadening desktop input to system-wide control to continue.')
   }
-  const saved=await invoke('save',{...draft,confirmed:draft.whole,...(confirmGlobalInput?{confirmGlobalInput:true}:{})})
+  const saved=await invoke('save',{...draft,sandbox,confirmed:draft.whole,...(confirmGlobalInput?{confirmGlobalInput:true}:{})})
   modal.close();reset();page='clients';await sync();if(saved?.id)connect(saved.id);return}
  case 'commit':{
+ const sandbox=validateSandbox(draft.sandbox)
  if(draft.whole&&!$('#confirm').checked){
   $('#confirm').setAttribute('aria-invalid','true')
   $('#confirm').focus()
@@ -1366,7 +1608,7 @@ document.addEventListener('click',async e=>{
   $('#confirmGlobalInput').focus()
   throw Error('Confirm broadening desktop input to system-wide control to continue.')
  }
- const saved=await invoke('save',{...draft,confirmed:draft.whole,confirmAutomatic,...(confirmGlobalInput?{confirmGlobalInput:true}:{})})
+ const saved=await invoke('save',{...draft,sandbox,confirmed:draft.whole,confirmAutomatic,...(confirmGlobalInput?{confirmGlobalInput:true}:{})})
  modal.close();reset();page='clients';await sync();if(saved?.id)connect(saved.id);return}
  case 'rename':return show('Rename workspace',`<label class="field">Display name<input type="text" id="label" maxlength="64" value="${esc(state.folders.find(w=>w.id===id).name)}"></label>`,'Save name','saveName',id)
  case 'saveName':if(!$('#label').value.trim())throw Error('Enter a name.');await invoke('rename',{name:$('#label').value,id});modal.close();await sync();return
@@ -1546,7 +1788,7 @@ document.addEventListener('click',async e=>{
    $('main').scrollTop=0
    $('header h1').focus()
   }
- if(['readonly','readwrite','browseronly','full','reset','limited','whole','folder','inputScopeGlobal','inputScopeApps'].includes(act))$(`[data-act="${act}"][data-id="${id}"]`)?.focus({preventScroll:true})
+ if(['readonly','readwrite','browseronly','full','reset','limited','whole','folder','inputScopeGlobal','inputScopeApps','sandboxMode','sandboxBackend'].includes(act))$(`[data-act="${act}"][data-id="${id}"]`)?.focus({preventScroll:true})
  }catch(err){
  const msg=cleanError(err)
  if(modal.open)modal.querySelector('.problem').textContent=msg;else notice(msg)

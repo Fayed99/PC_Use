@@ -2,6 +2,7 @@ const {workspace,helper,runCommand,available}=require('./files.cjs')
 const {randomUUID}=require('node:crypto')
 const path=require('node:path')
 const {createTwoFilesPatch}=require('diff')
+const {normalizeSandbox,validateInvocation}=require('./sandbox-policy.cjs')
 const {Tasks}=require('./tasks.cjs')
 const {normalizeApps,authorizeInput}=require('./app-access.cjs')
 const {auditInput}=require('./input.cjs')
@@ -57,12 +58,14 @@ class Control{
  if(this.data.folders.some(w=>w.identity===folder.identity))throw Error('That folder is already available.')
  this.data.folders.push(folder);this.notify();return folder
  }
- async save({id,name,rules,whole=false,confirmed,confirmAutomatic,inputApps,confirmGlobalInput},volumes=[]){
+ async save({id,name,rules,whole=false,confirmed,confirmAutomatic,inputApps,confirmGlobalInput,sandbox},volumes=[]){
  const stamp=this.epoch
  if(whole&&confirmed!==true)throw Error('Confirm whole computer access first.')
  const old=this.data.clients.find(c=>c.id===id)
  if(id&&!old)throw Error('Connection no longer exists.')
   const next={expiresAt:old?.expiresAt,id:id||randomUUID(),name:label(name),rules:{},whole,volumes:[],last:old?.last,inputReviewed:true}
+ next.sandbox=normalizeSandbox(sandbox===undefined?old?.sandbox:sandbox)
+ if(whole&&next.sandbox.mode!=='native')throw Error('Choose a folder for isolated execution.')
  next.inputApps=normalizeApps(inputApps===undefined?(old?.inputApps??null):inputApps)
  if(old?.inputApps!=null&&next.inputApps===null&&confirmGlobalInput!==true)throw Error('Confirm switching to system-wide input first.')
   if(this.data.clients.some(c=>c.id!==next.id&&c.name.toLowerCase()===next.name.toLowerCase()))throw Error('That connection already exists. Use Connections → Edit access to change it.')
@@ -289,6 +292,10 @@ class Control{
   r.destW=destW;r.destWorkspace=destW.name
  }
  if(permissions.some(p=>!['ask','allow'].includes(p)))throw Error('Permission denied')
+ if(['terminal_start','execute_command','schedule'].includes(r.op)){
+  r.policy=normalizeSandbox(client.sandbox)
+  validateInvocation(r.policy,r.args,w)
+ }
  if(r.op==='input')authorizeInput(client,r)
  r.w=w
  if(r.op==="browser"&&r.args.target!=="shared"&&(["upload","download"].includes(r.args.action)||r.args.data!==undefined||r.args.filename!==undefined))throw Error("File transfers require a shared tab.")
@@ -424,7 +431,7 @@ class Control{
   this.log(r,'Started')
   if(r.cancelled||this.paused)throw Error('Sharing paused before input')
  }
- if(r.op==='input')r.abort=new AbortController()
+ if(['input','terminal_start'].includes(r.op))r.abort=new AbortController()
  const out=['find_files','semantic_search'].includes(r.op)?await require('./search.cjs').search(r,this.limits())
   :r.op==='snapshot'?await this.snapshot(r)
   :r.op==='workflow_resume'?this.workflows.resume(r.args.key,scopeOf(r))
@@ -441,7 +448,7 @@ class Control{
   :terminalOps.includes(r.op)?await this.tasks.run(r)
   :r.op==='browser'?await this.browseWeb(r)
   :r.op==='execute_command'
-  ?await runCommand(r.w,r.args,(r.abort=new AbortController()).signal,{workflow:r.workflow})
+  ?await runCommand(r.w,r.args,(r.abort=new AbortController()).signal,{policy:r.policy})
   :await helper(r.w,{...r.args,op:r.op,parent:r.parent,destRoot:r.destW?.root,destID:r.destW?.identity,limits:this.limits()},this.trash)
  if(r.pin&&out.version!==r.pin)throw Error('Version conflict')
  if(r.cancelled){
@@ -483,6 +490,6 @@ class Control{
  if(!entry||entry.id!==id||entry.channel!==channel)throw Error('Unknown or expired request')
  this.done.delete(key);return entry.result
  }
- pending(){return [...this.queue].map(([key,r])=>({key,client:r.client,inputTarget:r.inputTarget?.name,workspace:r.workspace,destWorkspace:r.destWorkspace,op:r.op,path:r.args.path||r.args.cwd||'.',destination:r.args.destination,newName:r.args.newName,command:r.args.command,details:r.upload||(['input','schedule','workflow_create','desktop','bulk_files','terminal_start','terminal_input','browser'].includes(r.op)?r.args:undefined),cwd:r.args.cwd,query:r.args.query,content:r.args.content,folder:r.args.folder,forOperation:r.args.forOperation,diff:r.diff,expires:r.expires}))}
+ pending(){return [...this.queue].map(([key,r])=>({key,client:r.client,inputTarget:r.inputTarget?.name,workspace:r.workspace,destWorkspace:r.destWorkspace,op:r.op,environment:r.policy,path:r.args.path||r.args.cwd||'.',destination:r.args.destination,newName:r.args.newName,command:r.args.command,details:r.upload||(['input','schedule','workflow_create','desktop','bulk_files','terminal_start','terminal_input','browser'].includes(r.op)?r.args:undefined),cwd:r.args.cwd,query:r.args.query,content:r.args.content,folder:r.args.folder,forOperation:r.args.forOperation,diff:r.diff,expires:r.expires}))}
 }
 module.exports={Control,operations,defaultLimits}

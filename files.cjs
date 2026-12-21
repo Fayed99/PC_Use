@@ -45,33 +45,44 @@ function findBwrap(){
  }
  return null
 }
-async function runCommand(w,{command,cwd='.',timeoutMs=30000,sandbox=false},signal,opts={}){
+async function runCommand(w,args,signal,opts={}){
+ const isolated=opts.policy&&await require('./sandbox.cjs').prepare(w,args,opts.policy,signal)
+ try{
+  const out=await launch(w,args,signal,opts,isolated)
+  if(isolated)Object.assign(out,{environment:opts.policy.mode,skipped:isolated.skipped})
+  return out
+ }finally{await isolated?.cleanup()}
+}
+async function launch(w,{command,cwd='.',timeoutMs=30000,sandbox=false},signal,opts,isolated){
  if(typeof command!=='string'||!command.trim()||command.length>8192)throw Error('Provide a command up to 8192 characters.')
  const runPlatform=opts.platform||process.platform
  const isWin=runPlatform==='win32'
  let bwrap
- if(sandbox){
+ if(sandbox&&!isolated){
   if(runPlatform!=='linux'||w.whole)throw Error('Sandbox requires a Linux folder workspace')
   bwrap=(opts.findBwrap||findBwrap)()
   if(!bwrap)throw Error('Sandbox requires bubblewrap (bwrap), which is not installed.')
  }
- const resolved=await worker({op:'resolve_cwd',root:w.root,id:w.identity,path:cwd||'.',block})
+ const resolved=isolated||await worker({op:'resolve_cwd',root:w.root,id:w.identity,path:cwd||'.',block})
  signal?.throwIfAborted()
  const ms=Math.max(1000,Math.min(120000,Number(timeoutMs)||30000))
  const maxBytes=256*1024
  let exe=isWin?process.env.ComSpec||'cmd.exe':'/bin/sh'
  let args=isWin?['/d','/s','/c',command]:['-c',command]
  const spawnOpts={cwd:resolved.cwd,windowsHide:true,detached:!isWin,stdio:['ignore','pipe','pipe']}
- if(opts.workflow){
+ if(!isolated){
   const allowed=['PATH','HOME','USER','LANG','LC_ALL','TMPDIR','TEMP','TMP','SystemRoot','ComSpec','USERPROFILE','APPDATA','LOCALAPPDATA','PATHEXT']
   spawnOpts.env=Object.fromEntries(allowed.filter(k=>process.env[k]!==undefined).map(k=>[k,process.env[k]]))
  }
- if(sandbox){
+ if(sandbox&&!isolated){
   args=['--unshare-all','--die-with-parent','--new-session','--clearenv','--setenv','PATH','/usr/bin:/bin','--setenv','HOME','/tmp',
    ...['/usr','/bin','/lib','/lib64','/nix'].filter(p=>fs.existsSync(p)).flatMap(p=>['--ro-bind',p,p]),
    '--proc','/proc','--dev','/dev','--tmpfs','/tmp','--bind',resolved.cwd,'/work','--chdir','/work',exe,...args]
   exe=bwrap
   spawnOpts.env={PATH:'/usr/bin:/bin'}
+ }
+ if(isolated){
+  exe=isolated.exe;args=isolated.args;spawnOpts.env=isolated.env
  }
  return new Promise((resolve,reject)=>{
   let stdout='',stderr='',total=0,truncated=false,timedOut=false,settled=false
@@ -120,4 +131,4 @@ async function helper(w,args,trash){
  // Keep the empty stage for native Restore, which targets this directory.
  return {trashed:true}
 }
-module.exports={helper,runCommand,workspace,available,block}
+module.exports={findBwrap,helper,runCommand,workspace,available,block}

@@ -6,6 +6,7 @@ const {detectCapabilities,refreshCapabilities}=require('./capabilities.cjs')
 const {registerEmergency,stopSharing,dispatchInput}=require('./emergency.cjs')
 const {createAppAccess,routeInput}=require('./app-access.cjs')
 let appAccess,activeInput=null,emergency
+const checkpoints=new (require('./sandbox-checkpoints.cjs').Checkpoints)()
 const {Fleet,loadRegistry}=require('./devices.cjs')
 function registryPath(){
  const isolated=app.commandLine.hasSwitch('user-data-dir')&&app.commandLine.hasSwitch('ephemeral-port')
@@ -130,7 +131,7 @@ const checks=new WeakMap()
    w.available=await checks.get(w)
   })
  ])
-  return {...c.data,deviceReady:fs.existsSync(registryPath()),deviceGrants:[...c.deviceGrants.values()].map(({id,expiresAt,fleet})=>({id,expiresAt,devices:fleet.status})),sharedTabs:c.tabBridge?.status()||[],activeInput,emergencyShortcut:emergency?.label??null,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
+  return {...c.data,checkpoints:checkpoints.list(),deviceReady:fs.existsSync(registryPath()),deviceGrants:[...c.deviceGrants.values()].map(({id,expiresAt,fleet})=>({id,expiresAt,devices:fleet.status})),sharedTabs:c.tabBridge?.status()||[],activeInput,emergencyShortcut:emergency?.label??null,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
 }
 async function handle(e,cmd,p){
  if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Desktop access only')
@@ -158,6 +159,21 @@ async function handle(e,cmd,p){
  case 'workflowHook':return c.workflows.issue(p)
  case 'schedules':return c.data.clients.flatMap(client=>c.automations.list({id:client.id}).map(s=>({...s,client:client.name})))
  case 'stopSchedule':return c.automations.cancel({id:p.id},p.key)
+ case 'checkpointCapture':{
+  const w=c.data.folders.find(w=>w.id===p)
+  if(!w)throw Error('Select an available shared folder.')
+  const result=await checkpoints.capture(w)
+  if(!c.data.folders.includes(w)){checkpoints.forget(result.key);throw Error('Folder removed.')}
+  changed()
+  return result
+ }
+ case 'checkpointReview':return checkpoints.review(p)
+ case 'checkpointRestore':{
+  const result=await checkpoints.restore(p.key,p.path,p.version)
+  if(result.restored)c.log({client:'Owner',workspace:c.data.folders.find(w=>w.id===result.workspace)?.name,op:'restore',args:{path:result.path}},'Restored from checkpoint')
+  return result
+ }
+ case 'checkpointForget':checkpoints.forget(p);changed();return
  case 'restore':return c.restore(p)
  case 'resources':return require('./system.cjs').snapshot()
  case 'sessions':return c.tasks.list()
@@ -175,7 +191,7 @@ async function handle(e,cmd,p){
  const picker=await dialog.showOpenDialog(win,{properties:['openDirectory'],title:'Select a folder to share'})
  if(!picker.canceled)return c.add(picker.filePaths[0]);return null}
  case 'rename':{const w=c.data.folders.find(w=>w.id===p.id);if(w&&p.name.trim()&&p.name.length<=64){w.name=p.name.trim();notify()}break}
- case 'remove':c.remove(p);break
+ case 'remove':checkpoints.removeWorkspace(p);c.remove(p);break
  case 'restrict':c.restrict(p);if(status)throw Error(status);return
  case 'save':{
  const old=c.data.clients.find(v=>v.id===p.id)

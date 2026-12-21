@@ -50,6 +50,7 @@ class Control{
  this.plugins=new (require('./plugin-access.cjs').PluginAccess)(this)
  this.trust=new Map()
  this.deviceGrants=new Map()
+ this.searchCache=new (require('./search-cache.cjs').SearchCache)()
  this.snapshots=new Map()
  this.automations=new (require('./automation.cjs').Automations)({request:(scope,command,cwd)=>this.call(scope.id,'execute_command',{workspace:scope.workspace,command,cwd},scope.channel,true)})
  this.workflows=new (require('./workflows.cjs').Workflows)(this)
@@ -129,6 +130,7 @@ class Control{
   const matches=r=>(!id||r.id===id)&&(!channel||r.channel===channel||r.channel?.startsWith(channel+':'))
  for(const grant of this.deviceGrants.values())if(matches(grant))this.stopDevices(grant.id)
  this.tabBridge?.clear(id,channel)
+ this.searchCache.clear(matches)
  this.tasks.clear(matches)
  this.automations.clear(matches)
  this.workflows.clear(matches)
@@ -241,6 +243,7 @@ class Control{
   }catch(e){this.log(event,'Stopped or denied');throw e}
  }
  expire(){
+ this.searchCache.sweep()
  for(const grant of this.deviceGrants.values())if(grant.expiresAt<=Date.now()){this.stopDevices(grant.id);this.notify()}
  for(const [id,grant] of this.trust)if(grant.until&&grant.until<=Date.now())this.endTrust(id)
  for(const client of this.data.clients)if(client.expiresAt&&client.expiresAt<=Date.now()){
@@ -438,7 +441,9 @@ class Control{
   if(r.cancelled||this.paused)throw Error('Sharing paused before input')
  }
  if(['input','terminal_start'].includes(r.op))r.abort=new AbortController()
- const out=['find_files','semantic_search'].includes(r.op)?await require('./search.cjs').search(r,this.limits())
+ const out=['find_files','semantic_search'].includes(r.op)?await require('./search.cjs').search(r,this.limits(),this.searchCache,()=>{
+    if(this.check(r)&&!r.approved)throw Error('Search requires approval.')
+   })
   :r.op==='snapshot'?await this.snapshot(r)
   :r.op==='workflow_resume'?this.workflows.resume(r.args.key,scopeOf(r))
   :r.op==='workflow_create'?this.workflows.add(scopeOf(r),r.args)

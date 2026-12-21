@@ -442,6 +442,7 @@ test('Electron, picker, two live MCP connections, approvals, pause, revoke and r
   return {headers:{Authorization:'Bearer '+token}}
  }
  await click('readonly')
+ await page.locator('input[name=semantic_search][value=allow]').check({force:true})
  const reader=await save()
  await click('new')
  await page.locator('#name').fill('Editor')
@@ -520,6 +521,10 @@ test('Electron, picker, two live MCP connections, approvals, pause, revoke and r
  a.equal((await edit('approval_result',{pending:approval.pending})).untrustedText,'Approved fixture')
  await nav('clients')
  await click('upstreamRemove')
+ const query={workspace:id,path:'.',query:'hello',extension:'txt',limit:1}
+ a.equal((await read('semantic_search',query)).items[0].path,'note.txt')
+ a.ok((await read('semantic_search',query)).reused>=1)
+ a.ok((await edit('semantic_search',query)).error)
  const {version}=await read('read',target)
  a.ok(version)
  a.ok((await edit('read',target)).error)

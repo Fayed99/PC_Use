@@ -106,7 +106,7 @@ Schedule a plan for weekday mornings in UTC, trigger it from a signed webhook, o
 
 ### 🗂️ Turn a messy drive into an organized workspace
 
-Find duplicates by content, search notes by meaning, extract document text, compare folder scans and move files in batches. Preview proposed text changes and undo recent supported edits while PC Use stays open.
+Find duplicates by content, [rank related notes and source files locally](docs/search.md), extract document text, compare folder scans and move files in batches. Preview proposed text changes and undo recent supported edits while PC Use stays open.
 
 > “Find duplicate files in Downloads, group them by size and show me how much space I could recover. Leave the files in place.”
 

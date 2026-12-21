@@ -68,6 +68,11 @@ func (q Request) copyLimit() int64 {
 	return 4 << 30
 }
 
+type IndexFile struct {
+	Path    string `json:"path"`
+	Version string `json:"version"`
+}
+
 type object = map[string]any
 type Request struct {
 	Root, ID, Key, Op, Path, Query, Version, Text, Find, Stage string
@@ -81,6 +86,7 @@ type Request struct {
 	MaxFiles, MaxGroups, MaxPaths                              int
 	MaxBytes                                                   int64
 	Limits                                                     *Limits
+	IndexFiles                                                 []IndexFile `json:"indexFiles"`
 }
 type failure string
 
@@ -119,7 +125,7 @@ func sensitive(n string) bool {
 		return true
 	}
 	switch n {
-	case ".ssh", ".aws", ".gnupg", ".kube", ".docker", ".config", ".local", ".git", ".codex", ".azure", ".npmrc", ".netrc", ".password-store", "appdata", "keychains", "credentials", "system volume information", "$recycle.bin", ".trash", "id_rsa", "id_ed25519", "proc", "sys", "dev", "run", "etc", "windows", "programdata", "library", "boot", "root", "lost+found", "node_modules":
+	case "pc-use-relay.json", ".ssh", ".aws", ".gnupg", ".kube", ".docker", ".config", ".local", ".git", ".codex", ".azure", ".npmrc", ".netrc", ".password-store", "appdata", "keychains", "credentials", "system volume information", "$recycle.bin", ".trash", "id_rsa", "id_ed25519", "proc", "sys", "dev", "run", "etc", "windows", "programdata", "library", "boot", "root", "lost+found", "node_modules":
 		return true
 	}
 	return false
@@ -281,7 +287,7 @@ func (q Request) run() object {
 		}
 		return s.list(".")
 	}
-	if q.Op == "snapshot" {
+	if q.Op == "snapshot" || q.Op == "index_batch" {
 		if p != "." {
 			f, _ := s.open(p)
 			info, e := f.Stat()
@@ -297,7 +303,12 @@ func (q Request) run() object {
 		if q.Preview {
 			return object{"parent": id}
 		}
-		return s.snapshot()
+		if q.Op == "index_batch" {
+			return s.indexBatch()
+		}
+		result := s.snapshot()
+		result["parent"] = id
+		return result
 	}
 	if q.Op == "duplicates" {
 		if p != "." {

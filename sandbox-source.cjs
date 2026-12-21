@@ -13,7 +13,7 @@ const CHUNK_BYTES = 4 * 1024 * 1024
 const SENSITIVE_NAMES = new Set([
  '.ssh', '.aws', '.gnupg', '.kube', '.docker', '.config', '.local', '.git',
  '.codex', '.azure', '.npmrc', '.netrc', '.password-store', 'appdata',
- 'keychains', 'credentials', 'id_rsa', 'id_ed25519', 'node_modules'
+ 'keychains', 'credentials', 'pc-use-relay.json', 'id_rsa', 'id_ed25519', 'node_modules'
 ])
 
 function checkAbort(signal) {

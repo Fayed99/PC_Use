@@ -95,7 +95,7 @@ Connect a web assistant through a temporary link or [choose one of seven externa
 
 ### 🖥️ See what’s happening on the machine
 
-Check CPU, memory, disk and battery readings, follow running terminals, or stop a job. On supported desktops, agents can request screenshots, clipboard access and OCR. **Mouse and keyboard control is Linux-only and system-wide.** Use the **Browser only** preset to keep interactions inside PC Use’s separate browser.
+Check CPU, memory, disk and battery readings, follow running terminals, or stop a job. On supported desktops, agents can request screenshots, clipboard access and OCR. Use **Selected running apps** for supported accessibility controls. System-wide mouse and keyboard input is available on Linux only. Use the **Browser only** preset to keep interactions inside PC Use’s separate browser.
 
 Open **System & tasks → Feature compatibility** to check this computer’s prerequisites. Explore the [tool guide and limits](docs/feature-preview.md) or [platform coverage](docs/platforms.md).
 
@@ -103,6 +103,14 @@ Open **System & tasks → Feature compatibility** to check this computer’s pre
 ## 🛡️ Decide where your agent needs you
 
 Each connection has its own folder rules. Choose **Off**, **Ask every time** or **Allow** for each available action. For a first edit, set **Modify** to **Ask every time**. Open **Approvals** to compare the current text with the proposed change.
+
+### 🎯 Give an assistant access to one app
+
+1. Open the app, then choose **Connections → Edit access** in PC Use.
+2. Set **Mouse, keyboard and apps** to **Ask every time**. Under **Desktop input scope**, choose **Selected running apps → List running apps**.
+3. Check the exact instance, review the connection and save. New connections start with an empty selection. Restarting an approved app requires selecting its new instance.
+
+The agent can inspect accessible controls, press buttons and replace text in supported fields. It cannot send raw desktop clicks or shortcuts in this mode. An app can still open other apps or change files. Keep shell, terminal, clipboard and screen permissions off if the assistant only needs one app. [Platform requirements and limitations](docs/feature-preview.md#selected-running-apps).
 
 ### 🛑 Emergency pause
 

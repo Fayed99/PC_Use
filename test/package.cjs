@@ -18,10 +18,11 @@ for(const [platform,location] of Object.entries(platforms)){
  if(target&&target!==platform)continue
  const dir=path.resolve('dist',location),file=platform.startsWith('win')?'files.exe':'files'
  assert.ok(fs.readFileSync(path.join(dir,'bin',file)).equals(fs.readFileSync(path.join('bin',platform,file))),platform+' helper mismatch')
- for(const name of ['cloudflared'+path.extname(file),'cloudflared-LICENSE.txt']){
+ const inputHelper=platform.startsWith('linux')?'input-linux.py':platform.startsWith('win')?'input-win.ps1':'input-mac'
+ for(const name of [inputHelper,'cloudflared'+path.extname(file),'cloudflared-LICENSE.txt']){
   const shipped=path.join(dir,'bin',name)
   assert.ok(fs.readFileSync(shipped).equals(fs.readFileSync(path.join('bin',platform,name))),platform+' mismatch: '+name)
-  if(name==='cloudflared')fs.accessSync(shipped,fs.constants.X_OK)
+  if(name==='cloudflared'||name==='input-mac')fs.accessSync(shipped,fs.constants.X_OK)
  }
  const archive=path.join(dir,'app.asar')
  assert.equal(JSON.parse(asar.extractFile(archive,'package.json')).version,pkg.version,platform+' version mismatch')

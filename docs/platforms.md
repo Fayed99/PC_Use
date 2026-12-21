@@ -47,7 +47,8 @@ This document records the honest platform support, runtime limitations, and CI c
 | **Desktop capture & clipboard** (`desktop.cjs`) | Simulated (`checks.yml`); requires Electron GUI | Simulated; subject to XDG Desktop Portal consent | Simulated; requires Electron GUI | Simulated; requires macOS Screen Recording permission | Unsupported (blocks cleanly without Electron) | Unsupported |
 | **OCR (`desktop.cjs`)** | Simulated; requires `tesseract` on `PATH` | Same as X11 | Simulated; requires `tesseract` on `PATH` | Simulated; requires `tesseract` on `PATH` | Unsupported | Unsupported |
 | **Emergency pause shortcut** | Electron global shortcut, tested on virtual X11 | Depends on desktop shortcut support, unverified | Registration unverified | Registration unverified | Unsupported | Unsupported |
-| **Desktop input & window control** (`input.cjs`) | Simulated (`xdotool` required) | Simulated (`wtype` / `ydotool` + `hyprctl` / `swaymsg` for supported compositors) | Unsupported (blocks cleanly) | Unsupported (blocks cleanly) | Unsupported (blocks cleanly without display) | Unsupported |
+| **Selected app control** | GTK test under Xvfb with AT-SPI | AT-SPI, unverified live | UI Automation, native verification pending | Accessibility, native verification pending | Unsupported | Unsupported |
+| **System-wide input & window control** (`input.cjs`) | Simulated (`xdotool` required) | Simulated (`wtype` / `ydotool` + `hyprctl` / `swaymsg` for supported compositors) | Unsupported (blocks cleanly) | Unsupported (blocks cleanly) | Unsupported (blocks cleanly without display) | Unsupported |
 | **System telemetry** (`system.cjs`) | CI Native + CI Container (`/proc`, sysfs, `nvidia-smi`/`lspci`) | Same as X11 | CI Native (PowerShell / WMI / `os`) | CI Native (`pmset`, `system_profiler`, `os`) | CI Native + CI Container (unavailable fields return `null`) | Unsupported |
 
 ## Known limitations and boundaries
@@ -57,7 +58,7 @@ This document records the honest platform support, runtime limitations, and CI c
    - Screen capture on Wayland depends on `xdg-desktop-portal` user consent; denial fails cleanly without fallback.
    - Desktop input on Wayland relies on external utilities (`wtype`, `ydotool` with `ydotoold` permissions, and `hyprctl` or `swaymsg` for window listing/focus/close). Compositors without those interfaces (such as GNOME/KDE without compatible helpers) report an explicit error.
 2. **Windows and macOS**:
-   - `input.cjs` desktop input automation is Linux-only and explicitly blocks on Windows and macOS.
+   - Global input in `input.cjs` is Linux-only. The separate selected-app adapters use AT-SPI, Windows UI Automation or macOS Accessibility. See [requirements](feature-preview.md#selected-running-apps).
    - `sandbox: true` in `tasks.cjs` uses Linux Bubblewrap (`/usr/bin/bwrap`) and explicitly blocks on Windows and macOS (never silently falling back to unsandboxed execution).
    - macOS screen capture requires Screen Recording permission in **System Settings → Privacy & Security**.
    - Routine Windows CI skips `npm run test:live` (which shells out to `openssl` for a local TLS fixture) and runs `test/tunnel.cjs` instead; full packaged desktop verification runs in `release.yml`.

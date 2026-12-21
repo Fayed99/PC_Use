@@ -4,7 +4,8 @@ const {Control}=require('./control.cjs'),{workspace,available,block}=require('./
 const {QuickTunnel,verify}=require('./tunnel.cjs')
 const {detectCapabilities,refreshCapabilities}=require('./capabilities.cjs')
 const {registerEmergency,stopSharing,dispatchInput}=require('./emergency.cjs')
-let emergency
+const {createAppAccess,routeInput}=require('./app-access.cjs')
+let appAccess,activeInput=null,emergency
 let win,c,service,config,status='',volumes=[],timer,tunnel,updateInfo={current:require('./package.json').version,available:false}
 function binDir(){
  const platform=({darwin:'mac',win32:'win'})[process.platform]||process.platform
@@ -123,7 +124,7 @@ const checks=new WeakMap()
    w.available=await checks.get(w)
   })
  ])
-  return {...c.data,emergencyShortcut:emergency?.label??null,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
+  return {...c.data,activeInput,emergencyShortcut:emergency?.label??null,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
 }
 async function handle(e,cmd,p){
  if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Desktop access only')
@@ -133,6 +134,10 @@ async function handle(e,cmd,p){
   const caps=await refreshCapabilities({electron:require('electron'),binDir:binDir()})
   changed()
   return caps
+ }
+ case 'listInputApps':{
+  try{return await appAccess.list()}
+  catch(err){return {apps:[],installed:[],error:err.message}}
  }
  case 'reviewInput':{
   c.reviewInput(p)
@@ -227,7 +232,13 @@ else{
  const data=fs.existsSync(filename)?JSON.parse(fs.readFileSync(filename,'utf8')):undefined
   c=new Control(data,notify,process.platform==='linux'?undefined:p=>shell.trashItem(p));config=filename
   c.expire()
-  c.desktopInput=r=>dispatchInput(win,r)
+  appAccess=createAppAccess(binDir())
+  c.desktopInput=async r=>{
+   activeInput={client:r.client,app:r.inputTarget?.name||(r.inputApps?'Selected apps':'Desktop')}
+   if(!win.isDestroyed())win.webContents.send('changed')
+   try{return await routeInput(r,appAccess,req=>dispatchInput(win,req))}
+   finally{activeInput=null;changed()}
+  }
   tunnel=new QuickTunnel(c,path.join(binDir(),process.platform==='win32'?'cloudflared.exe':'cloudflared'),changed)
  registrationsFile=path.join(dir,'oauth-clients.json')
  volumes=await discover().catch(()=>[])

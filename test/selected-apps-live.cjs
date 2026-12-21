@@ -1,0 +1,92 @@
+// Run on a private Xvfb display inside dbus-run-session. Select only our own fixture PID.
+const {test}=require('node:test'),a=require('node:assert/strict')
+const {spawn}=require('node:child_process'),fs=require('node:fs'),os=require('node:os'),path=require('node:path')
+const {once}=require('node:events')
+const {_electron}=require('playwright-core')
+const {Client}=require('@modelcontextprotocol/sdk/client/index.js')
+const {StreamableHTTPClientTransport}=require('@modelcontextprotocol/sdk/client/streamableHttp.js')
+const fixture=`
+import gi,sys
+gi.require_version('Gtk','3.0')
+from gi.repository import Gtk, GLib
+GLib.set_prgname('PCUseFixture')
+w=Gtk.Window(title='Test editor')
+b=Gtk.Box()
+w.add(b)
+field=Gtk.Entry()
+field.get_accessible().set_name("Title")
+button=Gtk.Button(label="Commit")
+def save(*_):
+    with open(sys.argv[1],"w") as f:
+        f.write(field.get_text())
+button.connect("clicked",save)
+b.add(field)
+b.add(button)
+w.show_all()
+Gtk.main()
+`
+test('MCP can only edit and click the selected GTK instance, and loses access after exit',{timeout:50000},async t=>{
+ a.equal(process.env.PC_PRIVATE_DISPLAY,'1','Run inside an isolated test display')
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pc-selected-'))
+ const folder=path.join(dir,'Notes')
+ fs.mkdirSync(folder)
+ const makeApp=name=>spawn('python3',['-I','-c',fixture,path.join(dir,name)],{stdio:'ignore'})
+ const target=makeApp('selected'),other=makeApp('other')
+ let app,client
+ t.after(async()=>{
+  await client?.close()
+  await app?.close()
+  target.kill();other.kill()
+  fs.rmSync(dir,{recursive:true,force:true})
+ })
+ const packed=process.env.FP_PACKED
+ app=await _electron.launch({executablePath:packed||require('electron'),chromiumSandbox:true,
+  args:['--ozone-platform=x11','--user-data-dir='+dir+'/profile','--ephemeral-port',...(packed?[]:['.'])]})
+ const page=await app.firstWindow()
+ page.setDefaultTimeout(9000)
+ await page.locator('aside [data-id=edit]').click()
+ await app.evaluate(({dialog},folder)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[folder]})},folder)
+ const click=act=>page.locator('[data-act="'+act+'"]').first().click()
+ await click('pick')
+ await page.locator('[data-act=folder]').waitFor()
+ await click('inputScopeApps')
+ await click('discoverInputApps')
+ const row=page.locator('.input-app-row').filter({hasText:'PID '+target.pid})
+ await row.waitFor()
+ a.match(await row.innerText(),/PCUseFixture/)
+ await row.locator('input').check()
+ await page.locator('input[name=input][value=allow]').check({force:true})
+ await click('review')
+ await page.locator('#confirmAutomatic').check()
+ await click('commit')
+ await page.locator('dialog [data-act=local]').waitFor()
+ const {local,token}=await page.evaluate(async()=>{
+  const {local,clients}=await window.api.invoke('state')
+  const token=await window.api.invoke('local',clients[0].id)
+  await window.api.invoke('pause',false)
+  return {local,token}
+ })
+ client=new Client({name:'Selected app fixture',version:'1'})
+ await client.connect(new StreamableHTTPClientTransport(new URL('/mcp',local),{requestInit:{headers:{Authorization:'Bearer '+token}}}))
+ const call=(name,args={})=>client.callTool({name,arguments:args})
+ const read=out=>{a.ok(!out.isError,out.content[0].text);return JSON.parse(out.content[0].text)}
+ const [{id:workspace}]=read(await call('workspaces'))
+ const input=(action,args={})=>call('input',{workspace,action,...args})
+ const {apps}=read(await input('windows'))
+ a.equal(apps.length,1)
+ const appId=apps[0].id
+ const {elements}=read(await input('inspect',{appId}))
+ const field=elements.find(e=>e.editable&&e.name==='Title'),button=elements.find(e=>e.clickable&&e.name==='Commit')
+ a.ok(field&&button)
+ a.equal((await input('click',{x:2,y:2})).isError,true)
+ read(await input('type',{appId,elementId:field.id,text:'private fixture'}))
+ read(await input('click',{appId,elementId:button.id}))
+ await new Promise(resolve=>setTimeout(resolve,300))
+ a.equal(fs.readFileSync(path.join(dir,'selected'),'utf8'),'private fixture')
+ const exited=once(target,'exit')
+ target.kill()
+ await exited
+ a.equal((await input('click',{appId,elementId:button.id})).isError,true)
+ a.ok(!fs.existsSync(path.join(dir,'other')))
+ a.ok(!fs.readFileSync(path.join(dir,'profile/access.json'),'utf8').includes('private fixture'))
+})

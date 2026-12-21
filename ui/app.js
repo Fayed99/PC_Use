@@ -14,7 +14,7 @@ const pages={
  setup:['settings-2','Server setup','Connect your assistant to this computer.']
 }
 const actions={
- input:['monitor','Mouse, keyboard and apps','System-wide OS mouse and keyboard control across all apps. PC Use hides briefly during input; individual external native apps cannot be targeted. Use Browser automation for isolated PC Use browser windows only.'],
+ input:['monitor','Mouse, keyboard and apps','Choose apps under Desktop input scope. System-wide input on Linux can affect any app. Use Browser automation for isolated PC Use browser windows.'],
  schedule:['clock-3','Scheduled requests','Schedule commands. Both this rule and Run commands apply at each run.'],
  find_files:['search','Filter files','Search recursively by name, size, extension and date.'],
  semantic_search:['search','Semantic search','Rank small text files by related terms. Also requires Read.'],
@@ -51,12 +51,17 @@ const presets={
 }
 const keys=Object.keys(actions),emptyRule=()=>Object.fromEntries(keys.map(k=>[k,'off']))
 let state,page='overview',draft,current,rule,timer,draftBase,editingLimits=false
+let inputAppsLoaded=false,discoveredApps=[],discoveredInstalled=[],inputAppsError=''
+const resetInputAppsDiscovery=()=>{inputAppsLoaded=false;discoveredApps=[];discoveredInstalled=[];inputAppsError=''}
+function normalizedInputApps(list){
+ return Array.isArray(list)?list.map(a=>[String(a?.id||''),String(a?.name||'')]).sort((a,b)=>a[0].localeCompare(b[0])):null
+}
 function draftSnapshot(name=draft.name){
  const entries=Object.keys(draft.rules).sort().map(id=>[id,...keys.map(op=>draft.rules[id][op])])
- return JSON.stringify([name,draft.whole,entries,entries.length?null:keys.map(op=>rule[op])])
+ return JSON.stringify([name,draft.whole,normalizedInputApps(draft.inputApps),entries,entries.length?null:keys.map(op=>rule[op])])
 }
 const draftChanged=()=>draftSnapshot()!==draftBase
-const reset=()=>{draft={name:'My assistant',rules:{},whole:false};current=null;rule=emptyRule();draftBase=draftSnapshot()}
+const reset=()=>{draft={name:'My assistant',rules:{},whole:false,inputApps:[]};current=null;rule=emptyRule();resetInputAppsDiscovery();draftBase=draftSnapshot()}
 reset()
 const stamp=t=>new Date(t).toLocaleString([],{dateStyle:'medium',timeStyle:'short'})
 const notice=msg=>{clearTimeout(timer);$('#message').textContent=msg;timer=setTimeout(()=>$('#message').textContent='',5000)}
@@ -104,10 +109,12 @@ const permanent=()=>Boolean(state?.origin&&!new URL(state.origin).hostname.endsW
 const selection=()=>state.folders.find(w=>w.id===current)
 function editClient(c){
  draft=structuredClone(c)
+ draft.inputApps=Array.isArray(c.inputApps)?c.inputApps.map(a=>({id:String(a?.id||''),name:String(a?.name||'')})):null
  for(const [id,saved] of Object.entries(draft.rules))draft.rules[id]={...emptyRule(),...saved}
  current=null;rule=emptyRule()
  if(c.whole){rule=Object.values(draft.rules)[0]||emptyRule();draft.rules={all:rule}}
  else if(Object.keys(c.rules).length)selectFolder(Object.keys(c.rules)[0])
+ resetInputAppsDiscovery()
  draftBase=draftSnapshot()
  page='edit'
 }
@@ -170,6 +177,8 @@ function limitsCard(){
 function unavailableByOp(){
  const map=new Map()
  for(const cap of Array.isArray(state?.capabilities)?state.capabilities:[]){
+  if(cap?.id==='input'&&Array.isArray(draft.inputApps))continue
+  if(cap?.id==='selectedApps'&&Array.isArray(draft.inputApps)&&cap.status==='unavailable')map.set('input',cap)
   if(!cap||!Array.isArray(cap.tools)||!cap.tools.length)continue
   if(cap.status!=='unavailable'&&cap.status!=='limited')continue
   const detail=String(cap.detail||'Unavailable on this computer.').trim()
@@ -182,6 +191,47 @@ function unavailableByOp(){
   }
  }
  return map
+}
+function inputScopeSummary(client){
+ if(!Array.isArray(client?.inputApps))return 'System-wide (all apps)'
+ if(!client.inputApps.length)return 'Selected running apps (none selected — desktop input blocked)'
+ return 'Selected running apps: '+client.inputApps.map(a=>a.name||a.id).join(', ')
+}
+function broadeningInputScope(client){
+ const saved=client?.id?state.clients.find(c=>c.id===client.id):null
+ return Boolean(saved&&Array.isArray(saved.inputApps)&&!Array.isArray(client.inputApps))
+}
+function inputScopeCard(){
+ const isLimited=Array.isArray(draft.inputApps)
+ const selected=isLimited?draft.inputApps:[]
+ const selectedIds=new Set(selected.map(a=>a.id))
+ const runningIds=new Set(discoveredApps.map(a=>a.id))
+ const toggle=`<div class="scope input-scope-toggle" role="group" aria-label="Desktop input scope">${[['inputScopeGlobal','System-wide','monitor',!isLimited],['inputScopeApps','Selected running apps','list-checks',isLimited]].map(([act,label,symbol,on])=>`<button type="button" data-act="${act}" aria-pressed="${on}">${icon(symbol)}${label}</button>`).join('')}</div>`
+ if(!isLimited){
+  return `<section id="input-scope-section" class="panel pad input-scope-panel" aria-labelledby="input-scope-heading">
+   <div class="bar"><div><h2 id="input-scope-heading">${icon('monitor')} Desktop input scope</h2><small>Applies when Mouse, keyboard and apps is enabled for this connection.</small></div></div>
+   <div class="space">${toggle}</div>
+   <small class="space">System-wide control on Linux can affect any app on this computer. Switch to <strong>Selected running apps</strong> to restrict input to specific running app instances.</small>
+  </section>`
+ }
+ const missing=selected.filter(a=>!runningIds.has(a.id))
+ const runningRows=discoveredApps.map(app=>`<label class="check input-app-row"><input type="checkbox" data-input-app-id="${esc(app.id)}" data-input-app-name="${esc(app.name)}" ${selectedIds.has(app.id)?'checked':''}><span><strong>${esc(app.name||app.id)}</strong> <small class="inline-meta">PID ${esc(app.pid)}</small></span></label>`).join('')
+ const missingRows=missing.map(app=>`<label class="check input-app-row is-missing"><input type="checkbox" data-input-app-id="${esc(app.id)}" data-input-app-name="${esc(app.name)}" checked><span><span class="rule-title"><strong>${esc(app.name||app.id)}</strong><span class="tag ${inputAppsLoaded?'denied':''}">${inputAppsLoaded?'Not running':'Saved selection'}</span></span>${inputAppsLoaded?'<small>This instance is no longer running. Reopen the app, refresh, and reselect it.</small>':''}</span></label>`).join('')
+ const installedHtml=inputAppsLoaded&&discoveredInstalled.length
+  ?`<details class="sub-details" id="installed-apps-list"><summary>Installed apps (${discoveredInstalled.length}) · informational</summary><small>Open an installed app first, then click Refresh running apps to select its running instance.</small><div class="installed-tags space">${discoveredInstalled.map(n=>`<span class="tag">${esc(n)}</span>`).join('')}</div></details>`
+  :''
+ return `<section id="input-scope-section" class="panel pad input-scope-panel" aria-labelledby="input-scope-heading">
+  <div class="bar">
+   <div><h2 id="input-scope-heading">${icon('monitor')} Desktop input scope</h2><small>Inspect controls, press buttons and replace field text in selected apps. Raw clicks and shortcuts are blocked. Reselect apps after restarting them.</small></div>
+   ${button('discoverInputApps',inputAppsLoaded?'Refresh running apps':'List running apps','search','small')}
+  </div>
+  <div class="space">${toggle}</div>
+  ${inputAppsError?`<p class="problem space" role="alert">${esc(inputAppsError)}</p>`:''}
+  ${!selected.length?`<div class="warn" id="input-scope-empty">${icon('shield-alert')}<div><strong>No running apps selected.</strong> Desktop input is blocked until you check at least one running app instance.</div></div>`:''}
+  ${missingRows||runningRows?`<div class="input-app-list space">${missingRows}${runningRows}</div>`:`<small class="space">${inputAppsLoaded?'No running app instances found. Open an app and click Refresh running apps.':'Click List running apps to choose running app instances.'}</small>`}
+  <small class="space">This limits the input tool only. Commands, terminal sessions, screen capture and clipboard access have separate permissions.</small>
+  ${installedHtml}
+ </section>`
 }
 function editor(){
  if(draft.inputReview)return `<section id="editor-input-review" class="panel pad">
@@ -204,7 +254,7 @@ function editor(){
  const [symbol,title,desc]=actions[k]
  const unavail=unavailableOps.get(k)
  const opts=[['off','Off'],['ask','Ask every time'],['allow','Allow']].map(([v,label])=>`<label class="choice"><input type="radio" name="${k}" value="${v}" ${rule[k]===v?'checked':''}><span>${label}</span></label>`).join('')
-  return `<div class="rule ${k}${unavail?' is-unavailable':''}">${icon(symbol)}<div><div class="rule-title"><strong>${esc(title)}</strong>${unavail?'<span class="tag denied">Unavailable</span>':''}</div><small id="${k}-hint">${esc(desc)}</small>${unavail?`<small id="${k}-unavail" class="rule-unavail">${esc(unavail.detail)}</small>`:''}</div>
+  return `<div class="rule ${k}${unavail?' is-unavailable':''}">${icon(symbol)}<div><div class="rule-title"><strong>${esc(title)}</strong>${unavail?'<span class="tag denied">Unavailable</span>':''}</div><small id="${k}-hint">${esc(desc)}</small>${k==='input'?button('showInputScope','Desktop input scope','chevron-right','text small'):''}${unavail?`<small id="${k}-unavail" class="rule-unavail">${esc(unavail.detail)}</small>`:''}</div>
  <div class="choices" role="radiogroup" aria-label="${esc(title)}" aria-describedby="${k}-hint${unavail?` ${k}-unavail`:''}">${opts}</div></div>`
  }).join('')
  const saved=state.clients.find(c=>c.id===draft.id)
@@ -216,14 +266,15 @@ function editor(){
   <small>${esc(hint)}</small>
  <div class="setup"><label class="field" for="name">Connection name<span class="name-input">${icon('plug')}<input type="text" maxlength="64" id="name" value="${esc(draft.name)}" placeholder="e.g. Claude" required></span></label>
  <div class="field">Access scope${scope}</div></div>${locations}</section>
- <section class="panel permissions"><div class="bar"><h2>${current&&!whole?'Permissions for '+esc(selection()?.name):'File permissions'}</h2><div class="buttons">${button('readonly','Read only','eye','small')}${button('readwrite','Read & write','file-pen-line','small')}${button('browseronly','Browser only','globe','small')}${button('full','Full access','terminal','small')}${button('reset','Turn all off','lock-keyhole','small')}</div></div><div class="pad-hint preset-hint"><small><strong>Browser only</strong> clears prior draft permissions across all folders and sets only Browser automation to Ask (PC Use browser windows only; no OS mouse or keyboard input — external native apps cannot be targeted individually). Nothing changes until you review and save.</small></div>${noRuleYet?'<div class="pad-hint"><small>All permissions are currently off. Click <strong>Read only</strong>, <strong>Read &amp; write</strong>, <strong>Browser only</strong>, or <strong>Full access</strong> above — or toggle individual rows below.</small></div>':''}${rows}</section>
+ <section class="panel permissions"><div class="bar"><h2>${current&&!whole?'Permissions for '+esc(selection()?.name):'File permissions'}</h2><div class="buttons">${button('readonly','Read only','eye','small')}${button('readwrite','Read & write','file-pen-line','small')}${button('browseronly','Browser only','globe','small')}${button('full','Full access','terminal','small')}${button('reset','Turn all off','lock-keyhole','small')}</div></div><div class="pad-hint preset-hint"><small><strong>Browser only</strong> clears prior draft permissions across all folders and sets only Browser automation to Ask (isolated PC Use browser windows only; no OS mouse or keyboard input). Nothing changes until you review and save.</small></div>${noRuleYet?'<div class="pad-hint"><small>All permissions are currently off. Click <strong>Read only</strong>, <strong>Read &amp; write</strong>, <strong>Browser only</strong>, or <strong>Full access</strong> above — or toggle individual rows below.</small></div>':''}${rows}</section>
+ ${inputScopeCard()}
  ${limitsCard()}
  <div class="actions"><div id="counts" role="status" aria-label="Current permissions">${counts()}</div>${button('review','Review access','arrow-right','primary')}</div>`
 }
 function summary(client){
  if(client.whole&&!client.rules.all)return summary({...client,rules:{all:Object.values(client.rules)[0]||emptyRule()}})
  const pendingInput=client.inputReview===true&&client!==draft
- return Object.entries(client.rules).map(([id,r])=>{
+ const folderSummaries=Object.entries(client.rules).map(([id,r])=>{
  const w=state.folders.find(x=>x.id===id)||client.volumes?.find(x=>x.id===id)
  const ops=value=>keys.filter(k=>{
   if(pendingInput&&k==='input')return value==='off'&&r[k]!=='allow'&&r[k]!=='ask'
@@ -234,8 +285,10 @@ function summary(client){
   :''
  return `<div class="summary"><h3>${icon(id==='all'?'monitor':'folder')}${esc(id==='all'?'Whole computer':w?.name||'Unavailable folder')}</h3><small class="path">${esc(id==='all'?(client.volumes?.length?client.volumes.map(v=>v.root):state.volumes).join(', '):w?.root)}</small><dl>${[['allow','Allowed'],['ask',state.trust?.[client.id]&&client!==draft?'Ask by default':'Ask every time'],['off','Off']].map(([v,title])=>`<dt class="${v}">${title}</dt><dd>${ops(v)}</dd>`).join('')}${prevInput}</dl></div>`
  }).join('')
+ const showScope=client.inputApps?.length||Object.values(client.rules).some(r=>r.input==='allow'||r.input==='ask')
+ return folderSummaries+(showScope?`<div class="summary input-scope-summary"><h3>${icon('monitor')}Desktop input scope</h3><small>${esc(inputScopeSummary(client))}</small></div>`:'')
 }
-const automaticWarning='Commands and terminal sessions can reach files outside the selected folder. Desktop input is system-wide OS control (external native apps cannot be targeted individually; use Browser automation for isolated PC Use browser windows). Screen, clipboard and browser access can expose secrets.'
+const automaticWarning='Commands and terminal sessions can reach files outside the selected folder. Desktop input can control apps within its configured scope (system-wide unless limited to selected running app instances). Screen, clipboard and browser access can expose secrets.'
 function automaticReview(client){
  const allowed=sensitiveTools.filter(op=>Object.values(client.rules).some(rule=>rule[op]==='allow'))
  if(!allowed.length)return ''
@@ -270,7 +323,7 @@ function trustDialog(c){
 function inputReviewWarning(c){
  if(c.inputReview!==true)return ''
  const hasAuto=Object.values(c.rules).some(r=>r.input==='allow')
- return `<div class="warn" role="alert" data-input-review="${esc(c.id)}">${icon('shield-alert')}<div><strong>One-time desktop input review required</strong><br>Desktop input is off for ${esc(c.name)}. Restoring it gives the agent control across all apps${hasAuto?' (your previous rules included automatic input without prompts)':''}. Either choice stops active work and ends temporary trust for this connection.<div class="buttons space">${button('keepInputOff','Keep off','lock-keyhole','primary small',c.id)}${button('restoreInput','Restore previous rules','shield-alert','small',c.id)}</div></div></div>`
+ return `<div class="warn" role="alert" data-input-review="${esc(c.id)}">${icon('shield-alert')}<div><strong>One-time desktop input review required</strong><br>Desktop input is off for ${esc(c.name)}. Scope: ${esc(inputScopeSummary(c))}${hasAuto?' (your previous rules included automatic input without prompts)':''}. Either choice stops active work and ends temporary trust for this connection.<div class="buttons space">${button('keepInputOff','Keep off','lock-keyhole','primary small',c.id)}${button('restoreInput','Restore previous rules','shield-alert','small',c.id)}</div></div></div>`
 }
 function clients(){
   return `<div class="bar space"><h2>Saved connections <span class="tag">${state.clients.length}</span></h2>${add()}</div>${webStatus()}`+
@@ -305,7 +358,7 @@ function folders(){
 function requests(){
   return state.pending.map(r=>`<section class="panel pad approval"><div class="bar"><div class="item-title"><span class="item-icon ask">${icon(actions[r.op]?.[0]||'clipboard-check')}</span><div><h2>${esc(actions[r.op]?.[1]||(r.op==='bulk_files'?'Bulk file changes':null)||(r.op==='terminal_input'?'Send terminal input':null)||'Get version for '+r.forOperation)}</h2><small>Requested by ${esc(r.client)}</small></div></div><span class="tag ask">${icon('clock-3')} Expires ${stamp(r.expires)}</span></div><p class="request-path">${esc(r.workspace)} / <bdi>${esc(r.path)}</bdi></p>
  ${r.op==='delete'?'<div class="warn">Move this file to Trash or Recycle Bin?</div>':''}
- ${r.details?`<div class="warn">${r.op==='schedule'?'Each run checks Scheduled requests and Run commands.':r.op==='input'?'This action uses system-wide OS mouse and keyboard control and can affect any app. External native apps cannot be targeted individually; use Browser automation for isolated PC Use browser windows only.':r.op==='upload_binary'?'Binary file contents cannot be previewed. Only accept a file you expect.':r.op==='bulk_files'?'Review all changes. If a step fails, earlier changes remain.':r.op==='desktop'?'This action can expose private screen or clipboard data or replace your clipboard.':r.op==='browser'?'The website may receive data or change your account.':r.op==='terminal_input'?'Input may execute more commands.':r.details.sandbox?'Linux sandbox with write access to the working directory.':'Runs as your OS user with access outside the workspace.'}</div><pre>${esc(JSON.stringify(r.details,null,2))}</pre>`:''}
+ ${r.details?`<div class="warn">${r.op==='schedule'?'Each run checks Scheduled requests and Run commands.':r.op==='input'?(r.inputTarget?'Selected app · '+esc(r.inputTarget)+(r.details.action==='type'?' · Replaces the field contents.':''):r.details.action==='windows'?'List windows or approved apps.':'System-wide input can affect any application.'):r.op==='upload_binary'?'Binary file contents cannot be previewed. Only accept a file you expect.':r.op==='bulk_files'?'Review all changes. If a step fails, earlier changes remain.':r.op==='desktop'?'This action can expose private screen or clipboard data or replace your clipboard.':r.op==='browser'?'The website may receive data or change your account.':r.op==='terminal_input'?'Input may execute more commands.':r.details.sandbox?'Linux sandbox with write access to the working directory.':'Runs as your OS user with access outside the workspace.'}</div><pre>${esc(JSON.stringify(r.details,null,2))}</pre>`:''}
  ${r.op==='execute_command'?`<div class="warn">This command can access files outside the workspace. Run it in ${esc(r.workspace)}/${esc(r.cwd||'.')}?</div><pre>$ ${esc(r.command)}</pre>`:''}
  ${r.destination?`<p>Destination: ${r.destWorkspace?esc(r.destWorkspace)+' / ':''}<bdi>${esc(r.destination)}</bdi></p>`:''}
  ${r.newName?`<p>New name: <bdi>${esc(r.newName)}</bdi></p>`:''}
@@ -458,11 +511,20 @@ function roadmap(){
   </ol>
  </section>`
 }
+function activeInputBadge(){
+ const ai=state?.activeInput
+ if(!ai||typeof ai!=='object')return ''
+ return `<span class="status ask active-input-pill" id="active-input-indicator" role="status">${icon('monitor')}<span>${esc(ai.client||'Assistant')} controlling ${esc(ai.app||'Desktop')}</span></span>`
+}
 function overview(){
   const unavailable=sharingUnavailable(),live=!unavailable&&!state.paused
  const pending=state.pending.length
  const publicURL=permanent()?state.origin+'/mcp':null
  const readyTemp=state.web?.phase==='ready'
+ const ai=state?.activeInput&&typeof state.activeInput==='object'?state.activeInput:null
+ const activeInputBanner=ai
+  ?`<div class="warn active-input-banner" id="overview-active-input" role="status">${icon('monitor')}<div><strong>Desktop input active:</strong> ${esc(ai.client||'Assistant')} is controlling ${esc(ai.app||'Desktop')}.</div></div>`
+  :''
  const pendingInputReview=state.clients.filter(c=>c.inputReview===true)
  const inputReviewBanner=pendingInputReview.length
   ?`<div class="warn" role="alert" id="input-review-banner">${icon('shield-alert')}<div><strong>Desktop input review required</strong><br>Mouse and keyboard control is paused for ${esc(pendingInputReview.map(c=>c.name).join(', '))}. Review to keep it off or restore previous rules.</div>${button('nav','Review in Connections','arrow-right','small','clients')}</div>`
@@ -486,6 +548,7 @@ function overview(){
     <div class="trace far"></div><div class="relay"><span>${icon('monitor')}</span><b>This PC</b></div>
    </div>
   </section>
+  ${activeInputBanner}
   ${inputReviewBanner}
   ${roadmap()}
   <section class="stats" aria-label="At a glance">${stats.map(([symbol,value,label,id])=>`<button type="button" class="stat" data-act="nav" data-id="${id}"><span class="item-icon ${id==='requests'&&value?'ask':''}">${icon(symbol)}</span><span class="stat-copy"><small>${label}</small><strong>${value}</strong></span>${icon('chevron-right')}</button>`).join('')}</section>
@@ -896,7 +959,7 @@ function chrome(){
  const group=(label,ids)=>`<div class="nav-group" role="group" aria-label="${label}"><div class="nav-label" aria-hidden="true">${label}</div>${ids.map(nav).join('')}</div>`
  $('nav').innerHTML=nav('overview')+group('Access',['clients','folders','edit'])+group('Monitoring',['requests','monitor','history'])
  $('#server').innerHTML=(state.update?.available?button('openUpdate','Update v'+state.update.latest,'arrow-right','primary small',state.update.downloadUrl||state.update.releaseUrl):'')+nav('setup')+`<div class="serverState">${icon('server')}<div><strong>Local server</strong><small><i class="dot ${state.local?'on':'bad'}"></i>${state.local?'Online':'Offline'}</small></div></div>`
- $('header').innerHTML=`<div class="page-heading"><span class="page-icon">${icon(pages[page][0])}</span><div><h1 tabindex="-1">${pages[page][1]}</h1><p>${pages[page][2]}</p></div></div>${page==='overview'?'':`<div class="sharing"><span class="status ${sharingUnavailable()?'bad':state.paused?'':'on'}"><i class="dot"></i>${sharingName()}</span>${sharingButton()}</div>`}`
+ $('header').innerHTML=`<div class="page-heading"><span class="page-icon">${icon(pages[page][0])}</span><div><h1 tabindex="-1">${pages[page][1]}</h1><p>${pages[page][2]}</p></div></div>${page==='overview'?(activeInputBadge()?`<div class="sharing">${activeInputBadge()}</div>`:''):`<div class="sharing">${activeInputBadge()}<span class="status ${sharingUnavailable()?'bad':state.paused?'':'on'}"><i class="dot"></i>${sharingName()}</span>${sharingButton()}</div>`}`
  if(focus)$(focus.dataset.act==='pause'?'header [data-act=pause]':`aside [data-id="${focus.dataset.id}"]`)?.focus({preventScroll:true})
 }
 function draw(){
@@ -1077,7 +1140,19 @@ document.addEventListener('change',e=>{
   rule[e.target.name]=e.target.value
   $('#counts').innerHTML=counts()
  }
- if((e.target.id==='confirm'||e.target.id==='confirmInputRestore')&&e.target.checked){
+ if(e.target.matches('input[data-input-app-id]')){
+  const appId=e.target.dataset.inputAppId
+  const appName=e.target.dataset.inputAppName||appId
+  if(!Array.isArray(draft.inputApps))draft.inputApps=[]
+  if(e.target.checked){
+   if(!draft.inputApps.some(a=>a.id===appId))draft.inputApps.push({id:appId,name:appName})
+  }else{
+   draft.inputApps=draft.inputApps.filter(a=>a.id!==appId)
+  }
+  draw()
+  $(`input[data-input-app-id="${typeof CSS!=='undefined'&&CSS.escape?CSS.escape(appId):appId.replaceAll('"','\\"')}"]`)?.focus({preventScroll:true})
+ }
+ if((e.target.id==='confirm'||e.target.id==='confirmInputRestore'||e.target.id==='confirmGlobalInput')&&e.target.checked){
   e.target.removeAttribute('aria-invalid')
   modal.querySelector('.problem').textContent=''
  }
@@ -1179,6 +1254,21 @@ document.addEventListener('click',async e=>{
   return
  }
  draft.whole=act==='whole';current=null;rule=emptyRule();draft.rules=draft.whole?{all:rule}:{};break}
+ case 'showInputScope':{
+  const section=$('#input-scope-section')
+  section.scrollIntoView({block:'center'})
+  section.querySelector('[aria-pressed=true]')?.focus({preventScroll:true})
+  btn.disabled=false;delete btn.dataset.busy;return}
+ case 'inputScopeGlobal':draft.inputApps=null;break
+ case 'inputScopeApps':if(!Array.isArray(draft.inputApps))draft.inputApps=[];break
+ case 'discoverInputApps':{
+  const res=await invoke('listInputApps')
+  inputAppsLoaded=true
+  discoveredApps=Array.isArray(res?.apps)?res.apps.filter(a=>a&&a.id):[]
+  discoveredInstalled=Array.isArray(res?.installed)?res.installed.filter(Boolean):[]
+  inputAppsError=res?.error?String(res.error):''
+  redrawPreservingFocus()
+  return}
  case 'browseronly':{
   const ids=Object.keys(draft.rules)
   if(ids.length){
@@ -1204,7 +1294,10 @@ document.addEventListener('click',async e=>{
  case 'review':
  if(!draft.name.trim()){$('#name').focus();throw Error('Enter a connection name.')}
  if(!Object.keys(draft.rules).length){$('[data-act=pick]').focus();throw Error('Add a folder or choose Whole computer.')}
- return show('Review access for '+draft.name,summary(draft)+automaticReview(draft)+(hasAccess(draft)?'<p>Authorized names, search results and file contents can be sent to the assistant. Pausing cannot recall data already sent.</p>':`<div class="warn"><div><strong>All permissions are off.</strong> Saving this way keeps the connection without file access.</div>${button('commitReadonly','Enable Read only & save','eye','primary small')}</div>`)+(draft.whole?`<div class="warn">Includes personal files on the listed volumes. System restrictions apply. App data, known key folders and special files are blocked. Other private files may still be exposed. Editing scripts can affect other programs.</div><label class="check"><input type="checkbox" id="confirm">I understand and want to grant whole-computer access to ${esc(draft.name)}.</label>`:''),'Save connection','commit')
+ const broadenWarning=broadeningInputScope(draft)
+  ?`<div class="warn"><div><strong>Broadening desktop input scope</strong><p>This changes desktop input from selected running apps to system-wide control across all apps.</p></div></div><label class="check"><input type="checkbox" id="confirmGlobalInput">I understand and want to broaden desktop input to system-wide control for ${esc(draft.name)}.</label>`
+  :''
+ return show('Review access for '+draft.name,summary(draft)+automaticReview(draft)+broadenWarning+(hasAccess(draft)?'<p>Authorized names, search results and file contents can be sent to the assistant. Pausing cannot recall data already sent.</p>':`<div class="warn"><div><strong>All permissions are off.</strong> Saving this way keeps the connection without file access.</div>${button('commitReadonly','Enable Read only & save','eye','primary small')}</div>`)+(draft.whole?`<div class="warn">Includes personal files on the listed volumes. System restrictions apply. App data, known key folders and special files are blocked. Other private files may still be exposed. Editing scripts can affect other programs.</div><label class="check"><input type="checkbox" id="confirm">I understand and want to grant whole-computer access to ${esc(draft.name)}.</label>`:''),'Save connection','commit')
  case 'commitReadonly':{
   for(const fid of Object.keys(draft.rules))draft.rules[fid]=Object.assign(emptyRule(),presets.readonly)
   if(draft.whole&&!$('#confirm').checked){
@@ -1212,7 +1305,13 @@ document.addEventListener('click',async e=>{
    $('#confirm').focus()
    throw Error('Confirm whole-computer access to continue.')
   }
-  const saved=await invoke('save',{...draft,confirmed:draft.whole})
+  const confirmGlobalInput=broadeningInputScope(draft)?$('#confirmGlobalInput')?.checked===true:false
+  if(broadeningInputScope(draft)&&!confirmGlobalInput){
+   $('#confirmGlobalInput').setAttribute('aria-invalid','true')
+   $('#confirmGlobalInput').focus()
+   throw Error('Confirm broadening desktop input to system-wide control to continue.')
+  }
+  const saved=await invoke('save',{...draft,confirmed:draft.whole,...(confirmGlobalInput?{confirmGlobalInput:true}:{})})
   modal.close();reset();page='clients';await sync();if(saved?.id)connect(saved.id);return}
  case 'commit':{
  if(draft.whole&&!$('#confirm').checked){
@@ -1225,7 +1324,13 @@ document.addEventListener('click',async e=>{
   $('#confirmAutomatic').focus()
   throw Error('Confirm automatic access or change the selected tools to Ask every time.')
  }
- const saved=await invoke('save',{...draft,confirmed:draft.whole,confirmAutomatic})
+ const confirmGlobalInput=broadeningInputScope(draft)?$('#confirmGlobalInput')?.checked===true:false
+ if(broadeningInputScope(draft)&&!confirmGlobalInput){
+  $('#confirmGlobalInput').setAttribute('aria-invalid','true')
+  $('#confirmGlobalInput').focus()
+  throw Error('Confirm broadening desktop input to system-wide control to continue.')
+ }
+ const saved=await invoke('save',{...draft,confirmed:draft.whole,confirmAutomatic,...(confirmGlobalInput?{confirmGlobalInput:true}:{})})
  modal.close();reset();page='clients';await sync();if(saved?.id)connect(saved.id);return}
  case 'rename':return show('Rename workspace',`<label class="field">Display name<input type="text" id="label" maxlength="64" value="${esc(state.folders.find(w=>w.id===id).name)}"></label>`,'Save name','saveName',id)
  case 'saveName':if(!$('#label').value.trim())throw Error('Enter a name.');await invoke('rename',{name:$('#label').value,id});modal.close();await sync();return
@@ -1378,7 +1483,7 @@ document.addEventListener('click',async e=>{
    $('main').scrollTop=0
    $('header h1').focus()
   }
- if(['readonly','readwrite','browseronly','full','reset','limited','whole','folder'].includes(act))$(`[data-act="${act}"][data-id="${id}"]`)?.focus({preventScroll:true})
+ if(['readonly','readwrite','browseronly','full','reset','limited','whole','folder','inputScopeGlobal','inputScopeApps'].includes(act))$(`[data-act="${act}"][data-id="${id}"]`)?.focus({preventScroll:true})
  }catch(err){
  const msg=cleanError(err)
  if(modal.open)modal.querySelector('.problem').textContent=msg;else notice(msg)

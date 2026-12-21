@@ -500,15 +500,15 @@ async function probeAll(deps = {}) {
   if (platform !== 'linux') {
     inputCap = makeEntry(
       'input',
-      'Desktop input & windows',
+      'System-wide input & windows',
       'unavailable',
-      `Desktop input and window controls are currently implemented for Linux (X11/Wayland) and are not supported on ${platform === 'darwin' ? 'macOS' : platform === 'win32' ? 'Windows' : platform}.`,
+      `System-wide desktop input requires Linux. Use Selected running apps in File access for targeted controls on ${platform === 'darwin' ? 'macOS' : platform === 'win32' ? 'Windows' : platform}.`,
       ['input']
     )
   } else if (session === 'headless') {
     inputCap = makeEntry(
       'input',
-      'Desktop input & windows',
+      'System-wide input & windows',
       'unavailable',
       'No graphical display session (X11 or Wayland) was detected.',
       ['input']
@@ -531,21 +531,21 @@ async function probeAll(deps = {}) {
       if (hasXdotool) {
         inputCap = makeEntry(
           'input',
-          'Desktop input & windows',
+          'System-wide input & windows',
           'available',
           'X11 pointer, keyboard, and window controls are ready via xdotool.'
         )
       } else if (hasLaunchApp) {
         inputCap = makeEntry(
           'input',
-          'Desktop input & windows',
+          'System-wide input & windows',
           'limited',
           'Only app launch is available. Install xdotool to enable X11 pointer, keyboard, and window controls.'
         )
       } else {
         inputCap = makeEntry(
           'input',
-          'Desktop input & windows',
+          'System-wide input & windows',
           'unavailable',
           'xdotool is not installed and no supported launch applications were found. Install xdotool for X11 desktop control.',
           ['input']
@@ -578,21 +578,21 @@ async function probeAll(deps = {}) {
       if (hasYdotool && hasWtype && hasWinMgr) {
         inputCap = makeEntry(
           'input',
-          'Desktop input & windows',
+          'System-wide input & windows',
           'available',
           `Wayland controls ready: ${availableParts.join(', ')}.`
         )
       } else if (availableParts.length > 0) {
         inputCap = makeEntry(
           'input',
-          'Desktop input & windows',
+          'System-wide input & windows',
           'limited',
           `Wayland available: ${availableParts.join(', ')}. Missing: ${missingSteps.join('; ')}.`
         )
       } else {
         inputCap = makeEntry(
           'input',
-          'Desktop input & windows',
+          'System-wide input & windows',
           'unavailable',
           `No supported Wayland input utilities were found (${missingSteps.join('; ')}).`,
           ['input']
@@ -644,6 +644,23 @@ async function probeAll(deps = {}) {
     )
   }
 
+  // App-specific actions use accessibility APIs independently of global input tools.
+  const selectedHelper = {linux:'input-linux.py',win32:'input-win.ps1',darwin:'input-mac'}[platform]
+  let selectedReady = false
+  if (selectedHelper && session !== 'headless') {
+    const file = pathMod.join(binDir, selectedHelper)
+    if (platform === 'darwin') selectedReady = await isExecutable(file)
+    else {
+      const interpreter = platform === 'linux' ? 'python3' : 'powershell.exe'
+      selectedReady = !!(await findBinary(interpreter)) && await readFile(file).then(()=>true,()=>false)
+    }
+  }
+  const appHint = platform === 'linux' ? 'Requires a graphical session, Python 3, PyGObject and AT-SPI.'
+    : platform === 'win32' ? 'Requires Windows PowerShell and UI Automation. Local script policy applies.'
+    : 'Requires macOS Accessibility permission and controls with unique accessibility identifiers.'
+  const selectedApps = makeEntry('selectedApps','Selected running apps',selectedReady?'limited':'unavailable',
+    (selectedReady?'Only controls exposed by the app can be used. ':'Helper or runtime unavailable. ')+appHint+
+    ' Check File access → Selected running apps → List running apps.')
   return [
     filesCap,
     shellCap,
@@ -655,6 +672,7 @@ async function probeAll(deps = {}) {
     browserCap,
     desktopCap,
     inputCap,
+    selectedApps,
     tunnelCap,
     updatesCap,
   ]

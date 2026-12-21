@@ -3,6 +3,7 @@ const {randomUUID}=require('node:crypto')
 const path=require('node:path')
 const {createTwoFilesPatch}=require('diff')
 const {Tasks}=require('./tasks.cjs')
+const {normalizeApps,authorizeInput}=require('./app-access.cjs')
 const {auditInput}=require('./input.cjs')
 const terminalOps=['terminal_start','terminal_input','terminal_read','terminal_list','terminal_cancel']
 const scopeOf=r=>({id:r.id,channel:r.channel,workspace:r.args.workspace})
@@ -54,12 +55,14 @@ class Control{
  if(this.data.folders.some(w=>w.identity===folder.identity))throw Error('That folder is already available.')
  this.data.folders.push(folder);this.notify();return folder
  }
- async save({id,name,rules,whole=false,confirmed,confirmAutomatic},volumes=[]){
+ async save({id,name,rules,whole=false,confirmed,confirmAutomatic,inputApps,confirmGlobalInput},volumes=[]){
  const stamp=this.epoch
  if(whole&&confirmed!==true)throw Error('Confirm whole computer access first.')
  const old=this.data.clients.find(c=>c.id===id)
  if(id&&!old)throw Error('Connection no longer exists.')
   const next={expiresAt:old?.expiresAt,id:id||randomUUID(),name:label(name),rules:{},whole,volumes:[],last:old?.last,inputReviewed:true}
+ next.inputApps=normalizeApps(inputApps===undefined?(old?.inputApps??null):inputApps)
+ if(old?.inputApps!=null&&next.inputApps===null&&confirmGlobalInput!==true)throw Error('Confirm switching to system-wide input first.')
   if(this.data.clients.some(c=>c.id!==next.id&&c.name.toLowerCase()===next.name.toLowerCase()))throw Error('That connection already exists. Use Connections → Edit access to change it.')
  const folders=whole?volumes:this.data.folders.filter(w=>Object.hasOwn(rules,w.id))
  if(!folders.length||(!whole&&folders.length!==Object.keys(rules).length))throw Error('Select available folders again.')
@@ -241,6 +244,7 @@ class Control{
   r.destW=destW;r.destWorkspace=destW.name
  }
  if(permissions.some(p=>!['ask','allow'].includes(p)))throw Error('Permission denied')
+ if(r.op==='input')authorizeInput(client,r)
  r.w=w
  if(terminalOps.includes(r.op)){
   if(!['terminal_start','terminal_list'].includes(r.op))this.tasks.get(r)
@@ -418,6 +422,6 @@ class Control{
  if(!entry||entry.id!==id||entry.channel!==channel)throw Error('Unknown or expired request')
  this.done.delete(key);return entry.result
  }
- pending(){return [...this.queue].map(([key,r])=>({key,client:r.client,workspace:r.workspace,destWorkspace:r.destWorkspace,op:r.op,path:r.args.path||r.args.cwd||'.',destination:r.args.destination,newName:r.args.newName,command:r.args.command,details:r.upload||(['input','schedule','desktop','bulk_files','terminal_start','terminal_input','browser'].includes(r.op)?r.args:undefined),cwd:r.args.cwd,query:r.args.query,content:r.args.content,folder:r.args.folder,forOperation:r.args.forOperation,diff:r.diff,expires:r.expires}))}
+ pending(){return [...this.queue].map(([key,r])=>({key,client:r.client,inputTarget:r.inputTarget?.name,workspace:r.workspace,destWorkspace:r.destWorkspace,op:r.op,path:r.args.path||r.args.cwd||'.',destination:r.args.destination,newName:r.args.newName,command:r.args.command,details:r.upload||(['input','schedule','desktop','bulk_files','terminal_start','terminal_input','browser'].includes(r.op)?r.args:undefined),cwd:r.args.cwd,query:r.args.query,content:r.args.content,folder:r.args.folder,forOperation:r.args.forOperation,diff:r.diff,expires:r.expires}))}
 }
 module.exports={Control,operations,defaultLimits}

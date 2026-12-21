@@ -384,6 +384,11 @@ test('Electron, picker, two live MCP connections, approvals, pause, revoke and r
   if(process.env.FP_SCREENSHOTS)await page.screenshot({path:path.join(process.env.FP_SCREENSHOTS,width+'.png')})
   if(width===860){
    await page.locator('[data-act=reset]').focus()
+   await page.keyboard.press('Tab')
+   a.equal(await page.evaluate(()=>document.activeElement.dataset.act),'showInputScope')
+   await page.keyboard.press('Enter')
+   a.ok(await page.locator('#input-scope-section [aria-pressed=true]').evaluate(el=>el===document.activeElement))
+   await page.locator('[data-act=showInputScope]').focus()
    for(let i=0;i<7;i++){
     await page.keyboard.press('Tab')
     a.ok(await page.evaluate(()=>{

@@ -402,3 +402,13 @@ summary{cursor:pointer;font-weight:650}
 .cap-detail{color:var(--ink);line-height:1.4}
 .cap-tools{font-size:.75rem;color:var(--muted)}
 .cap-empty{margin:4px 0 0}
+.input-scope-panel{margin-top:12px}
+.input-scope-panel h2{display:flex;align-items:center;gap:8px}
+.input-scope-toggle{max-width:26rem}
+.input-app-list{display:grid;gap:6px}
+.input-app-row{padding:8px 10px;border-radius:8px;background:var(--tint);align-items:center}
+.input-app-row>span{min-width:0;flex:1}
+.inline-meta{display:inline;margin-inline-start:6px}
+.installed-tags{display:flex;flex-wrap:wrap;gap:6px}
+.active-input-pill{display:inline-flex;align-items:center;gap:6px;max-width:100%}
+.active-input-pill svg{width:14px;height:14px}

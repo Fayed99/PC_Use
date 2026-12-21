@@ -279,3 +279,15 @@ test('live host probe returns valid capabilities, caches results, and refreshes 
   const refreshed = await refreshCapabilities()
   assertValidCapabilities(refreshed)
 })
+
+test('selected app compatibility does not depend on global mouse tools',async()=>{
+ const caps=async env=>byId(await detectCapabilities({
+  platform:'linux',arch:'x64',binDir:'/app/bin',env:{PATH:'/usr/bin',...env},
+  electron:makeElectron(),...makeFs(['/usr/bin/python3'],{'/app/bin/input-linux.py':'# fixture'})
+ }))
+ a.equal((await caps({})).selectedApps.status,'unavailable')
+ const report=await caps({WAYLAND_DISPLAY:'wayland-0'})
+ a.equal(report.input.status,'unavailable')
+ a.equal(report.selectedApps.status,'limited')
+ a.match(report.selectedApps.detail,/AT-SPI/)
+})

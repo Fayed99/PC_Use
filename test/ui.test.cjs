@@ -18,6 +18,7 @@ test('access editor starts closed, presets are reversible, review precedes save'
  a.equal(document.querySelector('header h1').textContent,'Overview')
  a.equal(document.querySelector('.sharing-console h2').textContent,'Sharing paused')
  await click('.sharing-console [data-act=new]')
+ a.equal(document.querySelector('[data-act=inputScopeApps]').getAttribute('aria-pressed'),'true')
  await click('[data-act="pick"]')
  a.equal(document.querySelectorAll('input[value=off][checked]').length,27)
  a.equal(document.querySelectorAll('input[name="execute_command"][value=allow]').length,1)
@@ -261,12 +262,11 @@ test('Browser only preset clears prior grants across all workspaces in draft, se
  await click('aside [data-id=clients]')
  await click('[data-act="edit"]')
 
- // Disclosure hint explains scope and no native per-app targeting
+ // Disclosure hint explains scope
  const hint=document.querySelector('.preset-hint')?.textContent||''
  a.match(hint,/clears prior draft permissions across all folders/i)
  a.match(hint,/PC Use browser windows only/i)
  a.match(hint,/no OS mouse or keyboard input/i)
- a.match(hint,/external native apps cannot be targeted individually/i)
 
  // Apply Browser only preset
  await click('[data-act="browseronly"]')
@@ -393,4 +393,138 @@ test('overview shows unavailable fallback when emergencyShortcut is null',async(
  a.ok(emergency)
  a.match(emergency.textContent,/unavailable/i)
  a.match(emergency.textContent,/Pause sharing/i)
+})
+
+test('desktop input scope discovers running apps via explicit button, shows missing/installed, saves inputApps, and requires confirmGlobalInput when broadening',async()=>{
+ const {window}=parseHTML(fs.readFileSync('ui/index.html','utf8')),document=window.document
+ const folder={id:'abc',name:'Docs',root:'/docs',available:true}
+ const state={
+  folders:[folder],
+  clients:[{
+   id:'c1',
+   name:'Scoped bot',
+   whole:false,
+   inputApps:[{id:'old-1',name:'Closed <App>'}],
+   rules:{abc:{browse:'allow',input:'ask'}}
+  }],
+  paused:true,log:[],pending:[],local:'http://127.0.0.1:47663',volumes:[],
+  activeInput:null
+ }
+ const calls=[],saves=[]
+ const api={async invoke(cmd,p){
+  calls.push({cmd,p})
+  if(cmd==='listInputApps'){
+   return {
+    apps:[{id:'run-1',name:'Calculator',pid:4242},{id:'run-2',name:'Notes <b>App</b>',pid:5151}],
+    installed:['Calculator','Firefox','GIMP'],
+    error:''
+   }
+  }
+  if(cmd==='save'){
+   const s=structuredClone(p)
+   saves.push(s)
+   state.clients=[s]
+   return s
+  }
+  return structuredClone(state)
+ },onChange(){}}
+ const dialog=document.querySelector('dialog')
+ dialog.showModal=function(){this.open=true}
+ dialog.close=function(){this.open=false}
+ const tick=()=>new Promise(r=>setImmediate(r))
+ const click=async selector=>{const el=document.querySelector(selector);a.ok(el,selector);el.click();await tick()}
+ vm.runInContext(fs.readFileSync('ui/app.js','utf8'),vm.createContext({document,window,api,setTimeout,clearTimeout,structuredClone,console,navigator:{},Intl,URL}))
+ await tick()
+
+ // Saved connections card shows per-app desktop input scope
+ await click('aside [data-id=clients]')
+ a.match(document.querySelector('.connection').textContent,/Selected running apps: Closed <App>/)
+ a.equal(document.querySelector('.connection app'),null)
+
+ // Opening Edit access must NOT auto-invoke listInputApps
+ await click('[data-act="edit"]')
+ a.equal(calls.filter(c=>c.cmd==='listInputApps').length,0)
+ a.equal(document.querySelector('[data-act="inputScopeApps"]').getAttribute('aria-pressed'),'true')
+
+ // Explicit discovery button invokes listInputApps
+ await click('[data-act="discoverInputApps"]')
+ a.equal(calls.filter(c=>c.cmd==='listInputApps').length,1)
+
+ // Running apps shown as checkboxes, missing instance marked not running, installed shown as informational
+ const calcBox=document.querySelector('input[data-input-app-id="run-1"]')
+ const notesBox=document.querySelector('input[data-input-app-id="run-2"]')
+ const missingBox=document.querySelector('input[data-input-app-id="old-1"]')
+ a.ok(calcBox&&!calcBox.hasAttribute('checked'))
+ a.ok(notesBox&&!notesBox.hasAttribute('checked'))
+ a.ok(missingBox&&missingBox.hasAttribute('checked'))
+ a.match(document.querySelector('#input-scope-section').textContent,/Not running/)
+ a.match(document.querySelector('#input-scope-section').textContent,/reopen/i)
+ a.match(document.querySelector('#installed-apps-list').textContent,/Firefox/)
+ a.equal(document.querySelector('#installed-apps-list input[type="checkbox"]'),null)
+
+ // Uncheck missing instance -> empty [] shows blocked warning
+ missingBox.checked=false
+ missingBox.dispatchEvent(new window.Event('change',{bubbles:true}))
+ await tick()
+ a.ok(document.querySelector('#input-scope-empty'))
+
+ // Check Calculator and save
+ const freshCalcBox=document.querySelector('input[data-input-app-id="run-1"]')
+ freshCalcBox.checked=true
+ freshCalcBox.dispatchEvent(new window.Event('change',{bubbles:true}))
+ await tick()
+ await click('[data-act="review"]')
+ a.match(dialog.textContent,/Selected running apps: Calculator/)
+ await click('[data-act="commit"]')
+ a.equal(saves.length,1)
+ a.deepEqual(saves[0].inputApps.map(x=>({id:x.id,name:x.name})),[{id:'run-1',name:'Calculator'}])
+
+ // Re-edit and switch from limited to system-wide: requires confirmGlobalInput:true
+ await click('aside [data-id=clients]')
+ await click('[data-act="edit"]')
+ await click('[data-act="inputScopeGlobal"]')
+ await click('[data-act="review"]')
+ a.ok(document.querySelector('#confirmGlobalInput'))
+ await click('[data-act="commit"]')
+ a.equal(saves.length,1,'must not save broadened scope without explicit confirmation')
+ a.equal(document.querySelector('#confirmGlobalInput').getAttribute('aria-invalid'),'true')
+ document.querySelector('#confirmGlobalInput').checked=true
+ await click('[data-act="commit"]')
+ a.equal(saves.length,2)
+ a.equal(saves[1].inputApps,null)
+ a.equal(saves[1].confirmGlobalInput,true)
+})
+
+test('activeInput displays visible indicator in header and overview while active and hides when null',async()=>{
+ const {window}=parseHTML(fs.readFileSync('ui/index.html','utf8')),document=window.document
+ let onChangeCb=null
+ const state={
+  folders:[],clients:[],paused:false,log:[],pending:[],local:'http://127.0.0.1:47663',volumes:[],
+  activeInput:{client:'Helper <AI>',app:'Calculator'}
+ }
+ const api={async invoke(){return structuredClone(state)},onChange(cb){onChangeCb=cb}}
+ const dialog=document.querySelector('dialog')
+ dialog.showModal=function(){this.open=true}
+ dialog.close=function(){this.open=false}
+ const tick=()=>new Promise(r=>setImmediate(r))
+ const click=async selector=>{const el=document.querySelector(selector);a.ok(el,selector);el.click();await tick()}
+ vm.runInContext(fs.readFileSync('ui/app.js','utf8'),vm.createContext({document,window,api,setTimeout,clearTimeout,structuredClone,console,navigator:{},Intl,URL}))
+ await tick()
+
+ // Visible in header and overview with escaped values
+ a.ok(document.querySelector('header #active-input-indicator'))
+ a.match(document.querySelector('header #active-input-indicator').textContent,/Helper <AI> controlling Calculator/)
+ a.ok(document.querySelector('#overview-active-input'))
+ a.match(document.querySelector('#overview-active-input').textContent,/Helper <AI>/)
+ a.equal(document.querySelector('header ai'),null)
+
+ // Also visible in header on other pages
+ await click('aside [data-id=clients]')
+ a.ok(document.querySelector('header #active-input-indicator'))
+
+ // Disappears when activeInput becomes null
+ state.activeInput=null
+ onChangeCb()
+ await tick()
+ a.equal(document.querySelector('header #active-input-indicator'),null)
 })

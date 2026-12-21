@@ -35,6 +35,17 @@ Call `workspaces` first. Use the returned workspace ID and a relative path. A do
 | Desktop | `desktop` supports monitors, screenshot, ocr, clipboard_read and clipboard_write. OCR needs Tesseract. Screen capture depends on system permissions and the Wayland portal. `input` uses Linux utilities such as xdotool on X11, wtype and ydotool on Wayland, and hyprctl or swaymsg for supported compositors. Launch aliases include browser, terminal, files, editor, calculator and settings. Desktop input and screen access use independent permissions. |
 | Monitor | **System & tasks** displays CPU, RAM, disk, battery, GPU names and uptime where available. **Activity** filters by connection, workspace, path, action and result. |
 
+## Selected running apps
+
+The connection owner chooses running instances under **File access → Desktop input scope**. Installed names are informational. Empty selections deny desktop input. Selection is shared across the connection’s workspaces. A folder’s input permission still applies. Changing access ends temporary trust and cancels pending requests.
+
+For an authorized workspace, call the MCP `input` tool with `action: "windows"`. In restricted mode the result contains only approved running apps. Use an app’s `id` as `appId` with `action: "inspect"` to obtain accessible control labels, roles and IDs. For `click` or `type`, include `appId` and `elementId`. Type replaces the field contents with `text` (up to 1,024 UTF-16 code units). Refresh controls after changes. Missing targets, unsupported controls, raw coordinates, shortcuts, launch, focus and close requests are rejected. PC Use never retries a restricted action as global input.
+
+- Linux requires Python 3, PyGObject, the AT-SPI 2 bindings and a working accessibility bus. Some applications do not expose controls. This path is independent of xdotool and ydotool.
+- Windows uses UI Automation through Windows PowerShell. Local policy must allow the bundled script. Only accessible, visible controls in the same process are eligible.
+- macOS uses the Accessibility API. The helper needs OS permission and a unique accessible identifier for the control. Building from source on macOS requires Swift.
+- Global mode remains Linux-only. Super and Alt chords and the emergency chord are blocked. Custom shortcuts can still fire. Use selected apps for restricted input.
+
 ## Headless access
 
 After `npm ci` and `npm run build` on the host, use `node headless.cjs /absolute/path/to/shared-folder` as an MCP standard I/O command. An SSH client can run this command on a VPS. Access follows the OS or SSH account. The process exposes only read operations for the selected folder, starts no HTTP listener and has no desktop approval prompt. Give this command only to a trusted MCP client.

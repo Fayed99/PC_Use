@@ -125,6 +125,15 @@ function validateKeys(keys) {
   return parsed
 }
 
+function allowedKeys(keys) {
+  const parsed=validateKeys(keys)
+  const names=parsed.map(k=>k.x11)
+  if(names.includes('super')||names.includes('alt')||names.includes('F12')&&names.includes('ctrl')&&names.includes('shift')){
+    throw Error('System shortcuts with Super, Alt or the emergency chord are blocked.')
+  }
+  return parsed
+}
+
 function validateWindowId(windowId) {
   const id = typeof windowId === 'number' && Number.isInteger(windowId) && windowId >= 0
     ? String(windowId)
@@ -358,7 +367,7 @@ async function handleX11(args, run, signal) {
       return { ok: true, action, length: text.length }
     }
     case 'shortcut': {
-      const parsed = validateKeys(args.keys)
+      const parsed = allowedKeys(args.keys)
       const combo = parsed.map(k => k.x11).join('+')
       await execUtility(run, 'xdotool', ['key', '--clearmodifiers', '--', combo], hint, opts)
       return { ok: true, action, keys: parsed.map(k => k.token) }
@@ -477,7 +486,7 @@ async function handleWayland(args, run, env, signal) {
       return { ok: true, action, length: text.length }
     }
     case 'shortcut': {
-      const parsed = validateKeys(args.keys)
+      const parsed = allowedKeys(args.keys)
       const mods = parsed.filter(k => k.wtypeMod).map(k => k.wtypeMod)
       const keys = parsed.filter(k => !k.wtypeMod).map(k => k.wtypeKey)
       if (keys.length === 0) {
@@ -609,6 +618,7 @@ function auditInput(op, args) {
     if (action === 'fill') return 'Browser fill · ' + hidden(args.value)
     if (action === 'click' || action === 'submit') return 'Browser ' + action
   }
+  if (op === 'input' && action === 'inspect') return 'Inspect app controls'
   if (op !== 'input' || !ACTIONS.has(action)) return
   const title = s => s[0].toUpperCase() + s.slice(1)
   const point = (x, y) => '(' + validateCoord(x, 'x') + ', ' + validateCoord(y, 'y') + ')'

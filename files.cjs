@@ -34,20 +34,55 @@ function worker(request){
   child.stdin.on('error',()=>{});child.stdin.end(JSON.stringify(request))
  })
 }
-async function runCommand(w,{command,cwd='.',timeoutMs=30000},signal){
+function findBwrap(){
+ const dirs=['/usr/bin','/bin','/run/current-system/sw/bin','/usr/local/bin']
+ const seen=new Set()
+ for(const dir of dirs){
+  if(seen.has(dir))continue
+  seen.add(dir)
+  const full=path.join(dir,'bwrap')
+  try{if(fs.statSync(full).isFile()){fs.accessSync(full,fs.constants.X_OK);return full}}catch{}
+ }
+ return null
+}
+async function runCommand(w,{command,cwd='.',timeoutMs=30000,sandbox=false},signal,opts={}){
  if(typeof command!=='string'||!command.trim()||command.length>8192)throw Error('Provide a command up to 8192 characters.')
+ const runPlatform=opts.platform||process.platform
+ const isWin=runPlatform==='win32'
+ let bwrap
+ if(sandbox){
+  if(runPlatform!=='linux'||w.whole)throw Error('Sandbox requires a Linux folder workspace')
+  bwrap=(opts.findBwrap||findBwrap)()
+  if(!bwrap)throw Error('Sandbox requires bubblewrap (bwrap), which is not installed.')
+ }
  const resolved=await worker({op:'resolve_cwd',root:w.root,id:w.identity,path:cwd||'.',block})
  signal?.throwIfAborted()
  const ms=Math.max(1000,Math.min(120000,Number(timeoutMs)||30000))
  const maxBytes=256*1024
- const shell=process.platform==='win32'?process.env.ComSpec||'cmd.exe':'/bin/sh'
- const args=process.platform==='win32'?['/d','/s','/c',command]:['-c',command]
+ let exe=isWin?process.env.ComSpec||'cmd.exe':'/bin/sh'
+ let args=isWin?['/d','/s','/c',command]:['-c',command]
+ const spawnOpts={cwd:resolved.cwd,windowsHide:true,detached:!isWin,stdio:['ignore','pipe','pipe']}
+ if(opts.workflow){
+  const allowed=['PATH','HOME','USER','LANG','LC_ALL','TMPDIR','TEMP','TMP','SystemRoot','ComSpec','USERPROFILE','APPDATA','LOCALAPPDATA','PATHEXT']
+  spawnOpts.env=Object.fromEntries(allowed.filter(k=>process.env[k]!==undefined).map(k=>[k,process.env[k]]))
+ }
+ if(sandbox){
+  args=['--unshare-all','--die-with-parent','--new-session','--clearenv','--setenv','PATH','/usr/bin:/bin','--setenv','HOME','/tmp',
+   ...['/usr','/bin','/lib','/lib64','/nix'].filter(p=>fs.existsSync(p)).flatMap(p=>['--ro-bind',p,p]),
+   '--proc','/proc','--dev','/dev','--tmpfs','/tmp','--bind',resolved.cwd,'/work','--chdir','/work',exe,...args]
+  exe=bwrap
+  spawnOpts.env={PATH:'/usr/bin:/bin'}
+ }
  return new Promise((resolve,reject)=>{
   let stdout='',stderr='',total=0,truncated=false,timedOut=false,settled=false
-  const child=spawn(shell,args,{cwd:resolved.cwd,windowsHide:true,detached:process.platform!=='win32',stdio:['ignore','pipe','pipe']})
+  const child=(opts.spawn||spawn)(exe,args,spawnOpts)
   const finish=res=>{if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',killTree);resolve(res)}
   const killTree=()=>{
-   try{if(process.platform!=='win32')process.kill(-child.pid,'SIGKILL');else child.kill('SIGKILL')}catch{try{child.kill('SIGKILL')}catch{}}
+   if(!child.pid||settled)return
+   if(isWin){
+    const kill=path.join(process.env.SystemRoot||'C:\\Windows','System32','taskkill.exe')
+    execFile(kill,['/PID',String(child.pid),'/T','/F'],{windowsHide:true,timeout:5000},err=>{if(err&&!settled)child.kill()})
+   }else try{process.kill(-child.pid,'SIGKILL')}catch{try{child.kill('SIGKILL')}catch{}}
   }
   signal?.addEventListener('abort',killTree,{once:true})
  const timer=setTimeout(()=>{timedOut=true;killTree()},ms)
@@ -62,7 +97,7 @@ async function runCommand(w,{command,cwd='.',timeoutMs=30000},signal){
   }
   child.stdout.on('data',c=>collect('out',c))
   child.stderr.on('data',c=>collect('err',c))
-  child.on('error',err=>{if(settled)return;settled=true;clearTimeout(timer);reject(Error('Could not start command: '+err.message))})
+  child.on('error',err=>{if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',killTree);reject(Error('Could not start command: '+err.message))})
   child.on('close',(code,signal)=>finish({exitCode:code??(signal?128:1),signal:signal||undefined,stdout,stderr,timedOut,truncated,cwd:cwd||'.'}))
  })
 }

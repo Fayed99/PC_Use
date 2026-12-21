@@ -48,6 +48,7 @@ class Control{
  this.trust=new Map()
  this.snapshots=new Map()
  this.automations=new (require('./automation.cjs').Automations)({request:(scope,command,cwd)=>this.call(scope.id,'execute_command',{workspace:scope.workspace,command,cwd},scope.channel,true)})
+ this.workflows=new (require('./workflows.cjs').Workflows)(this)
  this.backups=[];this.tasks=new Tasks();this.tail=Promise.resolve();this.active=new Map();this.epoch=0
  }
  async add(root,name){
@@ -121,6 +122,7 @@ class Control{
  this.tabBridge?.clear(id,channel)
  this.tasks.clear(matches)
  this.automations.clear(matches)
+ this.workflows.clear(matches)
  for(const [key,s] of this.snapshots)if(matches(s))this.snapshots.delete(key)
  if(this.browser)for(const [owner,scope] of this.browserOwners)if(matches(scope)){this.browser.clear(owner);this.browserOwners.delete(owner)}
  // Settings saves use the global epoch, but only affected requests lose their grant.
@@ -130,11 +132,11 @@ class Control{
  if(map===this.queue)this.log(r,'Cancelled',false)
  }
  }
- remove(id){this.backups=this.backups.filter(b=>b.w.id!==id);this.data.folders=this.data.folders.filter(w=>w.id!==id)
+ remove(id){this.workflows.remove(j=>j.workspace===id);this.backups=this.backups.filter(b=>b.w.id!==id);this.data.folders=this.data.folders.filter(w=>w.id!==id)
  this.epoch++
  for(const c of this.data.clients)if(c.rules[id]){delete c.rules[id];syncInputReview(c);this.clear(c.id)}
  this.notify()}
- revoke(id){this.clear(id);this.data.clients=this.data.clients.filter(c=>c.id!==id);this.notify()}
+ revoke(id){this.clear(id);this.workflows.remove(j=>j.id===id);this.data.clients=this.data.clients.filter(c=>c.id!==id);this.notify()}
  pause(value){this.paused=value;if(value)this.clear();this.notify()}
  limits(){return normalizeLimits(this.data.limits)}
  setLimits(next){this.data.limits=normalizeLimits(next);this.notify();return this.data.limits}
@@ -225,7 +227,17 @@ class Control{
   r.w=w
   return true
  }
- if(['schedule_list','schedule_cancel'].includes(r.op)){
+ if(r.op==='workflow_resume'){
+  r.upload=this.workflows.review(r.args.key,scopeOf(r))
+  r.w=w
+  return true
+ }
+ if(r.op==='workflow_create'){
+  r.args=this.workflows.validate(r.id,r.args)
+  r.w=w
+  return true
+ }
+ if(['workflow_list','workflow_cancel','schedule_list','schedule_cancel'].includes(r.op)){
   if(!['ask','allow'].includes(rule.schedule))throw Error('Permission denied')
   r.w=w
   return false
@@ -271,7 +283,7 @@ class Control{
  try{
  if(this.check(r)){
  if(this.queue.size>=20)throw Error('Approval queue full')
- const helperArgs=['input','schedule','desktop','execute_command','terminal_start','terminal_input','browser'].includes(op)
+ const helperArgs=['input','schedule','workflow_create','workflow_resume','desktop','execute_command','terminal_start','terminal_input','browser'].includes(op)
   ?{op:'resolve_cwd',path:r.args.cwd||'.'}
   :{...r.args,op:['find_files','semantic_search'].includes(op)?'snapshot':op,preview:true,destRoot:r.destW?.root,destID:r.destW?.identity,limits:this.limits()}
  const preview=op==='bulk_files'?await this.bulk(r,true):await helper(r.w,helperArgs)
@@ -297,16 +309,17 @@ class Control{
  history(){
   return this.backups.map(({key,time,path,w,client})=>({key,time,path,workspace:w.name,client}))
  }
- async restore(key){
+ async restore(key,guard){
   const entry=this.backups.find(b=>b.key===key)
   if(!entry)throw Error('Backup unavailable')
   const {w,path,before,after,client}=entry
   const limits=this.limits()
   const current=await helper(w,{op:'read',path,limits})
+  guard?.()
   if(current.text!==after)throw Error('File changed since this edit. Restore cancelled.')
   await helper(w,{op:'write',path,limits,version:current.version,text:before})
   this.backups=this.backups.filter(b=>b!==entry)
-  this.log({client,workspace:w.name,args:{path},op:'restore'},'Restored by owner')
+  this.log({client,workspace:w.name,args:{path},op:'restore'},guard?'Workflow rollback':'Restored by owner')
  }
  async edit(r){
   const args={...r.args,op:r.op,limits:this.limits()}
@@ -316,7 +329,8 @@ class Control{
   const bytes=Buffer.byteLength(before)+Buffer.byteLength(after)
   const budget=32*1024*1024
   if(bytes<=budget&&!r.cancelled){
-   this.backups.unshift({key:randomUUID(),time:Date.now(),w:r.w,path:args.path,client:r.client,before,after,bytes})
+   r.backup=randomUUID()
+   this.backups.unshift({key:r.backup,time:Date.now(),w:r.w,path:args.path,client:r.client,before,after,bytes})
    let total=0
    this.backups=this.backups.slice(0,100).filter(b=>(total+=b.bytes)<=budget)
   }
@@ -381,6 +395,10 @@ class Control{
  if(r.op==='input')r.abort=new AbortController()
  const out=['find_files','semantic_search'].includes(r.op)?await require('./search.cjs').search(r,this.limits())
   :r.op==='snapshot'?await this.snapshot(r)
+  :r.op==='workflow_resume'?this.workflows.resume(r.args.key,scopeOf(r))
+  :r.op==='workflow_create'?this.workflows.add(scopeOf(r),r.args)
+  :r.op==='workflow_list'?{workflows:this.workflows.list(scopeOf(r))}
+  :r.op==='workflow_cancel'?this.workflows.cancel(r.args.key,scopeOf(r))
   :r.op==='schedule'?this.automations.add(scopeOf(r),r.args)
   :r.op==='schedule_list'?{schedules:this.automations.list(scopeOf(r))}
   :r.op==='schedule_cancel'?this.automations.cancel(scopeOf(r),r.args.key)
@@ -391,7 +409,7 @@ class Control{
   :terminalOps.includes(r.op)?await this.tasks.run(r)
   :r.op==='browser'?await this.browseWeb(r)
   :r.op==='execute_command'
-  ?await runCommand(r.w,r.args,(r.abort=new AbortController()).signal)
+  ?await runCommand(r.w,r.args,(r.abort=new AbortController()).signal,{workflow:r.workflow})
   :await helper(r.w,{...r.args,op:r.op,parent:r.parent,destRoot:r.destW?.root,destID:r.destW?.identity,limits:this.limits()},this.trash)
  if(r.pin&&out.version!==r.pin)throw Error('Version conflict')
  if(r.cancelled){
@@ -400,7 +418,7 @@ class Control{
  throw Error('Policy changed during request')
  }
  const event=({write:'file_updated',modify:'file_updated',create:'file_created',upload_binary:'file_created',copy_file:'file_created',move_file:'file_moved',rename_file:'file_moved'})[r.op]
- if(event)void this.automations.emit(scopeOf(r),event).catch(()=>this.pause(true))
+ if(event&&!r.workflow)void Promise.all([this.automations.emit(scopeOf(r),event),this.workflows.emit(scopeOf(r),event)]).catch(()=>this.pause(true))
  return out
  }
  if(!mutation)return execute()
@@ -433,6 +451,6 @@ class Control{
  if(!entry||entry.id!==id||entry.channel!==channel)throw Error('Unknown or expired request')
  this.done.delete(key);return entry.result
  }
- pending(){return [...this.queue].map(([key,r])=>({key,client:r.client,inputTarget:r.inputTarget?.name,workspace:r.workspace,destWorkspace:r.destWorkspace,op:r.op,path:r.args.path||r.args.cwd||'.',destination:r.args.destination,newName:r.args.newName,command:r.args.command,details:r.upload||(['input','schedule','desktop','bulk_files','terminal_start','terminal_input','browser'].includes(r.op)?r.args:undefined),cwd:r.args.cwd,query:r.args.query,content:r.args.content,folder:r.args.folder,forOperation:r.args.forOperation,diff:r.diff,expires:r.expires}))}
+ pending(){return [...this.queue].map(([key,r])=>({key,client:r.client,inputTarget:r.inputTarget?.name,workspace:r.workspace,destWorkspace:r.destWorkspace,op:r.op,path:r.args.path||r.args.cwd||'.',destination:r.args.destination,newName:r.args.newName,command:r.args.command,details:r.upload||(['input','schedule','workflow_create','desktop','bulk_files','terminal_start','terminal_input','browser'].includes(r.op)?r.args:undefined),cwd:r.args.cwd,query:r.args.query,content:r.args.content,folder:r.args.folder,forOperation:r.args.forOperation,diff:r.diff,expires:r.expires}))}
 }
 module.exports={Control,operations,defaultLimits}

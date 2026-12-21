@@ -5,7 +5,7 @@
   <p><strong>Put your AI agents to work on your PC, from anywhere.</strong></p>
   <p>Connect ChatGPT, Claude or Gemini to your files, terminal and a dedicated browser.<br>Give one agent read-only access, let another run tests, and pause them all in one click.</p>
   <p>
-    <a href="#features"><img alt="38 MCP tools" src="https://img.shields.io/badge/MCP-38_tools-7956b8?style=flat-square"></a>
+    <a href="#features"><img alt="42 MCP tools" src="https://img.shields.io/badge/MCP-42_tools-7956b8?style=flat-square"></a>
     <a href="#download"><img alt="Linux, Windows and macOS" src="https://img.shields.io/badge/desktop-Linux_%C2%B7_Windows_%C2%B7_macOS-353650?style=flat-square"></a>
     <a href="https://github.com/Fayed99/PC_Use/actions/workflows/checks.yml"><img alt="Main branch checks" src="https://img.shields.io/github/actions/workflow/status/Fayed99/PC_Use/checks.yml?branch=main&amp;style=flat-square&amp;label=checks"></a>
   </p>
@@ -75,7 +75,7 @@ Download the [latest release](https://github.com/Fayed99/PC_Use/releases/latest)
 > Use PC Use to list my workspaces. Find hello.txt in the test folder and tell me what it says.
 
 <a id="features"></a>
-## ⚡ What 38 tools let you do together
+## ⚡ What 42 tools let you do together
 
 ### 🧑‍💻 Go from a bug report to a verified fix
 
@@ -93,6 +93,14 @@ Ask your agent to open a report, download its CSV and summarize it while you wor
 4. Ask the agent to use the `browser` tool with `target: "shared"` and `action: "list"`, then pass the returned `tab` and the same target and workspace on each action.
 
 **The connection can act as you on that site.** Forms, screenshots and files can expose private data. Automatic or trusted access can skip prompts. Keep desktop input, screen capture and shell access off for a browser-only assistant. Click **Stop tab sharing** in PC Use or stop from the extension. Sharing ends within an hour, when the tab closes or changes origin, or when you pause PC Use. [Limits and supported actions](docs/feature-preview.md#shared-browser-tabs).
+
+### ⏱️ Approve a workflow and let it run while you’re away
+
+> “In one minute, open my local dashboard in an isolated browser, read the status panel and save it to a new report.txt. Run once.”
+
+Enable **Scheduled requests**, **Browser automation** and **Create** for the same workspace. You can leave them on **Ask every time**. Ask your assistant to propose a `workflow_create` plan, review the exact steps in **Approvals**, then choose **Authorize workflow**. That approval covers the listed steps for the approved number of runs. Other requests still follow your normal rules.
+
+PC Use can run a plan on a timer, after a matching PC Use file operation or from a signed webhook. Leave the desktop app open with sharing enabled. Review results, resume paused workflows or remove them under **System & tasks → Scheduled requests**. [Workflow examples, security and limits](docs/workflows.md).
 
 ### 🗂️ Turn a messy drive into an organized workspace
 

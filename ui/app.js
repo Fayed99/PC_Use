@@ -15,7 +15,7 @@ const pages={
 }
 const actions={
  input:['monitor','Mouse, keyboard and apps','Choose apps under Desktop input scope. System-wide input on Linux can affect any app. Use Browser automation for isolated PC Use browser windows.'],
- schedule:['clock-3','Scheduled requests','Schedule commands. Both this rule and Run commands apply at each run.'],
+ schedule:['clock-3','Scheduled requests','Schedule commands or propose workflows. You must review each workflow before it can run unattended.'],
  find_files:['search','Filter files','Search recursively by name, size, extension and date.'],
  semantic_search:['search','Semantic search','Rank small text files by related terms. Also requires Read.'],
  snapshot:['history','Monitor changes','Compare names and file details between recursive folder scans.'],
@@ -363,17 +363,25 @@ function webStatus(){
 function folders(){
   return `<div class="bar space"><h2>Saved folders <span class="tag">${state.folders.length}</span></h2>${pick()}</div>`+(state.folders.length?`<section class="panel">${state.folders.map(w=>`<div class="row"><div class="item-title"><span class="item-icon">${icon('folder')}</span><div><h3>${esc(w.name)}</h3><small class="path">${esc(w.root)}</small><small>${w.available?'Assigned to '+state.clients.filter(c=>c.rules[w.id]).length+' connections':'Unavailable. Remove and select again.'}</small></div></div><div class="buttons">${button('rename','Rename','','small',w.id)}${button('remove','Remove','','danger small',w.id)}</div></div>`).join('')}</section>`:empty('folders','No folders selected','Use Add folder to select a folder with your system file picker.'))
 }
+const workflowWarning='Approval authorizes every listed step without further prompts, including tools set to Ask. Unsandboxed commands can access your entire account. The definition is saved locally in plain text. Reject plans containing secrets. Only unchanged text edits can be rolled back. A fromStep reference copies previous output into a new file.'
+function workflowRows(){
+ return (state.workflows||[]).map(j=>{
+  const owner=state.clients.find(c=>c.id===j.id)
+  const last=j.history.at(-1)
+  return `<div class="row"><div><h3>${esc(j.plan.name)} · ${esc(j.state)}</h3><small>${esc(owner?.name)} · ${esc(j.plan.trigger.kind)} · ${j.runs} runs · ${last?esc(last.state)+' · ':''}Expires ${stamp(j.expiresAt)}</small></div><div class="buttons">${button('reviewWorkflow','Details','','small',j.key)}${button('workflowCancel','Remove','x','small',j.key)}</div></div>`
+ }).join('')
+}
 function requests(){
-  return state.pending.map(r=>`<section class="panel pad approval"><div class="bar"><div class="item-title"><span class="item-icon ask">${icon(actions[r.op]?.[0]||'clipboard-check')}</span><div><h2>${esc(actions[r.op]?.[1]||(r.op==='bulk_files'?'Bulk file changes':null)||(r.op==='terminal_input'?'Send terminal input':null)||'Get version for '+r.forOperation)}</h2><small>Requested by ${esc(r.client)}</small></div></div><span class="tag ask">${icon('clock-3')} Expires ${stamp(r.expires)}</span></div><p class="request-path">${esc(r.workspace)} / <bdi>${esc(r.path)}</bdi></p>
+  return state.pending.map(r=>`<section class="panel pad approval"><div class="bar"><div class="item-title"><span class="item-icon ask">${icon(actions[r.op]?.[0]||'clipboard-check')}</span><div><h2>${esc((r.op==='workflow_resume'?'Resume workflow on this sign-in':r.op==='workflow_create'?'Unattended workflow':actions[r.op]?.[1])||(r.op==='bulk_files'?'Bulk file changes':null)||(r.op==='terminal_input'?'Send terminal input':null)||'Get version for '+r.forOperation)}</h2><small>Requested by ${esc(r.client)}</small></div></div><span class="tag ask">${icon('clock-3')} Expires ${stamp(r.expires)}</span></div><p class="request-path">${esc(r.workspace)} / <bdi>${esc(r.path)}</bdi></p>
  ${r.op==='delete'?'<div class="warn">Move this file to Trash or Recycle Bin?</div>':''}
- ${r.details?`<div class="warn">${r.op==='schedule'?'Each run checks Scheduled requests and Run commands.':r.op==='input'?(r.inputTarget?'Selected app · '+esc(r.inputTarget)+(r.details.action==='type'?' · Replaces the field contents.':''):r.details.action==='windows'?'List windows or approved apps.':'System-wide input can affect any application.'):r.op==='upload_binary'?'Binary file contents cannot be previewed. Only accept a file you expect.':r.op==='bulk_files'?'Review all changes. If a step fails, earlier changes remain.':r.op==='desktop'?'This action can expose private screen or clipboard data or replace your clipboard.':r.op==='browser'?'The website may receive data or change your account.':r.op==='terminal_input'?'Input may execute more commands.':r.details.sandbox?'Linux sandbox with write access to the working directory.':'Runs as your OS user with access outside the workspace.'}</div><pre>${esc(JSON.stringify(r.details,null,2))}</pre>`:''}
+ ${r.details?`<div class="warn">${r.op==='workflow_resume'?'This sign-in will receive workflow history and control. '+workflowWarning:r.op==='workflow_create'?workflowWarning:r.op==='schedule'?'Each run checks Scheduled requests and Run commands.':r.op==='input'?(r.inputTarget?'Selected app · '+esc(r.inputTarget)+(r.details.action==='type'?' · Replaces the field contents.':''):r.details.action==='windows'?'List windows or approved apps.':'System-wide input can affect any application.'):r.op==='upload_binary'?'Binary file contents cannot be previewed. Only accept a file you expect.':r.op==='bulk_files'?'Review all changes. If a step fails, earlier changes remain.':r.op==='desktop'?'This action can expose private screen or clipboard data or replace your clipboard.':r.op==='browser'?'The website may receive data or change your account.':r.op==='terminal_input'?'Input may execute more commands.':r.details.sandbox?'Linux sandbox with write access to the working directory.':'Runs as your OS user with access outside the workspace.'}</div><pre>${esc(JSON.stringify(r.details,null,2))}</pre>`:''}
  ${r.op==='execute_command'?`<div class="warn">This command can access files outside the workspace. Run it in ${esc(r.workspace)}/${esc(r.cwd||'.')}?</div><pre>$ ${esc(r.command)}</pre>`:''}
  ${r.destination?`<p>Destination: ${r.destWorkspace?esc(r.destWorkspace)+' / ':''}<bdi>${esc(r.destination)}</bdi></p>`:''}
  ${r.newName?`<p>New name: <bdi>${esc(r.newName)}</bdi></p>`:''}
  ${r.folder?'<p>Create an empty folder.</p>':''}
  ${r.query?`<p>Search ${r.content||r.op==='semantic_search'?'contents':'names'} for “${esc(r.query)}”</p>`:''}
  ${r.diff?`<pre>${esc(r.diff)}</pre>`:''}
-  <div class="buttons approval-actions">${button('deny','Deny','x','',r.key)}${button('approve','Approve once','check','primary',r.key)}</div></section>`).join('')||empty('check-check','Nothing waiting','Actions set to Ask every time appear here for two minutes.')
+  <div class="buttons approval-actions">${button('deny','Deny','x','',r.key)}${button('approve',['workflow_create','workflow_resume'].includes(r.op)?'Authorize workflow':'Approve once','check','primary',r.key)}</div></section>`).join('')||empty('check-check','Nothing waiting','Actions set to Ask every time appear here for two minutes.')
 }
 let filterText='',selectedSession='',refreshTimer,capabilitiesOpen=false
 function activity(){
@@ -447,7 +455,7 @@ async function refreshMonitor(){
   $('#readings').innerHTML=`<h2>${esc(s.hostname)} · ${esc(s.platform)}</h2><div class="resource-grid">${readings.map(([k,v])=>`<div><small>${k}</small><strong>${esc(v)}</strong></div>`).join('')}</div><small>${esc((s.gpus||[]).join(' · ')||'GPU unavailable')} · Up ${s.uptime==null?'—':Math.floor(s.uptime/60)+' min'}</small>`
   const html=tasks.map(t=>`<div class="row"><div><h3>${esc(t.client)} · ${esc(t.folder)}</h3><small>${esc(t.status)} · PID ${esc(t.pid)} · ${esc(t.command.slice(0,100))}</small></div><div class="buttons">${button('viewSession','Output','terminal','small',t.session)}${t.status==='running'?button('stopSession','Stop','x','danger small',t.session):''}</div></div>`).join('')||'<p class="pad">No terminal sessions yet.</p>'
   if(target.innerHTML!==html)target.innerHTML=html
-  const scheduled=schedules.map(s=>`<div class="row"><div><h3>${esc(s.client)} · ${esc(s.event||stamp(s.nextRunAt))}</h3><small>${esc(s.command.slice(0,100))}</small></div>${button('stopSchedule','Cancel','x','small',s.id+':'+s.key)}</div>`).join('')||'<p class="pad">No scheduled requests yet.</p>'
+  const scheduled=workflowRows()+schedules.map(s=>`<div class="row"><div><h3>${esc(s.client)} · ${esc(s.event||stamp(s.nextRunAt))}</h3><small>${esc(s.command.slice(0,100))}</small></div>${button('stopSchedule','Cancel','x','small',s.id+':'+s.key)}</div>`).join('')||'<p class="pad">No scheduled requests yet.</p>'
   if($('#scheduled').innerHTML!==scheduled)$('#scheduled').innerHTML=scheduled
   const pre=$('#terminalOutput')
   pre.hidden=!tasks.some(t=>t.session===selectedSession)
@@ -461,7 +469,7 @@ async function refreshMonitor(){
 function history(limit=1000,query=''){
  const rows=state.log.filter(r=>[r.client,r.workspace,r.path,r.op,actions[r.op]?.[1],r.inputDetail,r.outcome].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
  if(query&&!rows.length)return '<p>No matching requests.</p>'
- return rows.length?`<section class="panel event-list">${rows.slice(0,limit).map(r=>`<div class="row event"><div class="item-title"><span class="item-icon">${icon(actions[r.op]?.[0]||'activity')}</span><div><h3>${esc(r.inputDetail||actions[r.op]?.[1]||r.op)} <span class="muted">by ${esc(r.client)}</span></h3><small>${esc(r.workspace)}${r.inputDetail?' · '+esc(actions[r.op]?.[1]||'Terminal input'):' / <bdi>'+esc(r.path)+'</bdi>'}</small></div></div><div class="event-result"><strong class="tag ${['Allowed','Approved','Completed before cancellation'].includes(r.outcome)?'outcome':r.outcome==='Pending'?'ask':'muted'}">${esc(r.outcome)}</strong><small>${r.inputDetail?new Date(r.time).toLocaleString([],{dateStyle:'medium',timeStyle:'medium'}):stamp(r.time)}</small></div></div>`).join('')}</section>`:empty('history','No activity yet','File requests and their outcomes will appear here.')
+ return rows.length?`<section class="panel event-list">${rows.slice(0,limit).map(r=>`<div class="row event"><div class="item-title"><span class="item-icon">${icon(actions[r.op]?.[0]||'activity')}</span><div><h3>${esc(r.inputDetail||(r.op==='workflow_resume'?'Resume workflow on this sign-in':r.op==='workflow_create'?'Unattended workflow':actions[r.op]?.[1])||r.op)} <span class="muted">by ${esc(r.client)}</span></h3><small>${esc(r.workspace)}${r.inputDetail?' · '+esc((r.op==='workflow_resume'?'Resume workflow on this sign-in':r.op==='workflow_create'?'Unattended workflow':actions[r.op]?.[1])||'Terminal input'):' / <bdi>'+esc(r.path)+'</bdi>'}</small></div></div><div class="event-result"><strong class="tag ${['Allowed','Approved','Completed before cancellation'].includes(r.outcome)?'outcome':r.outcome==='Pending'?'ask':'muted'}">${esc(r.outcome)}</strong><small>${r.inputDetail?new Date(r.time).toLocaleString([],{dateStyle:'medium',timeStyle:'medium'}):stamp(r.time)}</small></div></div>`).join('')}</section>`:empty('history','No activity yet','File requests and their outcomes will appear here.')
 }
 const sharingUnavailable=()=>!state.local||state.error
 const sharingName=()=>sharingUnavailable()?'Sharing unavailable':state.paused?'Sharing paused':'Sharing enabled'
@@ -1208,6 +1216,19 @@ document.addEventListener('click',async e=>{
   await invoke('reviewInput',{id,restore:true});modal.close();await sync();notice('Previous desktop input rules restored.');return}
  case 'duration':return show('Limit access time','<p>At expiry, PC Use stops active sessions and turns off every permission for this connection.</p><label class="field">Duration<select id="duration"><option value="15">15 minutes</option><option value="60">1 hour</option><option value="480">8 hours</option><option value="0">No time limit</option></select></label>','Apply','setDuration',id)
  case 'setDuration':await invoke('limitAccess',{id,minutes:Number($('#duration').value)});modal.close();await sync();return
+ case 'reviewWorkflow':{
+  const job=state.workflows.find(j=>j.key===id)
+  const client=state.clients.find(c=>c.id===job.id)
+  const hook=job.plan.trigger.kind==='webhook'&&job.state==='waiting'
+  const paused=job.state==='paused'
+  return show(job.plan.name,`<p>${esc(client.name)} · ${esc(trustFolder(client,job.workspace))}</p><p class="warn">${workflowWarning}</p><small>Workflow ID · ${esc(job.key)}</small><pre>${esc(JSON.stringify(job.plan,null,2))}</pre><h3>Run history</h3><pre>${esc(JSON.stringify(job.history,null,2))}</pre>`,paused?'Authorize and resume':hook?'Generate new webhook secret':'',paused?'workflowResume':'workflowHook',id)
+ }
+ case 'workflowResume':case 'workflowCancel':
+  await invoke(act);modal.close();await sync();return
+ case 'workflowHook':{
+  const {secret}=await invoke(act)
+  return show('Webhook credentials',`<p>Sign empty POST requests with this secret. Generating a new secret invalidates the old one. Never share this secret in chat.</p>${copyField('hookUrl','URL',(state.origin||state.local)+'/workflow-hook/'+id)}${copyField('hookSecret','secret',secret)}`)
+ }
  case 'stopSchedule':{
   const [client,key]=id.split(':')
   await invoke('stopSchedule',{id:client,key});draw();return

@@ -19,6 +19,10 @@ const tools={
  semantic_search:['Local latent semantic search of up to 64 small text files. Requires Read. Use a narrow folder.',{...filters,query:short}],
  snapshot:['Poll a folder for changes. First call establishes an in-memory baseline. Repeat with the same path.',file],
  input:['Request a desktop action. In selected apps mode call windows to get approved app IDs, inspect with appId for element IDs, then click or type with appId and elementId. Type replaces field text. No coordinates or shortcuts in that mode.',{...scope,appId:version.optional(),elementId:version.optional(),action:z.enum(['inspect','move','click','scroll','drag','type','shortcut','windows','focus','close','launch']),x:z.number().int().optional(),y:z.number().int().optional(),toX:z.number().int().optional(),toY:z.number().int().optional(),button:short.optional(),delta:z.number().int().optional(),text:short.optional(),keys:z.array(short).max(8).optional(),windowId:short.optional(),app:short.optional()}],
+ workflow_create:['Propose a persistent workflow for explicit owner approval. Every step must already be permitted. Use fixed non-secret arguments. A create step can take text {fromStep: 1} from an earlier read, command stdout or browser inspection (1-based). Isolated browser only. Retries apply only to reads. Rollback covers unchanged text edits during the same run.',require('./workflow-schema.cjs').workflowSchema.shape],
+ workflow_resume:['Request local owner review to resume a paused workflow on this sign-in. Requires the original workflow key and workspace.',{...scope,key:z.string().uuid()}],
+ workflow_list:['View your workflows and recent step outcomes in this workspace.',scope],
+ workflow_cancel:['Stop and remove one of your workflows.',{...scope,key:z.string().uuid()}],
  schedule:['Schedule a command during this app session. Each run checks Scheduled requests and Run commands.',{...scope,command:z.string().min(1).max(8192),cwd:short.optional(),delaySeconds:z.number().int().positive().optional(),intervalSeconds:z.number().int().min(60).optional(),event:z.enum(['file_created','file_updated','file_moved']).optional()}],
  schedule_list:['List your scheduled requests.',scope],
  schedule_cancel:['Cancel a schedule for this connection.',{...scope,key:short}],
@@ -51,8 +55,8 @@ const tools={
  delete:['Move a single file to Trash at the supplied version.',{...file,version}],
  execute_command:['Execute a terminal command inside a workspace folder. Uses Run commands permission.',{workspace:z.string().uuid(),command:z.string().min(1).max(8192).describe('Shell command to run after desktop approval.'),cwd:short.optional().describe('Optional relative working directory inside the workspace.'),timeoutMs:z.number().int().min(1000).max(120000).optional().describe('Timeout in ms (1000-120000, default 30000).')}]
 }
-const writeOps=['input','schedule','schedule_cancel','compress_zip','extract_zip','upload_binary','developer','desktop','bulk_files','browser','terminal_start','terminal_input','terminal_cancel','write','modify','create','delete','copy_file','move_file','rename_file','execute_command']
-const destructiveOps=['input','schedule','schedule_cancel','compress_zip','extract_zip','upload_binary','developer','desktop','bulk_files','browser','terminal_start','terminal_input','terminal_cancel','write','modify','delete','move_file','rename_file','execute_command']
+const writeOps=['workflow_create','workflow_resume','workflow_cancel','input','schedule','schedule_cancel','compress_zip','extract_zip','upload_binary','developer','desktop','bulk_files','browser','terminal_start','terminal_input','terminal_cancel','write','modify','create','delete','copy_file','move_file','rename_file','execute_command']
+const destructiveOps=['workflow_create','workflow_resume','workflow_cancel','input','schedule','schedule_cancel','compress_zip','extract_zip','upload_binary','developer','desktop','bulk_files','browser','terminal_start','terminal_input','terminal_cancel','write','modify','delete','move_file','rename_file','execute_command']
 function formatToolResult(name,out){
  if((name==='browser'||name==='read_image'||name==='approval_result')&&out&&typeof out.base64==='string'&&typeof out.mimeType==='string'&&out.mimeType.startsWith('image/')&&out.mimeType!=='image/svg+xml'){
   return {content:[{type:'image',data:out.base64,mimeType:out.mimeType},{type:'text',text:JSON.stringify({mimeType:out.mimeType,size:out.size})}],isError:false}
@@ -64,7 +68,7 @@ function protocol(c,id,channel,origin,allowed){
  const server=new McpServer({name:'PC Use',version:require('./package.json').version,icons})
  function register(name,description,inputSchema,fn){
  if(allowed&&!allowed.has(name))return
- server.registerTool(name,{description,inputSchema,annotations:{readOnlyHint:!writeOps.includes(name),destructiveHint:destructiveOps.includes(name),openWorldHint:['input','developer','desktop','browser','execute_command','terminal_start','terminal_input'].includes(name)}},async args=>{
+ server.registerTool(name,{description,inputSchema,annotations:{readOnlyHint:!writeOps.includes(name),destructiveHint:destructiveOps.includes(name),openWorldHint:['workflow_create','workflow_resume','input','developer','desktop','browser','execute_command','terminal_start','terminal_input'].includes(name)}},async args=>{
  try{return formatToolResult(name,await fn(args))}
  catch(e){return {isError:true,content:[{type:'text',text:e.message}]}}
  })
@@ -244,6 +248,7 @@ function createService(c,port,{clients:store,origin:configured=c.data.origin}={}
  res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
  next()
  })
+ c.workflows.hooks.mount(app,key=>c.workflows.webhook(key))
  app.use('/mcp',(req,res,next)=>{
   res.set('X-PC-Use-Instance',marker)
  res.set({'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'POST, GET, DELETE, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type, Accept, Mcp-Protocol-Version, Mcp-Session-Id, Last-Event-ID','Access-Control-Expose-Headers':'WWW-Authenticate, Mcp-Session-Id, Mcp-Protocol-Version','Access-Control-Max-Age':'600'})

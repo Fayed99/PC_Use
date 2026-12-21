@@ -36,6 +36,7 @@ function syncInputReview(client){
 class Control{
  constructor(data,notify=()=>{},trash){
  this.data=data||{folders:[],clients:[],log:[],origin:''}
+ this.desktopInput=()=>{throw Error('Desktop input unavailable in this host.')}
  this.notify=notify;this.trash=trash;this.paused=true;this.queue=new Map();this.done=new Map()
  for(const client of this.data.clients)syncInputReview(client)
  // An interrupted dispatch may have reached the OS before the app exited.

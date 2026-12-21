@@ -358,6 +358,7 @@ test('inputReview shows overview link, keeps pending input off in summary, suppo
 
  // Ask-only client with inputReview should not be treated as having active access
  const askCard=cards[1]
+ a.equal(askCard.querySelector('[data-act=quickRead]')!==null,false)
  a.match(askCard.textContent,/No file access/)
 
  // Keep off calls reviewInput {id, restore:false} and syncs

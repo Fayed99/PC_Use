@@ -276,7 +276,10 @@ function clients(){
   return `<div class="bar space"><h2>Saved connections <span class="tag">${state.clients.length}</span></h2>${add()}</div>${webStatus()}`+
   (state.clients.length?state.clients.map(c=>`<section class="panel pad connection"><div class="bar"><div class="item-title"><span class="item-icon">${icon('plug')}</span><div><h2>${esc(c.name)}</h2><small>${c.last?'Last request '+stamp(c.last):'No authenticated requests yet'}</small></div></div><div class="buttons"><span class="tag ${hasAccess(c)&&c.whole?'ask':''}">${!hasAccess(c)?'No file access':c.whole?'Whole computer':'Selected folders'}</span>${button('edit','Edit access','sliders-horizontal','small',c.id)}</div></div>${inputReviewWarning(c)}<div class="connection-rules">${summary(c)||'<p>No folders assigned</p>'}</div>${trustPanel(c)}<div class="connection-footer">${options(c)}${button('duration',c.expiresAt?'Expires '+stamp(c.expiresAt):'Set time limit','clock-3','small',c.id)}${button('revoke','Revoke','unplug','danger text small',c.id)}</div></section>`).join(''):empty('plug','No connections yet','Create a connection to choose folders and set file permissions.'))
 }
+const canQuickRead=c=>!c.whole&&!c.inputReview&&!hasAccess(c)&&Object.keys(c.rules).length>0
 function options(c){
+ if(!hasAccess(c)&&c.inputReview)return '<p>No file access. Review desktop input above before changing this connection.</p>'
+ if(!hasAccess(c)&&c.whole)return `<div class="warn">No file access. Review the whole-computer scope before granting access.${button('edit','Edit access','sliders-horizontal','primary small',c.id)}</div>`
  if(!hasAccess(c))return `<div class="warn"><div><strong>No file access.</strong> Enable Read only in one click or edit permissions before connecting.</div>${Object.keys(c.rules).length?button('quickRead','Enable Read only','eye','primary small',c.id):button('edit','Edit access','sliders-horizontal','primary small',c.id)}</div>`
  if(!state.local||state.error)return '<p>Open Server setup to check the local server.</p>'
  const ready=state.web?.phase==='ready'
@@ -405,7 +408,7 @@ const sharingButton=(cls='')=>sharingUnavailable()?button('nav','Server setup','
 function roadmap(){
  const hasFolder=state.folders.length>0||state.clients.some(c=>c.whole)
  const hasConn=state.clients.some(hasAccess)
- const firstNoAccess=state.clients.find(c=>!hasAccess(c)&&Object.keys(c.rules).length)
+ const firstNoAccess=state.clients.find(canQuickRead)
  const hasLink=Boolean(permanent()||state.web?.phase==='ready'||state.clients.some(c=>c.last))
  const isLive=!sharingUnavailable()&&!state.paused
  const steps=[
@@ -736,7 +739,7 @@ function setup(){
   ?'Local server is offline. Restart PC Use or check port availability first.'
   :!clients.length?'Create and save a connection with folder permissions above first.':''
 
- const firstNoAccess=state.clients.find(c=>!hasAccess(c)&&Object.keys(c.rules).length)
+ const firstNoAccess=state.clients.find(canQuickRead)
  const connectionSection=`<section class="panel pad setup-connection">
   <div class="bar">
    <div><h2>Connection</h2><small id="setup-client-hint">${clients.length?esc(connectionScopeSummary(chosenClient)):'Start with a disposable test folder and Read only permissions before connecting.'}</small></div>
@@ -1188,6 +1191,7 @@ document.addEventListener('click',async e=>{
  case 'quickRead':{
   const target=state.clients.find(c=>c.id===id)
   if(!target)throw Error('Connection no longer exists.')
+  if(!canQuickRead(target))throw Error('Review the connection in Edit access first.')
   const next=structuredClone(target)
   const folderIds=Object.keys(next.rules)
   if(!folderIds.length)throw Error('Add a folder in Edit access first.')

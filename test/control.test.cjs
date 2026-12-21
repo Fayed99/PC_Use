@@ -339,6 +339,7 @@ test('run attaches AbortController before desktopInput so clear interrupts in-fl
  const w=await c.add(dir,'Desk')
  const {id}=await c.save({name:'Runner',confirmAutomatic:true,rules:{[w.id]:{input:'allow'}}})
  c.pause(false)
+ await assert.rejects(c.call(id,'input',{workspace:w.id,action:'windows'},'local'),/Desktop input unavailable/)
  let capturedSignal,aborted=false
  c.desktopInput=r=>new Promise((resolve,reject)=>{
   assert.ok(r.abort instanceof AbortController)

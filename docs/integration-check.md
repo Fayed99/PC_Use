@@ -2,7 +2,7 @@
 
 For an Agent Skill, use the [SKILL.md checker](skills.md) under **Plugin catalog**.
 
-Open **Connections → MCP servers → Check JSON file**. Pick a local UTF-8 `.json` file up to 256 KiB. You can check a file while sharing is paused. Try the [Project Notes example](../examples/plugins/project_notes.json) to see a compatible plugin.
+Open **MCP servers → Check JSON file**. Pick a local UTF-8 `.json` file up to 256 KiB. You can check a file while sharing is paused. Try the [Project Notes example](../examples/plugins/project_notes.json) to see a compatible plugin.
 
 The check runs offline. It does not launch a program, install packages, contact an endpoint, approve tools or save the selected integration. It reports entries by position and omits the file's commands, URLs, credentials and descriptions. Keep the original private.
 

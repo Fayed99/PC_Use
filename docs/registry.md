@@ -1,6 +1,6 @@
 # Find an MCP server
 
-Open **Connections → MCP servers → Browse registry**. Opening the dialog reads the local catalog. You can browse while sharing is paused.
+Open **MCP servers → Browse registry**. Opening the dialog reads the local catalog. You can browse while sharing is paused.
 
 1. Choose **Search / Refresh** with a blank name to load the first page from the [official MCP Registry](https://modelcontextprotocol.io/registry/about). Or enter 3–80 characters to search online by server name.
 2. Use **Load more** for another page of up to 30 listings. Browsing stops after ten pages. Narrow the search to see other matches.

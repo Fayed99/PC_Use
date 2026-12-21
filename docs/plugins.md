@@ -48,7 +48,7 @@ The result describes a search inside `docs`. Only PC Use can execute it through 
 
 ## Owner import and session grants
 
-1. Import a validated JSON manifest under **Connections → Plugin catalog**.
+1. Import a validated JSON manifest under **Plugins & skills → Plugin catalog**.
 2. Enable specific plugins for a saved connection under **Plugins**.
 3. Per-connection plugin grants are **session-only**. They clear automatically when sharing is paused or when connection access changes.
 

@@ -92,15 +92,15 @@ function bootPluginApp(overrides = {}) {
   }
 }
 
-test('collapsed plugin catalog under Connections escapes HTML, installs after explicit review, and removes custom plugins with confirmation', async () => {
+test('plugin catalog under Plugins & skills escapes HTML, installs after explicit review, and removes custom plugins with confirmation', async () => {
   const app = bootPluginApp()
   const { document, dialog, events, tick, click } = app
   await tick()
 
-  await click('aside [data-id=clients]')
+  await click('aside [data-id=library]')
   const catalog = document.querySelector('#plugin-catalog')
-  a.ok(catalog, 'Plugin catalog details element must exist under Connections')
-  a.equal(catalog.hasAttribute('open'), false, 'Plugin catalog must start collapsed')
+  a.ok(catalog, 'Plugin catalog details element must exist under Plugins & skills')
+  a.equal(catalog.hasAttribute('open'), true, 'Plugin catalog must start expanded')
 
   // No raw HTML injection in catalog
   a.equal(catalog.querySelector('img'), null)

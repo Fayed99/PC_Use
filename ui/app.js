@@ -8,8 +8,13 @@ const pages={
  clients:['plug','Connections','Manage each assistant and its access independently.'],
  folders:['folders','Workspaces','Adding a folder here does not change connection permissions.'],
  requests:['clipboard-check','Approvals','Review one-time requests before they run.'],
- monitor:['monitor','System & tasks','Live readings from this computer and approved terminal sessions.'],
- history:['history','Activity','Search requests, review outcomes and undo recent text edits.'],
+ monitor:['monitor','System','Live resource readings and feature compatibility.'],
+ tasks:['terminal','Tasks','Terminal sessions, workflows and scheduled requests.'],
+ library:['list-tree','Plugins & skills','Install tools and review local skills. Manage sharing in Connections.'],
+ servers:['server','MCP servers','Connect external tools and choose who can request them.'],
+ recovery:['hard-drive','Recovery','Restore recent text edits and manage checkpoints.'],
+ settings:['cog','Settings','Customize PC Use on this computer.'],
+ history:['history','Activity','Search requests, review outcomes and export a report.'],
  overview:['layout-dashboard','Overview','Control what your AI assistants can do on this PC.'],
  setup:['settings-2','Server setup','Connect your assistant to this computer.']
 }
@@ -393,22 +398,27 @@ function editor(){
  <section class="panel permissions"><div class="bar"><h2>${current&&!whole?'Permissions for '+esc(selection()?.name):'File permissions'}</h2><div class="buttons">${button('readonly','Read only','eye','small')}${button('readwrite','Read & write','file-pen-line','small')}${button('browseronly','Browser only','globe','small')}${button('full','Full access','terminal','small')}${button('reset','Turn all off','lock-keyhole','small')}</div></div><div class="pad-hint preset-hint"><small><strong>Browser only</strong> clears prior draft permissions across all folders and sets only Browser automation to Ask (isolated by default, with optional tab sharing and no OS mouse or keyboard input). Nothing changes until you review and save.</small></div>${noRuleYet?'<div class="pad-hint"><small>All permissions are currently off. Click <strong>Read only</strong>, <strong>Read &amp; write</strong>, <strong>Browser only</strong>, or <strong>Full access</strong> above — or toggle individual rows below.</small></div>':''}${rows}</section>
  ${inputScopeCard()}
  ${sandboxCard()}
- ${limitsCard()}
+
  <div class="actions"><div id="counts" role="status" aria-label="Current permissions">${counts()}</div>${button('review','Review access','arrow-right','primary')}</div>`
 }
-function summary(client){
- if(client.whole&&!client.rules.all)return summary({...client,rules:{all:Object.values(client.rules)[0]||emptyRule()}})
+function summary(client,compact=false){
+ if(client.whole&&!client.rules.all)return summary({...client,rules:{all:Object.values(client.rules)[0]||emptyRule()}},compact)
  const pendingInput=client.inputReview===true&&client!==draft
  const folderSummaries=Object.entries(client.rules).map(([id,r])=>{
  const w=state.folders.find(x=>x.id===id)||client.volumes?.find(x=>x.id===id)
  const ops=value=>keys.filter(k=>{
   if(pendingInput&&k==='input')return value==='off'&&r[k]!=='allow'&&r[k]!=='ask'
   return r[k]===value
- }).map(k=>actions[k][1]).join(', ')||'None'
+ }).map(k=>actions[k][1])
+ const describe=value=>{
+  const names=ops(value)
+  const text=names.join(', ')||'None'
+  return compact&&value==='off'&&names.length>3?`<details><summary>${names.length} tools off</summary>${text}</details>`:text
+ }
  const prevInput=pendingInput&&(r.input==='allow'||r.input==='ask')
   ?`<dt class="ask">Paused for review</dt><dd>${esc(actions.input[1])} (previous: ${r.input==='allow'?'Allowed':'Ask every time'} — currently off)</dd>`
   :''
- return `<div class="summary"><h3>${icon(id==='all'?'monitor':'folder')}${esc(id==='all'?'Whole computer':w?.name||'Unavailable folder')}</h3><small class="path">${esc(id==='all'?(client.volumes?.length?client.volumes.map(v=>v.root):state.volumes).join(', '):w?.root)}</small><dl>${[['allow','Allowed'],['ask',state.trust?.[client.id]&&client!==draft?'Ask by default':'Ask every time'],['off','Off']].map(([v,title])=>`<dt class="${v}">${title}</dt><dd>${ops(v)}</dd>`).join('')}${prevInput}</dl></div>`
+ return `<div class="summary"><h3>${icon(id==='all'?'monitor':'folder')}${esc(id==='all'?'Whole computer':w?.name||'Unavailable folder')}</h3><small class="path">${esc(id==='all'?(client.volumes?.length?client.volumes.map(v=>v.root):state.volumes).join(', '):w?.root)}</small><dl>${[['allow','Allowed'],['ask',state.trust?.[client.id]&&client!==draft?'Ask by default':'Ask every time'],['off','Off']].map(([v,title])=>`<dt class="${v}">${title}</dt><dd>${describe(v)}</dd>`).join('')}${prevInput}</dl></div>`
  }).join('')
  const showScope=client.inputApps?.length||Object.values(client.rules).some(r=>r.input==='allow'||r.input==='ask')
  const showSandbox=(client.sandbox&&client.sandbox.mode&&client.sandbox.mode!=='native')||Object.values(client.rules).some(r=>r.execute_command==='allow'||r.execute_command==='ask'||r.terminal_start==='allow'||r.terminal_start==='ask')
@@ -451,7 +461,7 @@ function inputReviewWarning(c){
  const hasAuto=Object.values(c.rules).some(r=>r.input==='allow')
  return `<div class="warn" role="alert" data-input-review="${esc(c.id)}">${icon('shield-alert')}<div><strong>One-time desktop input review required</strong><br>Desktop input is off for ${esc(c.name)}. Scope: ${esc(inputScopeSummary(c))}${hasAuto?' (your previous rules included automatic input without prompts)':''}. Either choice stops active work and ends temporary trust for this connection.<div class="buttons space">${button('keepInputOff','Keep off','lock-keyhole','primary small',c.id)}${button('restoreInput','Restore previous rules','shield-alert','small',c.id)}</div></div></div>`
 }
-let pluginCatalogOpen=false,pendingPluginInstall=null,upstreamsOpen=false,registryState=null,registryToken=0
+let pluginCatalogOpen=true,pendingPluginInstall=null,upstreamsOpen=true,registryState=null,registryToken=0
 function renderRegistryResults(){
  const st=registryState
  if(!st)return ''
@@ -638,8 +648,8 @@ function clients(){
   return `<div class="bar space"><h2>Saved connections <span class="tag">${state.clients.length}</span></h2>${add()}</div>${webStatus()}`+
   (state.clients.length?state.clients.map(c=>{
    const activePlugins=Array.isArray(state.pluginGrants?.[c.id])?state.pluginGrants[c.id].length:0
-   return `<section class="panel pad connection"><div class="bar"><div class="item-title"><span class="item-icon">${icon('plug')}</span><div><h2>${esc(c.name)}</h2><small>${c.last?'Last request '+stamp(c.last):'No authenticated requests yet'}</small></div></div><div class="buttons"><span class="tag ${hasAccess(c)&&c.whole?'ask':''}">${!hasAccess(c)?'No file access':c.whole?'Whole computer':'Selected folders'}</span>${button('edit','Edit access','sliders-horizontal','small',c.id)}</div></div>${inputReviewWarning(c)}<div class="connection-rules">${summary(c)||'<p>No folders assigned</p>'}</div>${trustPanel(c)}<div class="connection-footer">${options(c)}${button('plugins',activePlugins?`Plugins (${activePlugins})`:'Plugins','plug','small',c.id)}${state.skillCatalog?.length?button('skills','Skills ('+(state.skillGrants?.[c.id]?.length||0)+')','list-checks','small',c.id):''}${button('duration',c.expiresAt?'Expires '+stamp(c.expiresAt):'Set time limit','clock-3','small',c.id)}${button('revoke','Revoke','unplug','danger text small',c.id)}</div></section>`
-  }).join(''):empty('plug','No connections yet','Create a connection to choose folders and set file permissions.'))+pluginCatalogSection()+upstreamsSection()
+   return `<section class="panel pad connection"><div class="bar"><div class="item-title"><span class="item-icon">${icon('plug')}</span><div><h2>${esc(c.name)}</h2><small>${c.last?'Last request '+stamp(c.last):'No authenticated requests yet'}</small></div></div><div class="buttons"><span class="tag ${hasAccess(c)&&c.whole?'ask':''}">${!hasAccess(c)?'No file access':c.whole?'Whole computer':'Selected folders'}</span>${button('edit','Edit access','sliders-horizontal','small',c.id)}</div></div>${inputReviewWarning(c)}<div class="connection-rules">${summary(c,true)||'<p>No folders assigned</p>'}</div>${trustPanel(c)}<div class="connection-footer">${options(c)}${button('plugins',activePlugins?`Plugins (${activePlugins})`:'Plugins','plug','small',c.id)}${state.skillCatalog?.length?button('skills','Skills ('+(state.skillGrants?.[c.id]?.length||0)+')','list-checks','small',c.id):''}${button('duration',c.expiresAt?'Expires '+stamp(c.expiresAt):'Set time limit','clock-3','small',c.id)}${button('revoke','Revoke','unplug','danger text small',c.id)}</div></section>`
+  }).join(''):empty('plug','No connections yet','Create a connection to choose folders and set file permissions.'))
 }
 const canQuickRead=c=>!c.whole&&!c.inputReview&&!hasAccess(c)&&Object.keys(c.rules).length>0
 function browserFolders(c){
@@ -726,9 +736,12 @@ function checkpointsPanel(){
   :'<small>No checkpoints captured yet.</small>'
  return `<section id="checkpoints-panel" class="panel pad" aria-labelledby="checkpoints-heading"><h2 id="checkpoints-heading">Text checkpoints</h2><small>Manual owner text snapshots for reviewing and restoring one file at a time.</small>${captureBar}<div class="space">${rows}</div></section>`
 }
-function activity(){
+function recovery(){
  const backups=state.backups||[]
- return `${backups.length?`<details class="panel pad"><summary>Undo text edits (${backups.length})</summary><p>In memory until you close PC Use. Restore the most recent edit first.</p>${backups.map(b=>`<div class="row"><div><h3>${esc(b.workspace)} / ${esc(b.path)}</h3><small>${esc(b.client)} · ${stamp(b.time)}</small></div>${button('undoText','Undo','','small',b.key)}</div>`).join('')}</details>`:''}${checkpointsPanel()}<label class="field">Search activity<input type="search" id="activityFilter" placeholder="Connection, path, shortcut or outcome" value="${esc(filterText)}"></label><small class="activity-hint">Agent input shows requested clicks and shortcuts. Typed text stays hidden. The latest 1,000 events are kept.</small><div class="bar">${button('exportAudit','Export activity','download','small')}<small>All events as JSON. Includes names and input summaries. File paths are omitted.</small></div><div id="matches">${history(1000,filterText)}</div>`
+ return `${backups.length?`<details class="panel pad"><summary>Undo text edits (${backups.length})</summary><p>In memory until you close PC Use. Restore the most recent edit first.</p>${backups.map(b=>`<div class="row"><div><h3>${esc(b.workspace)} / ${esc(b.path)}</h3><small>${esc(b.client)} · ${stamp(b.time)}</small></div>${button('undoText','Undo','','small',b.key)}</div>`).join('')}</details>`:''}${checkpointsPanel()}`
+}
+function activity(){
+ return `<label class="field">Search activity<input type="search" id="activityFilter" placeholder="Connection, path, shortcut or outcome" value="${esc(filterText)}"></label><small class="activity-hint">Agent input shows requested clicks and shortcuts. Typed text stays hidden. The latest 1,000 events are kept.</small><div class="bar">${button('exportAudit','Export activity','download','small')}<small>All events as JSON. Includes names and input summaries. File paths are omitted.</small></div><div id="matches">${history(1000,filterText)}</div>`
 }
 document.addEventListener('input',e=>{
  if(e.target.id!=='activityFilter')return
@@ -773,7 +786,10 @@ function capabilitiesReport(){
 function monitor(){
  return `<div class="monitor-layout">
   <section id="readings" class="panel pad">Reading system resources…</section>
-  ${capabilitiesReport()}
+  ${capabilitiesReport()}</div>`
+}
+function tasks(){
+ return `<div class="monitor-layout">
   <section class="monitor-section" aria-labelledby="terminal-heading">
    <h2 id="terminal-heading">Terminal sessions</h2>
    <div id="tasks" class="panel"></div>
@@ -786,15 +802,20 @@ function monitor(){
  </div>`
 }
 async function refreshMonitor(){
- const target=$('#tasks')
+ const system=page==='monitor'
+ const target=$(system?'#readings':'#tasks')
  if(!target)return
  try{
-  const [s,tasks,schedules]=await Promise.all([api.invoke('resources'),api.invoke('sessions'),api.invoke('schedules')])
-  if(target!==$('#tasks'))return
+  if(system){
+  const s=await api.invoke('resources')
+  if(target!==$('#readings'))return
   const gb=n=>n==null?'—':(n/1073741824).toFixed(1)+' GiB'
   const percent=n=>n==null?'—':n+'%'
   const readings=[['CPU',percent(s.cpuPercent)],['Memory',gb(s.ramUsed)+' / '+gb(s.ramTotal)],['Disk free',gb(s.diskFree)+' / '+gb(s.diskTotal)],['Battery',percent(s.batteryPercent)]]
   $('#readings').innerHTML=`<h2>${esc(s.hostname)} · ${esc(s.platform)}</h2><div class="resource-grid">${readings.map(([k,v])=>`<div><small>${k}</small><strong>${esc(v)}</strong></div>`).join('')}</div><small>${esc((s.gpus||[]).join(' · ')||'GPU unavailable')} · Up ${s.uptime==null?'—':Math.floor(s.uptime/60)+' min'}</small>`
+  }else{
+  const [tasks,schedules]=await Promise.all([api.invoke('sessions'),api.invoke('schedules')])
+  if(target!==$('#tasks'))return
   const html=tasks.map(t=>`<div class="row"><div><h3>${esc(t.client)} · ${esc(t.folder)}</h3><small>${esc(t.status)} · PID ${esc(t.pid)} · ${esc(t.command.slice(0,100))}</small></div><div class="buttons">${button('viewSession','Output','terminal','small',t.session)}${t.status==='running'?button('stopSession','Stop','x','danger small',t.session):''}</div></div>`).join('')||'<p class="pad">No terminal sessions yet.</p>'
   if(target.innerHTML!==html)target.innerHTML=html
   const scheduled=workflowRows()+schedules.map(s=>`<div class="row"><div><h3>${esc(s.client)} · ${esc(s.event||stamp(s.nextRunAt))}</h3><small>${esc(s.command.slice(0,100))}</small></div>${button('stopSchedule','Cancel','x','small',s.id+':'+s.key)}</div>`).join('')||'<p class="pad">No scheduled requests yet.</p>'
@@ -805,8 +826,9 @@ async function refreshMonitor(){
    const result=await api.invoke('output',selectedSession)
    if(pre.textContent!==result.output){pre.textContent=result.output;pre.scrollTop=pre.scrollHeight}
   }else pre.textContent=''
+  }
  }catch(err){target.textContent=cleanError(err)}
- if(target===$('#tasks'))refreshTimer=setTimeout(refreshMonitor,1500)
+ if(target===$(system?'#readings':'#tasks'))refreshTimer=setTimeout(refreshMonitor,1500)
 }
 function history(limit=1000,query=''){
  const rows=state.log.filter(r=>[r.client,r.workspace,r.path,r.op,actions[r.op]?.[1],r.inputDetail,r.plugin?.id,r.plugin?.tool,r.outcome].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
@@ -857,7 +879,7 @@ function roadmap(){
  const nextIdx=steps.findIndex(s=>!s.done)
  return `<section class="panel pad roadmap" aria-labelledby="roadmap-title">
   <div class="bar">
-   <div><h2 id="roadmap-title">${icon('list-checks')} Quick start roadmap</h2><small>Follow these 4 steps to connect your AI assistant to this computer.</small></div>
+   <div><h2 id="roadmap-title">${icon('list-checks')} Get started</h2><small>Connect an assistant in four steps.</small></div>
    <span class="tag ${doneCount?'accent':''}">${doneCount} / ${steps.length} complete</span>
   </div>
   <ol class="roadmap-list space">
@@ -877,8 +899,6 @@ function activeInputBadge(){
 function overview(){
   const unavailable=sharingUnavailable(),live=!unavailable&&!state.paused
  const pending=state.pending.length
- const publicURL=permanent()?state.origin+'/mcp':null
- const readyTemp=state.web?.phase==='ready'
  const ai=state?.activeInput&&typeof state.activeInput==='object'?state.activeInput:null
  const activeInputBanner=ai
   ?`<div class="warn active-input-banner" id="overview-active-input" role="status">${icon('monitor')}<div><strong>Desktop input active:</strong> ${esc(ai.client||'Assistant')} is controlling ${esc(ai.app||'Desktop')}.</div></div>`
@@ -895,27 +915,18 @@ function overview(){
    ['plug',state.clients.length,'Saved connections','clients'],
    ['folder',state.folders.length,'Saved folders','folders']
  ]
-  return `<section class="sharing-console ${unavailable?'is-offline':live?'is-live':''}" aria-labelledby="sharing-title">
-   <div class="console-copy"><div class="console-kicker"><i class="dot"></i> File sharing</div><h2 id="sharing-title">${sharingName()}</h2>
-   <p>${unavailable?'Open Server setup to check the local server.':live?'Assistants can request only what their saved permissions allow.':'Assistants can still sign in, but file requests are blocked until you resume sharing.'}</p>
-   <div class="buttons">${state.clients.some(hasAccess)||live||unavailable?sharingButton('primary'):add()}${!unavailable?button('nav','Server setup','settings-2','','setup'):''}</div></div>
-   <div class="console-map" aria-hidden="true">
-    <div class="relay"><span>${icon('bot')}</span><b>Assistants</b></div><div class="trace"></div>
-    <div class="relay gate"><span>${icon(unavailable?'shield-alert':live?'shield-check':'shield-x')}</span><b>${unavailable?'Offline':live?'Permissions':'Blocked'}</b></div>
-    <div class="trace far"></div><div class="relay"><span>${icon('monitor')}</span><b>This PC</b></div>
-   </div>
+ return `${activeInputBanner}${inputReviewBanner}
+  <section class="sharing-console panel ${unavailable?'is-offline':live?'is-live':''}" aria-labelledby="sharing-title">
+   <div class="route"><span class="signal">${icon(live?'shield-check':'shield-x')}</span><div><h2 id="sharing-title">${sharingName()}</h2>
+    <p>${unavailable?'Check the local server in Server setup.':live?'Assistants can use their approved tools.':'Tool requests are blocked until you resume sharing.'}</p></div>
+    <div class="buttons">${state.clients.some(hasAccess)||live||unavailable?sharingButton('primary'):add()}</div></div>
+   ${emergencyRow}
   </section>
-  ${activeInputBanner}
-  ${inputReviewBanner}
-  ${roadmap()}
-  <section class="stats" aria-label="At a glance">${stats.map(([symbol,value,label,id])=>`<button type="button" class="stat" data-act="nav" data-id="${id}"><span class="item-icon ${id==='requests'&&value?'ask':''}">${icon(symbol)}</span><span class="stat-copy"><small>${label}</small><strong>${value}</strong></span>${icon('chevron-right')}</button>`).join('')}</section>
-  <div class="dashboard-grid"><section class="panel activity-panel"><div class="section-heading"><h2>Recent activity</h2>${button('nav','View all','arrow-right','text small','history')}</div>${history(4)}</section>
-  <section class="panel route-list"><div class="section-heading"><h2>Server &amp; connections</h2>${button('nav','Manage','arrow-right','text small','setup')}</div>
-  <div class="route">${icon('monitor')}<div><h3>Local server</h3><p>${state.local?esc(state.local+'/mcp'):'Not listening'}</p></div><span class="tag ${state.local?'outcome':'denied'}">${state.local?'Online':'Offline'}</span></div>
- <div class="route">${icon('link-2')}<div><h3>External connection</h3><p>${publicURL?esc(publicURL):'Not configured'}</p></div></div>
- <div class="route">${icon('globe')}<div><h3>Temporary connection</h3><p>${readyTemp?esc(state.web.origin+'/mcp'):'Not running'}</p></div></div>
- ${emergencyRow}
-  </section></div>`
+  ${!state.clients.length?roadmap():''}
+  <h2 class="group-title">Access</h2>
+  <section class="stats panel" aria-label="At a glance">${stats.map(([symbol,value,label,id])=>`<button type="button" class="stat" data-act="nav" data-id="${id}"><span class="item-icon ${id==='requests'&&value?'ask':''}">${icon(symbol)}</span><span class="stat-copy"><small>${label}</small><strong>${value}</strong></span>${icon('chevron-right')}</button>`).join('')}</section>
+  <div class="section-heading"><h2>Recent activity</h2>${button('nav','View all','arrow-right','text small','history')}</div>
+  <section class="panel activity-panel">${history(3)}</section>`
 }
 function connectionMethods(){
  const host=localHost(),port=host.split(':')[1]
@@ -1299,6 +1310,20 @@ GET /.well-known/oauth-authorization-server  →  200 OK (JSON)</pre>
   </section>`
  }
 
+ const localSection=`<details class="panel pad advanced-panel" id="details-local" ${localOpen?'open':''}>
+  <summary><span class="summary-title">${icon('key-round')} Local app &amp; advanced options</span><span class="summary-meta"><span class="tag">Loopback only · No tunnel</span><span class="chevron" aria-hidden="true">${icon('chevron-right')}</span></span></summary>
+  <div class="advanced-body">
+   <p id="local-hint">Use this for MCP clients running directly on this computer (Streamable HTTP). Web assistants cannot reach your loopback address directly. Local keys expire after one hour or when PC Use closes.</p>
+   ${state.local?`${copyField('localURL','local URL',state.local+'/mcp')}<small>Authenticate requests with header <code class="inline">Authorization: Bearer &lt;local-key&gt;</code>.</small>`:'<p class="problem">Local server is offline.</p>'}
+   <div class="buttons space"><button type="button" data-act="setupStart" data-id="local" aria-describedby="local-hint" ${canStart?'':'disabled data-locked="true"'}>${icon('key-round')}Create local key</button></div>
+   <div class="advanced-links"><strong>All provider settings &amp; docs</strong>${shortcuts()}<div class="buttons">${help()}</div></div>
+  </div>
+ </details>`
+
+ setupSnapshot=setupRenderKey()
+ return `<div class="setup-flow">${connectionSection}${routePicker}${routeContent}${localSection}</div>`
+}
+function settings(){
  const upd=state.update||{current:state.version,available:false}
  const updateSection=`<section class="panel pad update-panel" aria-labelledby="update-heading">
   <div class="bar">
@@ -1313,37 +1338,45 @@ GET /.well-known/oauth-authorization-server  →  200 OK (JSON)</pre>
   </div>
  </section>`
 
- const localSection=`<details class="panel pad advanced-panel" id="details-local" ${localOpen?'open':''}>
-  <summary><span class="summary-title">${icon('key-round')} Local app &amp; advanced options</span><span class="summary-meta"><span class="tag">Loopback only · No tunnel</span><span class="chevron" aria-hidden="true">${icon('chevron-right')}</span></span></summary>
-  <div class="advanced-body">
-   <p id="local-hint">Use this for MCP clients running directly on this computer (Streamable HTTP). Web assistants cannot reach your loopback address directly. Local keys expire after one hour or when PC Use closes.</p>
-   ${state.local?`${copyField('localURL','local URL',state.local+'/mcp')}<small>Authenticate requests with header <code class="inline">Authorization: Bearer &lt;local-key&gt;</code>.</small>`:'<p class="problem">Local server is offline.</p>'}
-   <div class="buttons space"><button type="button" data-act="setupStart" data-id="local" aria-describedby="local-hint" ${canStart?'':'disabled data-locked="true"'}>${icon('key-round')}Create local key</button></div>
-   <div class="advanced-links"><strong>All provider settings &amp; docs</strong>${shortcuts()}<div class="buttons">${help()}</div></div>
-  </div>
- </details>`
-
- setupSnapshot=setupRenderKey()
- return `<div class="setup-flow">${connectionSection}${routePicker}${routeContent}${updateSection}${localSection}</div>`
+ return window.pcPrefs.render(state)+limitsCard()+updateSection
 }
+const visited=[],future=[]
+let displayed
 function chrome(){
+ if(displayed!==page){
+  if(displayed){
+   visited.push(displayed)
+   if(visited.length>64)visited.shift()
+   future.length=0
+  }
+  displayed=page
+  clearTimeout(timer)
+  $('#message').textContent=''
+ }
+ const direction=(act,label,enabled)=>`<button type="button" title="${label}" aria-label="${label}" data-act="${act}" ${enabled?'':'disabled'}>${icon('chevron-right')}</button>`
+ const arrows=`<div class="directions">${direction('back','Go back',visited.length)}${direction('forward','Go forward',future.length)}</div>`
+
  const focus=document.activeElement?.closest('aside button, header button')
+ const headerFocus=focus?.closest('header')
  const nav=k=>{
   const count=k==='requests'?state.pending.length:0
-  return `<button type="button" data-act="nav" data-id="${k}" ${k===page?'aria-current="page"':''}${count?` aria-label="Approvals, ${count} pending"`:''}>${icon(pages[k][0])}${pages[k][1]}${count?`<b aria-hidden="true">${count}</b>`:''}</button>`
+  return `<button type="button" data-act="nav" title="${pages[k][1]}" data-id="${k}" ${k===page?'aria-current="page"':''}${count?` aria-label="Approvals, ${count} pending"`:''}><span class="nav-icon">${icon(pages[k][0])}</span><span class="nav-name">${pages[k][1]}</span>${count?`<b aria-hidden="true">${count}</b>`:''}</button>`
  }
  const group=(label,ids)=>`<div class="nav-group" role="group" aria-label="${label}"><div class="nav-label" aria-hidden="true">${label}</div>${ids.map(nav).join('')}</div>`
- $('nav').innerHTML=nav('overview')+group('Access',['clients','folders','edit'])+group('Monitoring',['requests','monitor','history'])
- $('#server').innerHTML=(state.update?.available?button('openUpdate','Update v'+state.update.latest,'arrow-right','primary small',state.update.downloadUrl||state.update.releaseUrl):'')+nav('setup')+`<div class="serverState">${icon('server')}<div><strong>Local server</strong><small><i class="dot ${state.local?'on':'bad'}"></i>${state.local?'Online':'Offline'}</small></div></div>`
- $('header').innerHTML=`<div class="page-heading"><span class="page-icon">${icon(pages[page][0])}</span><div><h1 tabindex="-1">${pages[page][1]}</h1><p>${pages[page][2]}</p></div></div>${page==='overview'?(activeInputBadge()?`<div class="sharing">${activeInputBadge()}</div>`:''):`<div class="sharing">${activeInputBadge()}<span class="status ${sharingUnavailable()?'bad':state.paused?'':'on'}"><i class="dot"></i>${sharingName()}</span>${sharingButton()}</div>`}`
- if(focus)$(focus.dataset.act==='pause'?'header [data-act=pause]':`aside [data-id="${focus.dataset.id}"]`)?.focus({preventScroll:true})
+ $('nav').innerHTML=nav('overview')+group('Access',['clients','folders','edit'])+group('Monitoring',['requests','history','tasks','monitor','recovery'])+group('Extensions',['library','servers'])
+ $('#server').innerHTML=(state.update?.available?button('openUpdate','Update v'+state.update.latest,'arrow-right','primary small',state.update.downloadUrl||state.update.releaseUrl):'')+nav('setup')+nav('settings')+`<div class="serverState">${icon('server')}<div><strong>Local server</strong><small><i class="dot ${state.local?'on':'bad'}"></i>${state.local?'Online':'Offline'}</small></div></div>`
+ $('header').innerHTML=`<div class="page-heading">${arrows}<div><h1 tabindex="-1">${pages[page][1]}</h1><p>${pages[page][2]}</p></div></div>${page==='overview'?(activeInputBadge()?`<div class="sharing">${activeInputBadge()}</div>`:''):`<div class="sharing">${activeInputBadge()}<span class="status ${sharingUnavailable()?'bad':state.paused?'':'on'}"><i class="dot"></i>${sharingName()}</span>${sharingButton()}</div>`}`
+ if(focus){
+  const target=headerFocus?`header [data-act="${focus.dataset.act}"]`:`aside [data-id="${focus.dataset.id}"]`
+  $(target)?.focus({preventScroll:true})
+ }
 }
 function draw(){
  chrome()
  const keepFocus=page==='overview'&&document.activeElement?.matches('.sharing-console [data-act=pause]')
- $('#content').innerHTML=(state.error?`<div class="warn">${esc(state.error)}</div>`:'')+(page==='folders'?broadNotice():'')+({edit:editor,clients,requests,folders,history:activity,monitor,overview,setup})[page]()
+ $('#content').innerHTML=(state.error?`<div class="warn">${esc(state.error)}</div>`:'')+(page==='folders'?broadNotice():'')+({edit:editor,clients,requests,folders,history:activity,monitor,tasks,recovery,library:pluginCatalogSection,servers:upstreamsSection,overview,setup,settings})[page]()
  clearTimeout(refreshTimer)
- if(page==='monitor')refreshMonitor()
+ if(page==='monitor'||page==='tasks')refreshMonitor()
  if(keepFocus)$('.sharing-console [data-act=pause]')?.focus({preventScroll:true})
 }
 function redrawPreservingFocus(){
@@ -1381,7 +1414,7 @@ async function sync(full=true){
  state=next
  const code=modal.querySelector('#tabCode')
  if(code&&(state.paused||state.sharedTabs?.some(t=>t.id===code.dataset.owner)))modal.close()
- if(initial){savedScope();hydrateSetupPreferences();page='overview'}
+ if(initial){savedScope();hydrateSetupPreferences();window.pcPrefs?.apply();page=window.pcPrefs?.get('startup')||'overview'}
  else{
   if(!originDirty)originDraft=permanent()&&(state.connectionMethod||'relay')===permMethod?state.origin:''
   if(prevOrigin!==undefined&&prevOrigin!==state.origin){checkedLink=false;linkStatus='';linkTone=''}
@@ -1400,7 +1433,7 @@ async function sync(full=true){
   }
  }
  if(!full&&page==='history'){chrome();$('#matches').innerHTML=history(1000,filterText)}
- else if(full||['requests','overview','clients','folders'].includes(page))draw()
+ else if(full||['requests','overview','clients','folders','recovery','library','servers'].includes(page))draw()
  else if(page==='setup'){
   chrome()
   const nextKey=setupRenderKey()
@@ -1824,6 +1857,15 @@ document.addEventListener('click',async e=>{
   modal.close()
   if(!keepEditing)return
   page='edit';draw();$('#name').focus();return}
+ case 'back':case 'forward':{
+  const [from,to]=act==='back'?[visited,future]:[future,visited]
+  if(!from.length)return
+  to.push(page)
+  displayed=page=from.pop()
+  await sync()
+  $('main').scrollTop=0
+  $('header h1').focus({preventScroll:true})
+  return}
  case 'nav':{
   const fromSidebar=btn.closest('aside')
   page=id

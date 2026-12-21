@@ -40,7 +40,7 @@ Unrelated tools (such as file tools, browser automation and desktop tools) and r
 
 ## Owner manual snapshots
 
-Before or after sandboxed work, the owner can take and review manual snapshots in **Activity**:
+Before or after sandboxed work, the owner can take and review manual snapshots in **Recovery**:
 
 - Text files only, up to **2 MiB** total per checkpoint.
 - Up to **8** snapshots are kept in memory until PC Use restarts.

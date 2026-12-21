@@ -8,7 +8,7 @@ To review a configuration first, use the [offline compatibility checker](integra
 
 ## Set up a session
 
-1. Resume sharing. Open **Connections → MCP servers → Add MCP server**.
+1. Resume sharing. Open **MCP servers → Add MCP server**.
 2. Enter one JSON configuration. Choose an ID beginning with a letter or underscore and use up to 64 letters, digits, periods, underscores or hyphens. Use a different ID for each server.
 3. Check the executable or destination carefully before connecting. PC Use starts the program or contacts the server immediately to discover tools.
 4. Select the tools each saved connection may request. They start unchecked. Refresh your assistant's tool list if it caches tools.

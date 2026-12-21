@@ -158,14 +158,16 @@ test('System & tasks compatibility report is collapsible, escaped, and refreshes
   a.match(report.textContent,/Mouse, keyboard and apps/)
   a.match(report.textContent,/prerequisites/i)
   a.doesNotMatch(report.textContent,/stay blocked even if granted/i)
-  a.ok(document.querySelector('.monitor-section #terminal-heading + #tasks'))
-  a.ok(document.querySelector('.monitor-section #schedule-heading + #scheduled'))
+  a.equal(document.querySelector('#tasks'),null)
   await click('[data-act="refreshCapabilities"]')
   a.equal(calls.filter(c=>c.cmd==='refreshCapabilities').length,1)
   const updated=document.querySelector('#capabilities-report')
   a.equal(updated.hasAttribute('open'),true)
   a.match(updated.querySelector('summary').textContent,/3 available/)
   a.match(updated.textContent,/xdotool detected\./)
+  await click('aside [data-id=tasks]')
+  a.ok(document.querySelector('.monitor-section #terminal-heading + #tasks'))
+  a.ok(document.querySelector('.monitor-section #schedule-heading + #scheduled'))
  }finally{
   for(const t of timers)clearTimeout(t)
  }

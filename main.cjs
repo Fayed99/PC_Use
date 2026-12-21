@@ -367,7 +367,7 @@ else{
  registrationsFile=path.join(dir,'oauth-clients.json')
  volumes=await discover().catch(()=>[])
  await listen()
- win=new BrowserWindow({width:1180,height:900,minWidth:860,minHeight:660,icon:path.join(__dirname,'ui/icon.png'),backgroundColor:'#111218',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}})
+ win=new BrowserWindow({width:1180,height:900,minWidth:420,minHeight:460,icon:path.join(__dirname,'ui/icon.png'),backgroundColor:'#101010',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}})
  win.setMenu(null)
  // Disposable desktop tests must never take over the owner's global shortcut.
  if(!app.commandLine.hasSwitch('ephemeral-port')){

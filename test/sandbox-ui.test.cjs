@@ -301,7 +301,7 @@ test('Activity owner text checkpoint capture, review, confirmed single-file rest
   }))
   await nextTick()
 
-  await tap('aside [data-id=history]')
+  await tap('aside [data-id=recovery]')
   a.ok(doc.querySelector('#checkpoints-panel'))
   a.match(doc.querySelector('#checkpoints-panel').textContent, /Before edit/)
   a.match(doc.querySelector('#checkpoints-panel').textContent, /5 files/)

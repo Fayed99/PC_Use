@@ -81,14 +81,14 @@ function bootUpstreamApp(overrides = {}) {
   return { document, window, dialog, events, state, tick, click }
 }
 
-test('collapsed MCP servers panel renders tools/fields without untrusted descriptions, toggles per-connection grants, and removes servers', async () => {
+test('MCP servers panel renders tools/fields without untrusted descriptions, toggles per-connection grants, and removes servers', async () => {
   const { document, window, events, tick, click } = bootUpstreamApp()
   await tick()
 
-  await click('aside [data-id=clients]')
+  await click('aside [data-id=servers]')
   const panel = document.querySelector('#upstream-servers')
-  a.ok(panel, 'MCP servers details panel must exist under Connections')
-  a.equal(panel.hasAttribute('open'), false, 'MCP servers panel must start collapsed')
+  a.ok(panel, 'MCP servers details panel must exist under MCP servers')
+  a.equal(panel.hasAttribute('open'), true, 'MCP servers panel must start expanded')
 
   // Shows tool names and fields, never untrusted descriptions or raw HTML
   a.ok(panel.textContent.includes('github'))
@@ -122,7 +122,7 @@ test('add MCP server modal warns about local execution & HTTPS trust, validates 
   const { document, dialog, events, tick, click } = bootUpstreamApp({ upstreams: [] })
   await tick()
 
-  await click('aside [data-id=clients]')
+  await click('aside [data-id=servers]')
   await click('[data-act=upstreamModal]')
   a.equal(dialog.open, true)
   a.match(dialog.textContent, /local code/i)

@@ -16,7 +16,7 @@
 
 With the right permissions, your agent can do that entire job in one conversation. It can inspect the page in a separate browser, search your project, propose a file edit and run your test suite. You can review the diff in PC Use and see the result in chat.
 
-![PC Use dashboard with two connected assistants, one pending edit and recent file activity](docs/dashboard.png)
+![PC Use overview showing sharing controls, access and recent activity](docs/dashboard.png)
 
 ### One computer, different jobs for each agent
 
@@ -102,7 +102,7 @@ Ask your agent to open a report, download its CSV and summarize it while you wor
 
 Enable **Scheduled requests**, **Browser automation** and **Create** for the same workspace. You can leave them on **Ask every time**. Ask your assistant to propose a `workflow_create` plan, review the exact steps in **Approvals**, then choose **Authorize workflow**. That approval covers the listed steps for the approved number of runs. Other requests still follow your normal rules.
 
-Schedule a plan for weekday mornings in UTC, trigger it from a signed webhook, or wait for a burst of Markdown edits in one folder to finish. A file step can check a status file before writing a report. File events come from PC Use operations on the same sign-in. Leave the desktop app open with sharing enabled. Review results, resume paused workflows or remove them under **System & tasks → Scheduled requests**. [Workflow examples, security and limits](docs/workflows.md).
+Schedule a plan for weekday mornings in UTC, trigger it from a signed webhook, or wait for a burst of Markdown edits in one folder to finish. A file step can check a status file before writing a report. File events come from PC Use operations on the same sign-in. Leave the desktop app open with sharing enabled. Review results, resume paused workflows or remove them under **Tasks → Scheduled requests**. [Workflow examples, security and limits](docs/workflows.md).
 
 ### 🗂️ Turn a messy drive into an organized workspace
 
@@ -126,24 +126,24 @@ Connect a web assistant through a temporary link or [choose one of seven externa
 
 Check CPU, memory, disk and battery readings, follow running terminals, or stop a job. On supported desktops, agents can request screenshots, clipboard access and OCR. Use **Selected running apps** for supported accessibility controls. System-wide mouse and keyboard input is available on Linux only. Use the **Browser only** preset to keep interactions inside PC Use’s separate browser.
 
-Open **System & tasks → Feature compatibility** to check this computer’s prerequisites. Explore the [tool guide and limits](docs/feature-preview.md) or [platform coverage](docs/platforms.md).
+Open **System → Feature compatibility** to check this computer’s prerequisites. Explore the [tool guide and limits](docs/feature-preview.md) or [platform coverage](docs/platforms.md).
 
 <a id="permissions"></a>
 ## 🔌 Connect more MCP servers
 
 **Have a skill from another assistant?** [Review its SKILL.md file offline](docs/skills.md), save a private copy and share it with selected connections. For example, give one assistant your meeting notes format while keeping your code review checklist private.
 
-**Looking for a new integration?** Open **Connections → MCP servers → Browse registry** to [search the official MCP Registry](docs/registry.md), filter by transport and review setup requirements before connecting.
+**Looking for a new integration?** Open **MCP servers → Browse registry** to [search the official MCP Registry](docs/registry.md), filter by transport and review setup requirements before connecting.
 
-**Already have a configuration from another assistant?** Open **Connections → MCP servers → Check JSON file** for an [offline compatibility report](docs/integration-check.md). Review which entries fit PC Use and which need changes before you run any code.
+**Already have a configuration from another assistant?** Open **MCP servers → Check JSON file** for an [offline compatibility report](docs/integration-check.md). Review which entries fit PC Use and which need changes before you run any code.
 
-Connect a local server or a public HTTPS endpoint under **Connections → MCP servers**. Give one assistant a documentation search tool and another a different set of tools. Every external call shows the server, tool and arguments for your approval. Pausing sharing disconnects all servers.
+Connect a local server or a public HTTPS endpoint under **MCP servers**. Give one assistant a documentation search tool and another a different set of tools. Every external call shows the server, tool and arguments for your approval. Pausing sharing disconnects all servers.
 
 [Set up an MCP server and review the security limits](docs/mcp-servers.md)
 
 ## 🧩 Give your agent project shortcuts
 
-Turn “search our docs” into a reusable tool. Open **Connections → Plugin catalog** to review the [Project Notes example](examples/plugins/project_notes.json). Enable it under **Plugins** for one saved connection. Your agent can then use `plugin_list` and `plugin_run` to search the docs folder or read the README. Existing folder rules and approval prompts still apply. Pausing sharing clears the grants.
+Turn “search our docs” into a reusable tool. Open **Plugins & skills → Plugin catalog** to review the [Project Notes example](examples/plugins/project_notes.json). Enable it under **Plugins** for one saved connection. Your agent can then use `plugin_list` and `plugin_run` to search the docs folder or read the README. Existing folder rules and approval prompts still apply. Pausing sharing clears the grants.
 
 [Build a read-only plugin with the local SDK](docs/plugins.md)
 
@@ -153,7 +153,7 @@ Each connection has its own folder rules. Choose **Off**, **Ask every time** or 
 
 ### 📦 Test a change without writing to your project
 
-Choose **Connections → Edit access → Command environment**. Restricted mode runs commands on a temporary copy with networking disabled. Development allows network access. Disposable starts empty. Native runs directly on the host. The owner can also create text checkpoints in Activity before editing files. [Sandbox requirements and limits](docs/sandbox.md).
+Choose **Connections → Edit access → Command environment**. Restricted mode runs commands on a temporary copy with networking disabled. Development allows network access. Disposable starts empty. Native runs directly on the host. The owner can also create text checkpoints in Recovery before editing files. [Sandbox requirements and limits](docs/sandbox.md).
 
 ### 🎯 Give an assistant access to one app
 
@@ -162,6 +162,10 @@ Choose **Connections → Edit access → Command environment**. Restricted mode 
 3. Check the exact instance, review the connection and save. New connections start with an empty selection. Restarting an approved app requires selecting its new instance.
 
 The agent can inspect accessible controls, press buttons and replace text in supported fields. It cannot send raw desktop clicks or shortcuts in this mode. An app can still open other apps or change files. Keep shell, terminal, clipboard and screen permissions off if the assistant only needs one app. [Platform requirements and limitations](docs/feature-preview.md#selected-running-apps).
+
+### ⚙️ Make PC Use fit your screen
+
+Open **Settings** to choose your startup page, text size, spacing, hints and motion preferences. File size limits and update checks live there too. The sidebar switches to icons in narrow windows. Hover over an icon for its label. Use the back and forward arrows to revisit a section without losing your access draft. [Desktop preview](docs/settings.png) · [Compact preview](docs/settings-compact.png)
 
 ### 🛑 Emergency stop
 

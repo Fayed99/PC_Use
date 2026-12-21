@@ -1,6 +1,6 @@
 # Review, save and share Agent Skills
 
-Open **Connections → Plugin catalog → Check SKILL.md** and select the skill's main file. Try [meeting-notes](../examples/skills/meeting-notes/SKILL.md) in its original folder. Sharing can stay paused.
+Open **Plugins & skills → Plugin catalog → Check SKILL.md** and select the skill's main file. Try [meeting-notes](../examples/skills/meeting-notes/SKILL.md) in its original folder. Sharing can stay paused.
 
 PC Use reads one file and compares it with a subset of the [Agent Skills specification](https://agentskills.io/specification). The same check works across assistants that use this format.
 

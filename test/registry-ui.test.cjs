@@ -82,7 +82,7 @@ test('Browse registry opens read-only modal with cached action only, escapes met
   }))
   await tick()
 
-  await click('aside [data-id=clients]')
+  await click('aside [data-id=servers]')
   const openBtn = document.querySelector('#upstream-servers [data-act=registryOpen]')
   a.ok(openBtn, 'Browse registry button must exist inside MCP servers panel')
   await click('#upstream-servers [data-act=registryOpen]')
@@ -125,7 +125,7 @@ test('explicit search/refresh enforces min 3 chars or empty, load more fetches n
   })
   await tick()
 
-  await click('aside [data-id=clients]')
+  await click('aside [data-id=servers]')
   await click('#upstream-servers [data-act=registryOpen]')
 
   // Search with < 3 chars rejected without IPC
@@ -180,7 +180,7 @@ test('closing registry modal while fetch is in flight does not reopen modal', as
   const { dialog, tick, click } = bootRegistryApp(() => new Promise(resolve => { resolveFetch = resolve }))
   await tick()
 
-  await click('aside [data-id=clients]')
+  await click('aside [data-id=servers]')
   await click('#upstream-servers [data-act=registryOpen]')
   a.equal(dialog.open, true)
 

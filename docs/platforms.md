@@ -1,6 +1,6 @@
 # Platform support and verification matrix
 
-This document records the honest platform support, runtime limitations, and CI configuration for PC Use across operating systems, Linux distributions, display sessions, headless servers, and mobile platforms. Inside the desktop app, open **System & tasks → Feature compatibility report** to inspect what is actually available on your machine at runtime.
+This document records the honest platform support, runtime limitations, and CI configuration for PC Use across operating systems, Linux distributions, display sessions, headless servers, and mobile platforms. Inside the desktop app, open **System → Feature compatibility report** to inspect what is actually available on your machine at runtime.
 
 > [!NOTE]
 > **Configured CI vs. verified runs:** Listing a target under `checks.yml` below means the workflow is configured to run there on push and pull request; it does **not** constitute a blanket support claim or proof of passing runs on that OS or distro until actual CI results are observed. Check the latest [Checks](https://github.com/Fayed99/PC_Use/actions/workflows/checks.yml) and [Release](https://github.com/Fayed99/PC_Use/actions/workflows/release.yml) runs for current pass/fail evidence.

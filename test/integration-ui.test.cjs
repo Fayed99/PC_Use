@@ -49,7 +49,7 @@ test('integrationCheck button sits beside Add MCP server, calls invoke with no p
   const { document, dialog, calls, tick, click } = bootIntegrationApp(null)
   await tick()
 
-  await click('aside [data-id=clients]')
+  await click('aside [data-id=servers]')
   const panel = document.querySelector('#upstream-servers')
   a.ok(panel)
   const checkBtn = panel.querySelector('[data-act=integrationCheck]')
@@ -87,7 +87,7 @@ test('integrationCheck renders escaped read-only report explaining offline forma
   const { dialog, tick, click } = bootIntegrationApp(report)
   await tick()
 
-  await click('aside [data-id=clients]')
+  await click('aside [data-id=servers]')
   await click('#upstream-servers [data-act=integrationCheck]')
   a.equal(dialog.open, true)
 

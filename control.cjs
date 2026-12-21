@@ -47,6 +47,7 @@ class Control{
   if(entry.outcome==='Pending')entry.outcome='Cancelled'
  }
  this.upstreams=new (require('./upstreams.cjs').Upstreams)(this)
+ this.skills=new (require('./skill-access.cjs').SkillAccess)(this)
  this.plugins=new (require('./plugin-access.cjs').PluginAccess)(this)
  this.trust=new Map()
  this.deviceGrants=new Map()
@@ -121,7 +122,7 @@ class Control{
  clear(id,channel){
   this.epoch++
   if(!id&&!channel)this.relay?.stop()
-  if(!channel){this.plugins.clear(id);this.upstreams.clear(id)}
+  if(!channel){this.skills.clear(id);this.plugins.clear(id);this.upstreams.clear(id)}
   if(!channel)for(const [owner,grant] of this.trust){
    if(id&&owner!==id)continue
    this.trust.delete(owner)

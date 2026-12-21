@@ -3,6 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),exec=require('node:util').
 const {Control}=require('./control.cjs'),{workspace,available,block}=require('./files.cjs'),{start}=require('./server.cjs')
 const {RelayLink,parseBundle}=require('./relay-link.cjs')
 let changingEndpoint=false,registryCatalog
+const skillReview=new (require('./skill-review.cjs').SkillReview)()
 const {QuickTunnel,verify}=require('./tunnel.cjs')
 const {detectCapabilities,refreshCapabilities}=require('./capabilities.cjs')
 const {registerEmergency,stopSharing,dispatchInput}=require('./emergency.cjs')
@@ -133,7 +134,8 @@ const checks=new WeakMap()
    w.available=await checks.get(w)
   })
  ])
-  return {...c.data,relay:c.relay.state,upstreams:c.upstreams.state(),pluginCatalog:c.plugins.catalog.list(),pluginGrants:c.plugins.state(),checkpoints:checkpoints.list(),deviceReady:fs.existsSync(registryPath()),deviceGrants:[...c.deviceGrants.values()].map(({id,expiresAt,fleet})=>({id,expiresAt,devices:fleet.status})),sharedTabs:c.tabBridge?.status()||[],activeInput,emergencyShortcut:emergency?.label??null,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
+  const {skills,...settings}=c.data
+  return {...settings,skillCatalog:c.skills.catalog.list(),skillGrants:c.skills.state(),relay:c.relay.state,upstreams:c.upstreams.state(),pluginCatalog:c.plugins.catalog.list(),pluginGrants:c.plugins.state(),checkpoints:checkpoints.list(),deviceReady:fs.existsSync(registryPath()),deviceGrants:[...c.deviceGrants.values()].map(({id,expiresAt,fleet})=>({id,expiresAt,devices:fleet.status})),sharedTabs:c.tabBridge?.status()||[],activeInput,emergencyShortcut:emergency?.label??null,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
 }
 async function handle(e,cmd,p){
  if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Desktop access only')
@@ -193,10 +195,16 @@ async function handle(e,cmd,p){
  case 'upstreamGrant':return c.upstreams.grant(p)
  case 'upstreamRemove':return c.upstreams.remove(p)
  case 'registryBrowse':return registryCatalog.browse(p)
+ case 'skillCancel':skillReview.clear(p);return
+ case 'skillInstall':return c.skills.install(skillReview.take(p))
+ case 'skillGrant':return c.skills.grant(p)
+ case 'skillView':return c.skills.catalog.get(p)
+ case 'skillRemove':return c.skills.remove(p)
  case 'skillCheck':{
+  skillReview.clear()
   const picker=await dialog.showOpenDialog(win,{properties:['openFile'],title:'Review a local SKILL.md',filters:[{name:'Agent skill',extensions:['md']}]})
   if(picker.canceled||picker.filePaths.length!==1)return null
-  return require('./skill-check.cjs').inspectFile(picker.filePaths[0])
+  return skillReview.open(picker.filePaths[0])
  }
  case 'integrationCheck':{
   const picker=await dialog.showOpenDialog(win,{properties:['openFile'],title:'Check integration compatibility',filters:[{name:'JSON configuration',extensions:['json']}]})
@@ -351,7 +359,7 @@ else{
  win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
  win.webContents.on('will-navigate',e=>e.preventDefault())
  win.webContents.on('render-process-gone',()=>{c.pause(true);tunnel.stop()})
- win.webContents.on('did-start-loading',()=>c.pause(true))
+ win.webContents.on('did-start-loading',()=>{skillReview.clear();c.pause(true)})
  ipcMain.handle('desktop',handle)
  setInterval(()=>{if(!c.paused)c.upstreams.tick().catch(()=>c.pause(true))},15000).unref()
  setInterval(()=>{if(!c.paused)Promise.all([c.automations.tick(),c.workflows.tick()]).catch(()=>c.pause(true))},1000).unref()

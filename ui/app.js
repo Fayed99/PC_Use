@@ -599,6 +599,24 @@ function pluginToolsHtml(tools){
   return `<li><strong>${esc(t?.name)}</strong>${t?.description?` — ${esc(t.description)}`:''}${meta?` <small>(${esc(meta)})</small>`:''}</li>`
  }).join('')}</ul>`
 }
+function skillWarnings(r){
+ return r.warnings.length?`<ul class="plugin-tools">${r.warnings.map(w=>`<li>${esc(w)}</li>`).join('')}</ul>`:''
+}
+let skillFilter=''
+function skillRows(){
+ const query=skillFilter.trim().toLowerCase()
+ return (state.skillCatalog||[]).filter(r=>(r.name+' '+r.description).toLowerCase().includes(query)).map(r=>{
+  const owners=state.clients.filter(c=>state.skillGrants?.[c.id]?.includes(r.name)).map(c=>c.name)
+  return `<div class="row plugin-row"><div><strong>${esc(r.name)}</strong> <span class="tag">${owners.length?'Shared with '+esc(owners.join(', ')):'Private'}</span><p>${esc(r.description)}</p></div>${button('skillView','View skill','list-checks','small',r.name)}</div>`
+ }).join('')||'<p>No saved skills match.</p>'
+}
+function skillLibrary(){
+ const rows=state.skillCatalog||[]
+ if(!rows.length)return ''
+ return `<h3 class="space">Saved skills · ${rows.length}/32</h3><small>Use Skills on a connection to manage sharing.</small>
+  <input class="space" type="search" id="skillFilter" aria-label="Filter saved skills" placeholder="Filter saved skills" value="${esc(skillFilter)}">
+  <div id="skillRows">${skillRows()}</div>`
+}
 function pluginCatalogSection(){
  const catalog=Array.isArray(state?.pluginCatalog)?state.pluginCatalog:[]
  const rows=catalog.length
@@ -611,6 +629,7 @@ function pluginCatalogSection(){
   <summary><span class="summary-title">${icon('plug')}<span>Plugin catalog</span></span><span class="summary-meta"><span class="tag">${catalog.length}</span><span class="chevron" aria-hidden="true">${icon('chevron-right')}</span></span></summary>
   <div class="advanced-body">
    <div class="bar"><small>Plugins are never enabled automatically. Session-only grants require sharing to be on and clear when sharing pauses or permissions change.</small><div class="buttons">${button('skillCheck','Check SKILL.md','list-checks','small')}${button('pluginPick','Install plugin…','plus','small')}</div></div>
+   ${skillLibrary()}
    <div class="space">${rows}</div>
   </div>
  </details>`
@@ -619,7 +638,7 @@ function clients(){
   return `<div class="bar space"><h2>Saved connections <span class="tag">${state.clients.length}</span></h2>${add()}</div>${webStatus()}`+
   (state.clients.length?state.clients.map(c=>{
    const activePlugins=Array.isArray(state.pluginGrants?.[c.id])?state.pluginGrants[c.id].length:0
-   return `<section class="panel pad connection"><div class="bar"><div class="item-title"><span class="item-icon">${icon('plug')}</span><div><h2>${esc(c.name)}</h2><small>${c.last?'Last request '+stamp(c.last):'No authenticated requests yet'}</small></div></div><div class="buttons"><span class="tag ${hasAccess(c)&&c.whole?'ask':''}">${!hasAccess(c)?'No file access':c.whole?'Whole computer':'Selected folders'}</span>${button('edit','Edit access','sliders-horizontal','small',c.id)}</div></div>${inputReviewWarning(c)}<div class="connection-rules">${summary(c)||'<p>No folders assigned</p>'}</div>${trustPanel(c)}<div class="connection-footer">${options(c)}${button('plugins',activePlugins?`Plugins (${activePlugins})`:'Plugins','plug','small',c.id)}${button('duration',c.expiresAt?'Expires '+stamp(c.expiresAt):'Set time limit','clock-3','small',c.id)}${button('revoke','Revoke','unplug','danger text small',c.id)}</div></section>`
+   return `<section class="panel pad connection"><div class="bar"><div class="item-title"><span class="item-icon">${icon('plug')}</span><div><h2>${esc(c.name)}</h2><small>${c.last?'Last request '+stamp(c.last):'No authenticated requests yet'}</small></div></div><div class="buttons"><span class="tag ${hasAccess(c)&&c.whole?'ask':''}">${!hasAccess(c)?'No file access':c.whole?'Whole computer':'Selected folders'}</span>${button('edit','Edit access','sliders-horizontal','small',c.id)}</div></div>${inputReviewWarning(c)}<div class="connection-rules">${summary(c)||'<p>No folders assigned</p>'}</div>${trustPanel(c)}<div class="connection-footer">${options(c)}${button('plugins',activePlugins?`Plugins (${activePlugins})`:'Plugins','plug','small',c.id)}${state.skillCatalog?.length?button('skills','Skills ('+(state.skillGrants?.[c.id]?.length||0)+')','list-checks','small',c.id):''}${button('duration',c.expiresAt?'Expires '+stamp(c.expiresAt):'Set time limit','clock-3','small',c.id)}${button('revoke','Revoke','unplug','danger text small',c.id)}</div></section>`
   }).join(''):empty('plug','No connections yet','Create a connection to choose folders and set file permissions.'))+pluginCatalogSection()+upstreamsSection()
 }
 const canQuickRead=c=>!c.whole&&!c.inputReview&&!hasAccess(c)&&Object.keys(c.rules).length>0
@@ -1476,6 +1495,10 @@ document.addEventListener('input',e=>{
   try{output.textContent=parseRelayBundle(e.target.value).origin}
   catch{output.textContent='Waiting for a valid relay bundle'}
  }
+ if(e.target.id==='skillFilter'){
+  skillFilter=e.target.value
+  $('#skillRows').innerHTML=skillRows()
+ }
  if(e.target.id==='registryFilter'&&registryState){
   registryState.filter=e.target.value
   updateRegistryView()
@@ -1584,6 +1607,34 @@ document.addEventListener('click',async e=>{
   const plugins=[...modal.querySelectorAll('input[data-plugin-id]')].filter(el=>el.checked).map(el=>({id:el.dataset.pluginId,digest:el.dataset.pluginDigest}))
   await invoke('pluginGrant',{id,plugins})
   modal.close();await sync();notice('Plugin grants updated for this session.');return}
+ case 'skills':{
+  const client=state.clients.find(c=>c.id===id)
+  if(!client)throw Error('Connection no longer exists.')
+  const granted=new Set(state.skillGrants?.[id]||[])
+  const rows=(state.skillCatalog||[]).map(r=>`<div class="summary"><label class="check"><input type="checkbox" data-skill-name="${esc(r.name)}" data-digest="${esc(r.digest)}" ${granted.has(r.name)?'checked':''} ${state.paused?'disabled':''}><strong>${esc(r.name)}</strong></label><p>${esc(r.description)}</p>${skillWarnings(r)}</div>`).join('')
+  return show('Skills for '+client.name,`<p>All sessions using this connection can read the selected descriptions and full instructions. No extra tool access is granted. Pausing sharing, changing permissions or restarting clears the selection.</p>
+   ${state.paused?'<div class="warn">Resume sharing to select skills.</div>':''}${rows||'<p>Review and save a SKILL.md file in Plugin catalog first.</p>'}`,rows&&!state.paused?'Apply skills':'','skillGrant',id)}
+ case 'skillGrant':{
+  if(state.paused)throw Error('Resume sharing to select skills.')
+  const skills=[...modal.querySelectorAll('[data-skill-name]')].filter(el=>el.checked).map(el=>({name:el.dataset.skillName,digest:el.dataset.digest}))
+  await invoke('skillGrant',{id,skills})
+  modal.close();await sync();notice('Skill access updated. Refresh the assistant’s tool list.');return}
+ case 'skillInstall':
+  await invoke('skillInstall')
+  skillFilter=''
+  modal.close();await sync();notice('Saved privately. Choose Skills on a connection to share.');return
+ case 'skillView':{
+  const r=await invoke('skillView')
+  return show(r.name,`<p>${esc(r.description)}</p>${skillWarnings(r)}<pre>${esc(r.instructions)}</pre>`,'Remove…','skillRemoveConfirm',r.digest,'Close')}
+ case 'skillRemoveConfirm':{
+  const row=state.skillCatalog.find(r=>r.digest===id)
+  if(!row)throw Error('Skill changed. Reopen the library.')
+  return show('Remove '+row.name+'?', '<p>This removes the saved copy and ends access for all connections. The original file stays in place. Agents may retain text they already received.</p>','Remove skill','skillRemove',id)}
+ case 'skillRemove':{
+  const row=state.skillCatalog.find(r=>r.digest===id)
+  if(!row)throw Error('Skill changed. Reopen the library.')
+  await invoke('skillRemove',{name:row.name,digest:id})
+  modal.close();await sync();notice('Skill removed.');return}
  case 'skillCheck':{
   const r=await api.invoke('skillCheck')
   if(!r)return
@@ -1594,7 +1645,8 @@ document.addEventListener('click',async e=>{
    <div class="summary"><div class="rule-title"><strong><bdi>${esc(r.name)}</bdi></strong><span class="tag">${esc(r.status)}</span></div>
    <p><bdi>${esc(r.description)}</bdi></p>${details}</div>
    ${warnings?`<ul class="plugin-tools">${warnings}</ul>`:''}
-   <details class="summary"><summary>Preview untrusted instructions${r.truncated?' (truncated)':''}</summary><pre>${esc(r.preview)}</pre></details>`)}
+   <p>${r.token?'Saving stores the name, description, warnings and displayed instructions in local settings as plain text. Check for secrets before saving. Sharing is off by default.':'Instructions exceed the 64 KiB import limit. Preview only.'}</p>
+   <details class="summary"><summary>Preview untrusted instructions${r.truncated?' (truncated)':''}</summary><pre>${esc(r.preview)}</pre></details>`,r.token?'Save to library':'','skillInstall',r.token)}
  case 'pluginPick':{
   const manifest=await invoke('pluginPick')
   if(!manifest)return
@@ -2112,6 +2164,8 @@ modal.addEventListener('close',()=>{
  if(modal.open)return
  clearTimeout(expiry)
  registryToken++;registryState=null
+ const skillToken=modal.querySelector('[data-act=skillInstall]')?.dataset.id
+ if(skillToken)api.invoke('skillCancel',skillToken).catch(()=>{})
  const upField=$('#upstreamConfig')
  if(upField)upField.value=''
  const rf=$('#relayBundle')

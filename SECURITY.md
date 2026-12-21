@@ -5,6 +5,7 @@ Use a separate connection for each assistant and start with a dedicated folder. 
 - Treat files and prompts as untrusted. Treat [registry listings](docs/registry.md) as untrusted publisher content. Check the operator and package source independently. Online searches send the search term to the official registry. Inspect paths and proposed edits before approval. Large changes may not include a full preview.
 - Never share a local key, pairing code, tunnel token, or sign-in callback URL. Pair only on the expected PC Use origin. Cloudflare or another HTTPS proxy can see traffic.
 - PC Use stores folder paths, permissions, the custom origin, public OAuth registrations and up to 1,000 activity events in Electron's user data directory. Keep that directory private. Authentication tokens and confidential client registrations are memory-only.
+- [Saved skills](docs/skills.md) contain plain text in local settings. Inspect instructions for secrets and unsafe requests before sharing. Every session using the selected connection can retrieve the instructions and may retain them after revocation.
 - If access is unexpected, pause sharing, revoke the connection and inspect Activity. Stop any external tunnel separately. An operation already sent to the file helper may finish. Pausing cannot retract files or names already sent.
 
 ## Recovering a file

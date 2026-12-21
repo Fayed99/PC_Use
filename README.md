@@ -131,7 +131,7 @@ Open **System & tasks → Feature compatibility** to check this computer’s pre
 <a id="permissions"></a>
 ## 🔌 Connect more MCP servers
 
-**Have a skill from another assistant?** [Review its SKILL.md file offline](docs/skills.md) to see what it asks the agent to do and which tools it expects.
+**Have a skill from another assistant?** [Review its SKILL.md file offline](docs/skills.md), save a private copy and share it with selected connections. For example, give one assistant your meeting notes format while keeping your code review checklist private.
 
 **Looking for a new integration?** Open **Connections → MCP servers → Browse registry** to [search the official MCP Registry](docs/registry.md), filter by transport and review setup requirements before connecting.
 

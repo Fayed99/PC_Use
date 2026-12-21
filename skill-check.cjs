@@ -26,7 +26,7 @@ function parseHeader(header) {
   }
 }
 
-function inspectSkill(source,folder) {
+function inspectSkill(source,folder,full=false) {
   if (typeof source!=='string' || Buffer.byteLength(source)>262144 || source.includes('\0')) throw Error('Select a UTF-8 skill up to 256 KiB.')
   const lines = source.replace(/^\ufeff/,'').replace(/\r\n?/g,'\n').split('\n')
   const end = lines.findIndex((line,i)=>i>0 && line.trimEnd()==='---')
@@ -51,11 +51,11 @@ function inspectSkill(source,folder) {
   if (tools!==undefined) warnings.add(text(tools,1024)
     ? 'Requested tools receive no permissions from this check.'
     : 'Unsupported tool declaration. Use a space-separated list of tools.')
-  const preview = visible(body.slice(0,4096))
+  const preview = visible(full ? body : body.slice(0,4096))
   const details = [description,compatibility||'',text(tools,1024)?tools:'']
   if (details.some(v=>visible(v)!==v)) warnings.add('Hidden characters were replaced in the displayed metadata.')
   return {name,description:visible(description.trim()),compatibility:visible(details[1]),tools:visible(details[2]),
-    preview,truncated:body.length>4096,status:warnings.size?'Review required':'Format matches',warnings:[...warnings]}
+    preview,truncated:!full && body.length>4096,status:warnings.size?'Review required':'Format matches',warnings:[...warnings]}
 }
 
 function inspectFile(file) {

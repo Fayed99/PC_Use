@@ -131,6 +131,8 @@ Open **System & tasks → Feature compatibility** to check this computer’s pre
 <a id="permissions"></a>
 ## 🔌 Connect more MCP servers
 
+**Have a skill from another assistant?** [Review its SKILL.md file offline](docs/skills.md) to see what it asks the agent to do and which tools it expects.
+
 **Looking for a new integration?** Open **Connections → MCP servers → Browse registry** to [search the official MCP Registry](docs/registry.md), filter by transport and review setup requirements before connecting.
 
 **Already have a configuration from another assistant?** Open **Connections → MCP servers → Check JSON file** for an [offline compatibility report](docs/integration-check.md). Review which entries fit PC Use and which need changes before you run any code.

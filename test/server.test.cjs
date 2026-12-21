@@ -107,9 +107,11 @@ for(const mode of live?['TCP','HTTPS proxy','Self-hosted relay']:['In memory'])t
  a.equal((await fetch(base+'/token',{method:'POST',body:refresh}).then(r=>r.json())).error,'invalid_grant')
  if(s.link){
   c.relay=s.link
+  // The desktop stops immediately. The relay observes the socket closing asynchronously.
+  const disconnected=s.waitForDisconnect()
   c.pause(true)
   a.equal(s.link.state.status,'offline')
-  await new Promise(resolve=>setTimeout(resolve,50))
+  await disconnected
   a.equal((await fetch(uri)).status,503)
  }
 })

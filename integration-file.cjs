@@ -24,6 +24,27 @@ function validatePath(filePath) {
   }
 }
 
+function validateSkillPath(filePath) {
+  if (typeof filePath !== 'string' || !filePath || filePath.length > MAX_PATH_LEN) {
+    throw Error('Invalid skill file path.')
+  }
+  if (CONTROL_RE.test(filePath)) {
+    throw Error('Invalid skill file path.')
+  }
+  if (REMOTE_OR_DEVICE_RE.test(filePath)) {
+    throw Error('Remote or device paths are not allowed.')
+  }
+  const isWinAbs = process.platform === 'win32'
+    ? /^[A-Za-z]:[\\/]/.test(filePath)
+    : path.isAbsolute(filePath)
+  if (!isWinAbs) {
+    throw Error('Skill file must be an absolute local path.')
+  }
+  if (path.basename(filePath) !== 'SKILL.md') {
+    throw Error('Skill file must be named SKILL.md.')
+  }
+}
+
 function sameIdentity(a, b) {
   return (
     a.dev === b.dev &&
@@ -33,21 +54,21 @@ function sameIdentity(a, b) {
   )
 }
 
-function readWithFs(filePath, fsMod = fs) {
-  validatePath(filePath)
+function readBoundedUtf8(filePath, validate, label, fsMod = fs) {
+  validate(filePath)
 
   let beforePath
   try {
     beforePath = fsMod.lstatSync(filePath)
   } catch {
-    throw Error('Integration file is unavailable.')
+    throw Error(`${label} is unavailable.`)
   }
 
   if (beforePath.isSymbolicLink() || !beforePath.isFile()) {
-    throw Error('Integration file must be a local regular file.')
+    throw Error(`${label} must be a local regular file.`)
   }
   if (beforePath.size > MAX_BYTES) {
-    throw Error('Integration file exceeds maximum size (256 KiB).')
+    throw Error(`${label} exceeds maximum size (256 KiB).`)
   }
 
   const c = fsMod.constants || {}
@@ -60,7 +81,7 @@ function readWithFs(filePath, fsMod = fs) {
   try {
     fd = fsMod.openSync(filePath, flags)
   } catch {
-    throw Error('Integration file could not be opened safely.')
+    throw Error(`${label} could not be opened safely.`)
   }
 
   try {
@@ -68,17 +89,17 @@ function readWithFs(filePath, fsMod = fs) {
     try {
       beforeFd = fsMod.fstatSync(fd)
     } catch {
-      throw Error('Integration file is unavailable.')
+      throw Error(`${label} is unavailable.`)
     }
 
     if (!beforeFd.isFile()) {
-      throw Error('Integration file must be a local regular file.')
+      throw Error(`${label} must be a local regular file.`)
     }
     if (!sameIdentity(beforePath, beforeFd)) {
-      throw Error('Integration file changed during read.')
+      throw Error(`${label} changed during read.`)
     }
     if (beforeFd.size > MAX_BYTES) {
-      throw Error('Integration file exceeds maximum size (256 KiB).')
+      throw Error(`${label} exceeds maximum size (256 KiB).`)
     }
 
     const buf = Buffer.allocUnsafe(MAX_BYTES + 1)
@@ -88,12 +109,12 @@ function readWithFs(filePath, fsMod = fs) {
       try {
         n = fsMod.readSync(fd, buf, total, buf.length - total, null)
       } catch {
-        throw Error('Integration file could not be read.')
+        throw Error(`${label} could not be read.`)
       }
       if (n <= 0) break
       total += n
       if (total > MAX_BYTES) {
-        throw Error('Integration file exceeds maximum size (256 KiB).')
+        throw Error(`${label} exceeds maximum size (256 KiB).`)
       }
     }
 
@@ -103,7 +124,7 @@ function readWithFs(filePath, fsMod = fs) {
       afterFd = fsMod.fstatSync(fd)
       afterPath = fsMod.lstatSync(filePath)
     } catch {
-      throw Error('Integration file changed during read.')
+      throw Error(`${label} changed during read.`)
     }
 
     if (
@@ -114,17 +135,17 @@ function readWithFs(filePath, fsMod = fs) {
       !sameIdentity(beforeFd, afterFd) ||
       !sameIdentity(beforeFd, afterPath)
     ) {
-      throw Error('Integration file changed during read.')
+      throw Error(`${label} changed during read.`)
     }
 
     const slice = buf.subarray(0, total)
     if (slice.includes(0)) {
-      throw Error('Integration file must be valid UTF-8 text.')
+      throw Error(`${label} must be valid UTF-8 text.`)
     }
     try {
       return new TextDecoder('utf-8', { fatal: true }).decode(slice)
     } catch {
-      throw Error('Integration file must be valid UTF-8 text.')
+      throw Error(`${label} must be valid UTF-8 text.`)
     }
   } finally {
     try {
@@ -133,11 +154,24 @@ function readWithFs(filePath, fsMod = fs) {
   }
 }
 
+function readWithFs(filePath, fsMod = fs) {
+  return readBoundedUtf8(filePath, validatePath, 'Integration file', fsMod)
+}
+
+function readSkillWithFs(filePath, fsMod = fs) {
+  return readBoundedUtf8(filePath, validateSkillPath, 'Skill file', fsMod)
+}
+
 function readIntegrationFile(filePath) {
   return readWithFs(filePath, fs)
 }
 
+function readSkillFile(filePath) {
+  return readSkillWithFs(filePath, fs)
+}
+
 module.exports = {
   readIntegrationFile,
-  _internal: { readWithFs, MAX_BYTES },
+  readSkillFile,
+  _internal: { readWithFs, readSkillWithFs, MAX_BYTES },
 }

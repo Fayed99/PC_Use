@@ -610,7 +610,7 @@ function pluginCatalogSection(){
  return `<details id="plugin-catalog" class="panel pad advanced-panel space"${pluginCatalogOpen?' open':''}>
   <summary><span class="summary-title">${icon('plug')}<span>Plugin catalog</span></span><span class="summary-meta"><span class="tag">${catalog.length}</span><span class="chevron" aria-hidden="true">${icon('chevron-right')}</span></span></summary>
   <div class="advanced-body">
-   <div class="bar"><small>Plugins are never enabled automatically. Session-only grants require sharing to be on and clear when sharing pauses or permissions change.</small>${button('pluginPick','Install plugin…','plus','small')}</div>
+   <div class="bar"><small>Plugins are never enabled automatically. Session-only grants require sharing to be on and clear when sharing pauses or permissions change.</small><div class="buttons">${button('skillCheck','Check SKILL.md','list-checks','small')}${button('pluginPick','Install plugin…','plus','small')}</div></div>
    <div class="space">${rows}</div>
   </div>
  </details>`
@@ -1584,6 +1584,17 @@ document.addEventListener('click',async e=>{
   const plugins=[...modal.querySelectorAll('input[data-plugin-id]')].filter(el=>el.checked).map(el=>({id:el.dataset.pluginId,digest:el.dataset.pluginDigest}))
   await invoke('pluginGrant',{id,plugins})
   modal.close();await sync();notice('Plugin grants updated for this session.');return}
+ case 'skillCheck':{
+  const r=await api.invoke('skillCheck')
+  if(!r)return
+  const warnings=r.warnings.map(w=>`<li>${esc(w)}</li>`).join('')
+  const details=[['Environment',r.compatibility],['Requested tools',r.tools]].filter(([,v])=>v)
+   .map(([label,v])=>`<p><strong>${label}</strong> · <bdi>${esc(v)}</bdi></p>`).join('')
+  return show('Agent skill review',`<div class="warn">Offline check of one file. Warnings can miss risks. PC Use never runs these instructions, reads linked files or grants access during review.</div>
+   <div class="summary"><div class="rule-title"><strong><bdi>${esc(r.name)}</bdi></strong><span class="tag">${esc(r.status)}</span></div>
+   <p><bdi>${esc(r.description)}</bdi></p>${details}</div>
+   ${warnings?`<ul class="plugin-tools">${warnings}</ul>`:''}
+   <details class="summary"><summary>Preview untrusted instructions${r.truncated?' (truncated)':''}</summary><pre>${esc(r.preview)}</pre></details>`)}
  case 'pluginPick':{
   const manifest=await invoke('pluginPick')
   if(!manifest)return

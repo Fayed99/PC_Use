@@ -193,6 +193,11 @@ async function handle(e,cmd,p){
  case 'upstreamGrant':return c.upstreams.grant(p)
  case 'upstreamRemove':return c.upstreams.remove(p)
  case 'registryBrowse':return registryCatalog.browse(p)
+ case 'skillCheck':{
+  const picker=await dialog.showOpenDialog(win,{properties:['openFile'],title:'Review a local SKILL.md',filters:[{name:'Agent skill',extensions:['md']}]})
+  if(picker.canceled||picker.filePaths.length!==1)return null
+  return require('./skill-check.cjs').inspectFile(picker.filePaths[0])
+ }
  case 'integrationCheck':{
   const picker=await dialog.showOpenDialog(win,{properties:['openFile'],title:'Check integration compatibility',filters:[{name:'JSON configuration',extensions:['json']}]})
   if(picker.canceled||picker.filePaths.length!==1)return null

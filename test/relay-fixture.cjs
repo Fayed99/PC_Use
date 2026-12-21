@@ -19,6 +19,8 @@ module.exports=async function fixture(c,t){
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
  require('node:child_process').execFileSync('openssl',['req','-x509','-newkey','ec','-pkeyopt','ec_paramgen_curve:prime256v1','-nodes','-days','1','-subj','/CN='+host,'-addext','subjectAltName=DNS:'+host,'-keyout','key','-out','cert'],{cwd:dir,stdio:'ignore'})
  const cert=fs.readFileSync(path.join(dir,'cert'))
+ let desktopSocket
+ relay.once('upgrade',(_req,socket)=>{desktopSocket=socket})
  const edge=tls.createServer({cert,key:fs.readFileSync(path.join(dir,'key'))},socket=>relay.emit('connection',socket))
  edge.listen(0,'127.0.0.1')
  await once(edge,'listening')
@@ -53,5 +55,5 @@ module.exports=async function fixture(c,t){
   })
  }
  await verify(origin,service.marker,AbortSignal.timeout(5000),request)
- return {...service,fetch:request,link}
+ return {...service,fetch:request,link,waitForDisconnect:()=>once(desktopSocket,'close',{signal:AbortSignal.timeout(4000)})}
 }

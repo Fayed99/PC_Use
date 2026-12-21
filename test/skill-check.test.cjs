@@ -1,0 +1,52 @@
+'use strict'
+const {test}=require('node:test'),a=require('node:assert/strict')
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
+const {spawnSync}=require('node:child_process')
+const {inspectSkill}=require('../skill-check.cjs')
+const skill=(extra='',body='Summarize the document.')=>'---\nname: quick-notes\ndescription: >\n  Organize\n  notes.\n'+extra+'---\n'+body
+const inspect=(source,folder='quick-notes')=>inspectSkill(source,folder)
+test('plain skill, multiline description, CRLF, BOM, Unicode and folder matching',()=>{
+ const report=inspect('\ufeff'+skill('metadata:\n  author: Example\n').replaceAll('\n','\r\n'))
+ a.equal(report.status,'Format matches')
+ a.equal(report.description,'Organize notes.')
+ a.equal(report.preview,'Summarize the document.')
+ a.equal(inspect(skill().replace('quick-notes','বই'),'বই').status,'Format matches')
+ a.match(inspect(skill(),'other').warnings.join(' '),/folder/)
+})
+test('tool hints, requirements and unknown fields are advisory and never executed',()=>{
+ const report=inspect(skill('allowed-tools: Bash Read\ncompatibility: Needs git\nhooks: {foo: PRIVATE_VALUE}\n'))
+ a.equal(report.status,'Review required')
+ a.equal(report.tools,'Bash Read')
+ a.equal(report.compatibility,'Needs git')
+ a.doesNotMatch(JSON.stringify(report),/PRIVATE_VALUE/)
+ a.match(report.warnings.join(' '),/tool/i)
+ a.ok(inspect(skill('allowed-tools: [Read, Write]\n')).warnings.length)
+})
+test('rejects malformed or overly complex YAML, aliases and invalid field types without quoting contents',()=>{
+ for(const source of ['bad','---\nname: quick-notes',skill('name: duplicate\n'),skill('metadata: &a [*a]\n'),skill('license: &x text\ncompatibility: *x\n'),skill('foo: !!js/function SECRET\n'),skill('metadata: {a: [b]}\n'),skill('x: '+ '['.repeat(20)+'1'+']'.repeat(20)+'\n'),skill('x: '+ 'x'.repeat(17000)+'\n'),skill('',''),skill().replace('quick-notes','Bad'),skill().replace('quick-notes','a--b'),skill().replace('quick-notes','a'.repeat(65)),skill().replace('Organize','a'.repeat(1025)),skill('compatibility: '+ 'a'.repeat(501)+'\n')]){
+  a.throws(()=>inspect(source),err=>!err.message.includes('SECRET')&&err.message.length<160)
+ }
+})
+test('bounded preview, warnings scan beyond preview and hidden characters are neutralized',()=>{
+ const report=inspect(skill('', 'x\u202ey'+'a'.repeat(6000)+'\nhttps://example.org/'))
+ a.ok(report.truncated&&report.preview.length<=4096)
+ a.doesNotMatch(JSON.stringify(report),/\u202e/)
+ a.equal(report.status,'Review required')
+ a.ok(report.warnings.length>=2)
+})
+test('CLI prints fixed summary without disclosing text, secrets or paths',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pc-skill-'))
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+ const file=path.join(dir,'quick-notes','SKILL.md')
+ fs.mkdirSync(path.dirname(file))
+ const run=()=>spawnSync(process.execPath,['skill-check.cjs',file],{encoding:'utf8'})
+ fs.writeFileSync(file,skill('','PRIVATE_VALUE'))
+ const result=run()
+ a.equal(result.status,0)
+ a.equal(JSON.parse(result.stdout).status,'Format matches')
+ a.doesNotMatch(result.stdout+result.stderr,/PRIVATE_VALUE|quick-notes/)
+ fs.writeFileSync(file,'invalid PRIVATE_VALUE')
+ const invalid=run()
+ a.equal(invalid.status,1)
+ a.doesNotMatch(invalid.stdout+invalid.stderr,/PRIVATE_VALUE|quick-notes/)
+})

@@ -10,6 +10,10 @@ Use a separate connection for each assistant and start with a dedicated folder. 
 - [Saved skills](docs/skills.md) contain plain text in local settings. Inspect instructions for secrets and unsafe requests before sharing. Every session using the selected connection can retrieve the instructions and may retain them after revocation.
 - If access is unexpected, pause sharing, revoke the connection and inspect Activity. Stop any external tunnel separately. An operation already sent to the file helper may finish. Pausing cannot retract files or names already sent.
 
+## Activity reports
+
+Choose **Activity → Export activity** and select a new JSON file in a private folder outside shared workspaces. The export includes up to 1,000 events across all connections, regardless of the search filter. New events have independent event and request IDs so you can match decisions to requests without sharing approval keys. The report omits path fields, raw arguments and results. Names, timestamps, plugin labels, shortcut summaries and pointer coordinates can still be sensitive. Review reports before sharing. Redaction is best effort. Local activity and exports can be changed by anyone with sufficient file access.
+
 ## Recovering a file
 
 Linux uses the freedesktop home Trash on the same mount. Inspect the matching `.trashinfo` record if restoration fails. On Windows and macOS, a native Trash restore may return the file to a hidden `.folderport-*` staging directory beside the original. After an interrupted operation, pause sharing and inspect hidden recovery files before removing anything. Copy recovered data somewhere separate before restoring.

@@ -728,7 +728,7 @@ function checkpointsPanel(){
 }
 function activity(){
  const backups=state.backups||[]
- return `${backups.length?`<details class="panel pad"><summary>Undo text edits (${backups.length})</summary><p>In memory until you close PC Use. Restore the most recent edit first.</p>${backups.map(b=>`<div class="row"><div><h3>${esc(b.workspace)} / ${esc(b.path)}</h3><small>${esc(b.client)} · ${stamp(b.time)}</small></div>${button('undoText','Undo','','small',b.key)}</div>`).join('')}</details>`:''}${checkpointsPanel()}<label class="field">Search activity<input type="search" id="activityFilter" placeholder="Connection, path, shortcut or outcome" value="${esc(filterText)}"></label><small class="activity-hint">Agent input shows requested clicks and shortcuts. Typed text stays hidden. The latest 1,000 events are kept.</small><div id="matches">${history(1000,filterText)}</div>`
+ return `${backups.length?`<details class="panel pad"><summary>Undo text edits (${backups.length})</summary><p>In memory until you close PC Use. Restore the most recent edit first.</p>${backups.map(b=>`<div class="row"><div><h3>${esc(b.workspace)} / ${esc(b.path)}</h3><small>${esc(b.client)} · ${stamp(b.time)}</small></div>${button('undoText','Undo','','small',b.key)}</div>`).join('')}</details>`:''}${checkpointsPanel()}<label class="field">Search activity<input type="search" id="activityFilter" placeholder="Connection, path, shortcut or outcome" value="${esc(filterText)}"></label><small class="activity-hint">Agent input shows requested clicks and shortcuts. Typed text stays hidden. The latest 1,000 events are kept.</small><div class="bar">${button('exportAudit','Export activity','download','small')}<small>All events as JSON. Includes names and input summaries. File paths are omitted.</small></div><div id="matches">${history(1000,filterText)}</div>`
 }
 document.addEventListener('input',e=>{
  if(e.target.id!=='activityFilter')return
@@ -1758,6 +1758,7 @@ document.addEventListener('click',async e=>{
   const [client,key]=id.split(':')
   await invoke('stopSchedule',{id:client,key});draw();return
  }
+ case 'exportAudit':if(await api.invoke('exportAudit'))notice('Activity report saved.');return
  case 'undoText':return show('Undo this edit?','<p>This restores the previous text only if the current file still matches the edit.</p>','Restore text','restoreText',id)
  case 'restoreText':await invoke('restore');modal.close();await sync();return
  case 'checkpointCapture':{

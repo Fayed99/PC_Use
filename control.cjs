@@ -71,9 +71,16 @@ class Control{
  this.notify=notify;this.trash=trash;this.paused=true;this.queue=new Map();this.done=new Map()
  for(const client of this.data.clients)syncInputReview(client)
  // An interrupted dispatch may have reached the OS before the app exited.
+ const resolved=new Set()
  for(const entry of this.data.log){
   cleanAudit(entry)
-  if(!entry.inputDetail)continue
+  if(!entry.inputDetail){
+   if(entry.requestId){
+    if(entry.outcome!=='Pending')resolved.add(entry.requestId)
+    else if(!resolved.has(entry.requestId))entry.outcome='Cancelled'
+   }
+   continue
+  }
   if(entry.outcome==='Started')entry.outcome='Outcome unknown'
   if(entry.outcome==='Pending')entry.outcome='Cancelled'
  }
@@ -126,6 +133,7 @@ class Control{
   }
  }
  if(old){Object.assign(old,next);delete old.inputReview}else this.data.clients.push(next)
+  this.ownerEvent(old?'Permissions updated':'Connection created',next.name)
   this.notify();return next
  }
  reviewInput({id,restore}={}){
@@ -179,10 +187,18 @@ class Control{
  this.epoch++
  for(const c of this.data.clients)if(c.rules[id]){delete c.rules[id];syncInputReview(c);this.clear(c.id)}
  this.notify()}
- revoke(id){this.clear(id);this.workflows.remove(j=>j.id===id);this.data.clients=this.data.clients.filter(c=>c.id!==id);this.notify()}
+ ownerEvent(outcome,client='Owner'){
+  this.log({client,workspace:'All',op:'Access',args:{}},outcome,false)
+ }
+ revoke(id){const name=this.client(id).name;this.clear(id);this.workflows.remove(j=>j.id===id);this.data.clients=this.data.clients.filter(c=>c.id!==id);this.ownerEvent('Connection revoked',name);this.notify()}
  pause(value){
  if(typeof value!=='boolean')throw Error('Sharing state must be a boolean.')
- this.paused=value;if(value)this.clear();this.notify()}
+ const changed=this.paused!==value
+ this.paused=value
+ if(value)this.clear()
+ if(changed)this.ownerEvent(value?'Sharing paused':'Sharing resumed')
+ this.notify()
+ }
  limits(){return normalizeLimits(this.data.limits)}
  setLimits(next){this.data.limits=normalizeLimits(next);this.notify();return this.data.limits}
  client(id){const c=this.data.clients.find(c=>c.id===id);if(!c)throw Error('Access revoked');return c}
@@ -195,7 +211,9 @@ class Control{
  log(r,outcome,notify=true){
  if(r.completedDuringChange)outcome='Completed during policy change'
  const inputDetail=r.inputDetail
- const entry={time:Date.now(),client:r.client,workspace:r.workspace,path:inputDetail?'.':r.args.path||r.args.cwd||'.',op:r.op,outcome}
+ // Correlation identifiers are independent of approval keys and authentication grants.
+ r.requestId??=randomUUID()
+ const entry={eventId:randomUUID(),requestId:r.requestId,time:Date.now(),client:r.client,workspace:r.workspace,path:inputDetail?'.':r.args.path||r.args.cwd||'.',op:r.op,outcome}
  if(r.plugin)entry.plugin={id:r.plugin.id,tool:r.plugin.tool}
  if(inputDetail){
   // A single row follows this request through approval and dispatch.
@@ -254,6 +272,7 @@ class Control{
   const client=this.client(id)
   if(![0,15,60,480].includes(minutes))throw Error('Invalid duration')
   client.expiresAt=minutes?Date.now()+minutes*60000:undefined
+  this.ownerEvent(minutes?'Limited to '+minutes+' min':'Time limit removed',client.name)
   this.notify()
  }
  shareDevices(id,fleet){

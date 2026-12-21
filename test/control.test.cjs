@@ -116,8 +116,9 @@ test('content search combines grants, policy edits cancel requests and activity 
  await grant(id,'off')
  await assert.rejects(c.decide(next.pending,true),/cancelled/)
  await assert.rejects(ask(),/Permission denied/)
- assert.deepEqual(c.data.log.map(e=>e.outcome),['Blocked','Cancelled','Pending','Approved','Pending','Allowed'])
- assert.ok(c.data.log.every(e=>e.workspace==='Papers'&&e.client==='Research'&&e.op==='search'&&e.path==='.'))
+ const requests=c.data.log.filter(e=>e.op!=='Access')
+ assert.deepEqual(requests.map(e=>e.outcome),['Blocked','Cancelled','Pending','Approved','Pending','Allowed'])
+ assert.ok(requests.every(e=>e.workspace==='Papers'&&e.client==='Research'&&e.op==='search'&&e.path==='.'))
  assert.ok(!JSON.stringify(c.data.log).includes('private phrase'))
 })
 test('write-only versions disclose no text; pause clears uncollected results and queued edits',async t=>{

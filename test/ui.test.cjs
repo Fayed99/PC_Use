@@ -528,3 +528,19 @@ test('activeInput displays visible indicator in header and overview while active
  await tick()
  a.equal(document.querySelector('header #active-input-indicator'),null)
 })
+
+test('Activity exports only by owner action and does not pass a renderer path',async()=>{
+ const {window}=parseHTML(fs.readFileSync('ui/index.html','utf8')),document=window.document
+ const state={folders:[],clients:[],paused:true,log:[],pending:[],local:'http://127.0.0.1:47663',volumes:[]}
+ const calls=[]
+ const api={async invoke(cmd,p){if(cmd==='exportAudit'){calls.push(p);return false}return structuredClone(state)},onChange(){}}
+ const tick=()=>new Promise(r=>setImmediate(r))
+ vm.runInContext(fs.readFileSync('ui/app.js','utf8'),vm.createContext({document,window,api,setTimeout,clearTimeout,structuredClone,console,navigator:{},Intl,URL}))
+ await tick()
+ document.querySelector('aside [data-id=history]').click()
+ await tick()
+ a.equal(calls.length,0)
+ document.querySelector('[data-act=exportAudit]').click()
+ await tick()
+ a.deepEqual(calls,[undefined])
+})

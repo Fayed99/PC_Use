@@ -1,0 +1,31 @@
+const {test}=require('node:test')
+const a=require('node:assert/strict')
+const {Control}=require('../control.cjs')
+const uuid=/^[a-f0-9-]{36}$/
+test('activity links decisions without exposing approval keys or channel identifiers',async()=>{
+ const c=new Control()
+ c.data.clients.push({id:'a',name:'Writer',rules:{}})
+ c.upstreams.allowed=()=>({tools:new Map([['sample',[]]])})
+ const request=()=>c.upstreams.request('a','private-channel',{server:'fixture',tool:'sample'}).pending
+ const first=request()
+ await c.decide(first,false)
+ const second=request()
+ const [pending,denied,original]=c.data.log
+ a.match(denied.requestId,uuid)
+ a.equal(denied.requestId,original.requestId)
+ a.notEqual(pending.requestId,denied.requestId)
+ a.notEqual(denied.eventId,original.eventId)
+ for(const row of c.data.log)a.match(row.eventId,uuid)
+ for(const key of [first,second,'private-channel'])a.ok(!JSON.stringify(c.data.log).includes(key))
+ const restored=new Control(structuredClone(c.data))
+ a.deepEqual(restored.data.log.map(e=>e.outcome),['Cancelled','Denied','Pending'])
+})
+test('owner security changes are recorded without private parameters',()=>{
+ const c=new Control()
+ c.data.clients.push({id:'a',name:'Writer',rules:{}})
+ c.pause(false)
+ c.limitAccess('a',15)
+ c.pause(true)
+ c.revoke('a')
+ a.deepEqual(c.data.log.map(e=>e.outcome),['Connection revoked','Sharing paused','Limited to 15 min','Sharing resumed'])
+})

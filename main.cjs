@@ -141,6 +141,14 @@ async function handle(e,cmd,p){
  if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Desktop access only')
  switch(cmd){
  case 'state':return state()
+ case 'exportAudit':{
+  const picker=await dialog.showSaveDialog(win,{title:'Save activity report to a private folder',defaultPath:'pc-use-activity-'+Date.now()+'.json',filters:[{name:'JSON report',extensions:['json']}]})
+  if(picker.canceled||!picker.filePath)return false
+  await require('./audit-export.cjs').writeAudit(picker.filePath,c.data.log)
+  c.ownerEvent('Activity exported')
+  notify()
+  return true
+ }
  case 'refreshCapabilities':{
   const caps=await refreshCapabilities({electron:require('electron'),binDir:binDir()})
   changed()

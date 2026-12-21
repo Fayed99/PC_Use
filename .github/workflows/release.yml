@@ -82,6 +82,15 @@ jobs:
       - name: Test packaged desktop on macOS
         if: runner.os == 'macOS'
         run: FP_PACKED="$PWD/dist/mac-arm64/PC Use.app/Contents/MacOS/PC Use" node --test test/desktop.cjs
+      - name: Name the macOS archive before merging with extension archives
+        if: runner.os == 'macOS'
+        run: mv -- dist/*.zip dist/PC-Use-mac-arm64.zip
+      - name: Build browser extensions
+        if: runner.os == 'Linux'
+        run: |
+          npm run extension
+          cp dist/browser-extension/chromium.zip dist/PC-Use-Chromium.zip
+          cp dist/browser-extension/firefox.zip dist/PC-Use-Firefox.zip
       - uses: actions/upload-artifact@v4
         with:
           name: pc-use-${{ matrix.target }}
@@ -116,7 +125,9 @@ jobs:
           mv -- *.pacman pc-use-x86_64.pacman
           mv -- *.exe PC-Use-Setup-x64.exe
           mv -- *.dmg PC-Use-mac-arm64.dmg
-          mv -- *.zip PC-Use-mac-arm64.zip
+          test -s PC-Use-mac-arm64.zip
+          test -s PC-Use-Chromium.zip
+          test -s PC-Use-Firefox.zip
           files=(*.AppImage *.deb *.pacman *.exe *.dmg *.zip)
           sha256sum "${files[@]}" > SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" "${files[@]}" SHA256SUMS.txt \

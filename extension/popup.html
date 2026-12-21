@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>PC Use Tab Share</title>
+ <link rel="stylesheet" href="popup.css">
+ <script src="popup.js" defer></script>
+</head>
+<body>
+ <main class="card">
+  <header class="head">
+   <h1>PC Use</h1>
+   <span id="status-badge" class="badge">Not sharing</span>
+  </header>
+
+  <section class="box" aria-label="Current tab">
+   <span class="label">Active tab origin</span>
+   <strong id="tab-origin">Checking active tab…</strong>
+  </section>
+
+  <section id="status-box" class="box" hidden>
+   <span class="label">Shared tab</span>
+   <p id="status-detail" role="status"></p>
+  </section>
+
+  <section id="disclosure" class="notice" aria-label="Sharing disclosure">
+   Sharing lets one connection use its enabled permissions on this logged-in site, including forms, screenshots and file transfers. Sharing expires within one hour and stops on navigation to another origin. Only share sites you trust.
+  </section>
+
+  <form id="share-form" novalidate>
+   <label class="field" for="code">
+    One-time code from PC Use
+    <input id="code" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="Paste one-time code" required>
+   </label>
+   <p id="error" class="error" role="alert"></p>
+   <div class="actions">
+    <button id="share-btn" type="submit" class="primary" disabled>Share this tab</button>
+    <button id="stop-btn" type="button" class="danger" disabled>Stop sharing</button>
+   </div>
+  </form>
+ </main>
+</body>
+</html>

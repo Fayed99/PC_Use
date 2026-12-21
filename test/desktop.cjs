@@ -436,6 +436,10 @@ test('Electron, picker, two live MCP connections, approvals, pause, revoke and r
  const editor=await save()
  await click('pause')
  await page.getByText('Sharing enabled',{exact:false}).first().waitFor()
+ await click('shareTab')
+ await click('issueTab')
+ a.match(await page.locator('#tabCode').innerText(),/^[a-f0-9-]{36}\.[A-Za-z0-9_-]{43}$/)
+ await click('close')
  const connect=async requestInit=>{
   const c=new Client({name:'Desktop test',version:'1'})
   clients.push(c)

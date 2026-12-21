@@ -26,7 +26,7 @@ const actions={
  metadata:['file-text','File details','Inspect file metadata without returning contents.'],
  duplicates:['copy','Find duplicates','Compare file contents recursively and return matching paths.'],
  terminal_start:['terminal','Terminal sessions','Start programs and send input. The assistant can read output and cancel its own sessions.'],
- browser:['globe','Browser automation','Control a separate browser window, including localhost.'],
+ browser:['globe','Browser automation','Use an isolated window or a tab you explicitly share through the PC Use extension.'],
  browse:['folder-open','Browse','List file names, folders and basic details.'],
  search:['search','Search','Find files by name or, with Read, by content.'],
  read:['eye','Read text','View UTF-8 text and source files.'],
@@ -266,7 +266,7 @@ function editor(){
   <small>${esc(hint)}</small>
  <div class="setup"><label class="field" for="name">Connection name<span class="name-input">${icon('plug')}<input type="text" maxlength="64" id="name" value="${esc(draft.name)}" placeholder="e.g. Claude" required></span></label>
  <div class="field">Access scope${scope}</div></div>${locations}</section>
- <section class="panel permissions"><div class="bar"><h2>${current&&!whole?'Permissions for '+esc(selection()?.name):'File permissions'}</h2><div class="buttons">${button('readonly','Read only','eye','small')}${button('readwrite','Read & write','file-pen-line','small')}${button('browseronly','Browser only','globe','small')}${button('full','Full access','terminal','small')}${button('reset','Turn all off','lock-keyhole','small')}</div></div><div class="pad-hint preset-hint"><small><strong>Browser only</strong> clears prior draft permissions across all folders and sets only Browser automation to Ask (isolated PC Use browser windows only; no OS mouse or keyboard input). Nothing changes until you review and save.</small></div>${noRuleYet?'<div class="pad-hint"><small>All permissions are currently off. Click <strong>Read only</strong>, <strong>Read &amp; write</strong>, <strong>Browser only</strong>, or <strong>Full access</strong> above — or toggle individual rows below.</small></div>':''}${rows}</section>
+ <section class="panel permissions"><div class="bar"><h2>${current&&!whole?'Permissions for '+esc(selection()?.name):'File permissions'}</h2><div class="buttons">${button('readonly','Read only','eye','small')}${button('readwrite','Read & write','file-pen-line','small')}${button('browseronly','Browser only','globe','small')}${button('full','Full access','terminal','small')}${button('reset','Turn all off','lock-keyhole','small')}</div></div><div class="pad-hint preset-hint"><small><strong>Browser only</strong> clears prior draft permissions across all folders and sets only Browser automation to Ask (isolated by default, with optional tab sharing and no OS mouse or keyboard input). Nothing changes until you review and save.</small></div>${noRuleYet?'<div class="pad-hint"><small>All permissions are currently off. Click <strong>Read only</strong>, <strong>Read &amp; write</strong>, <strong>Browser only</strong>, or <strong>Full access</strong> above — or toggle individual rows below.</small></div>':''}${rows}</section>
  ${inputScopeCard()}
  ${limitsCard()}
  <div class="actions"><div id="counts" role="status" aria-label="Current permissions">${counts()}</div>${button('review','Review access','arrow-right','primary')}</div>`
@@ -330,6 +330,14 @@ function clients(){
   (state.clients.length?state.clients.map(c=>`<section class="panel pad connection"><div class="bar"><div class="item-title"><span class="item-icon">${icon('plug')}</span><div><h2>${esc(c.name)}</h2><small>${c.last?'Last request '+stamp(c.last):'No authenticated requests yet'}</small></div></div><div class="buttons"><span class="tag ${hasAccess(c)&&c.whole?'ask':''}">${!hasAccess(c)?'No file access':c.whole?'Whole computer':'Selected folders'}</span>${button('edit','Edit access','sliders-horizontal','small',c.id)}</div></div>${inputReviewWarning(c)}<div class="connection-rules">${summary(c)||'<p>No folders assigned</p>'}</div>${trustPanel(c)}<div class="connection-footer">${options(c)}${button('duration',c.expiresAt?'Expires '+stamp(c.expiresAt):'Set time limit','clock-3','small',c.id)}${button('revoke','Revoke','unplug','danger text small',c.id)}</div></section>`).join(''):empty('plug','No connections yet','Create a connection to choose folders and set file permissions.'))
 }
 const canQuickRead=c=>!c.whole&&!c.inputReview&&!hasAccess(c)&&Object.keys(c.rules).length>0
+function browserFolders(c){
+ return (c.whole?c.volumes:state.folders).filter(w=>['ask','allow'].includes(c.rules[w.id]?.browser))
+}
+function tabControls(c){
+ const active=state.sharedTabs?.find(t=>t.id===c.id)
+ if(active)return '<small>'+esc(active.origin)+' · Until '+stamp(active.expiresAt)+'</small>'+button('stopTab','Stop tab sharing','x','danger small',c.id)
+ return browserFolders(c).length?button('shareTab','Share browser tab','globe','small',c.id):''
+}
 function options(c){
  if(!hasAccess(c)&&c.inputReview)return '<p>No file access. Review desktop input above before changing this connection.</p>'
  if(!hasAccess(c)&&c.whole)return `<div class="warn">No file access. Review the whole-computer scope before granting access.${button('edit','Edit access','sliders-horizontal','primary small',c.id)}</div>`
@@ -341,7 +349,7 @@ function options(c){
   ${configured?button('pair','Get pairing code','link-2','primary',c.id):''}
   ${button('chooseProvider','Permanent setup','link-2',configured?'':'primary',c.id)}
   ${button('web',ready?'Get temporary code':'Temporary setup','globe','',c.id)}
-  ${button('local','Local setup','key-round','',c.id)}
+  ${button('local','Local setup','key-round','',c.id)}${tabControls(c)}
  </div>
  <small class="routeHint">Use a stable URL for remote access, a temporary Cloudflare link for a quick test, or a local key for apps on this computer.</small>`
 }
@@ -998,6 +1006,8 @@ async function sync(full=true){
  const next=await api.invoke('state')
  const initial=!state
  state=next
+ const code=modal.querySelector('#tabCode')
+ if(code&&(state.paused||state.sharedTabs?.some(t=>t.id===code.dataset.owner)))modal.close()
  if(initial){savedScope();hydrateSetupPreferences();page='overview'}
  else{
   if(!originDirty)originDraft=permanent()&&(state.connectionMethod||'relay')===permMethod?state.origin:''
@@ -1340,6 +1350,21 @@ document.addEventListener('click',async e=>{
  case 'removeNow':await invoke('remove');if(draft.rules[id])reset();modal.close();await sync();return
  case 'revoke':return show('Revoke this connection?','<p>This stops future access and cancels pending requests. Other connections keep their permissions.</p>','Revoke access','revokeNow',id)
  case 'revokeNow':await invoke('revoke');if(draft.id===id)reset();modal.close();await sync();return
+ case 'shareTab':{
+  if(state.paused)throw Error('Resume sharing before pairing a tab.')
+  const client=state.clients.find(c=>c.id===id)
+  const options=browserFolders(client).map(w=>`<option value="${esc(w.id)}">${esc(w.name||w.root)} · ${client.rules[w.id].browser==='allow'||state.trust?.[id]?.tools.some(([folder,op])=>folder===w.id&&op==='browser')?'Automatic':'Ask each time'}</option>`).join('')
+  return show('Share a tab with '+client.name,`<label>Workspace and browser permission<select id="tabWorkspace">${options}</select></label><p>The PC Use extension gives this connection access to a logged-in site, including forms, screenshots and file transfers. Automatic access allows actions without prompts. Sharing continues in the background for up to an hour and stops when the tab changes origin.</p>`,'Get tab code','issueTab',id)
+ }
+ case 'issueTab':{
+  const {code,expiresAt}=await invoke('issueTab',{id,workspace:$('#tabWorkspace').value})
+  show('Pair one browser tab',`<p>Open the PC Use extension on the tab you want to share. Check the site and paste this single-use code within two minutes. Never send it to an assistant.</p>${copyField('tabCode','code',code)}`)
+  const field=$('#tabCode')
+  field.dataset.owner=id
+  setTimeout(()=>{if(field.isConnected)field.parentElement.textContent='Code expired.'},Math.max(0,expiresAt-Date.now()))
+  return
+ }
+ case 'stopTab':await invoke('stopTab');await sync();return
  case 'pause':await invoke('pause',!state.paused);await sync(false);return
  case 'editLimits':editingLimits=true;draw();return
  case 'cancelLimits':editingLimits=false;draw();return

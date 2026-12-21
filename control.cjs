@@ -118,6 +118,7 @@ class Control{
    this.log({client:grant.name,workspace:'Selected tools',op:'Trusted session',args:{}},'Ended',false)
   }
   const matches=r=>(!id||r.id===id)&&(!channel||r.channel===channel||r.channel?.startsWith(channel+':'))
+ this.tabBridge?.clear(id,channel)
  this.tasks.clear(matches)
  this.automations.clear(matches)
  for(const [key,s] of this.snapshots)if(matches(s))this.snapshots.delete(key)
@@ -246,6 +247,11 @@ class Control{
  if(permissions.some(p=>!['ask','allow'].includes(p)))throw Error('Permission denied')
  if(r.op==='input')authorizeInput(client,r)
  r.w=w
+ if(r.op==="browser"&&r.args.target!=="shared"&&(["upload","download"].includes(r.args.action)||r.args.data!==undefined||r.args.filename!==undefined))throw Error("File transfers require a shared tab.")
+ if(r.op==='browser'&&r.args.target==='shared'){
+  if(!this.tabBridge)throw Error('Browser extension bridge unavailable.')
+  if(r.args.action!=='list')this.tabBridge.check(r)
+ }
  if(terminalOps.includes(r.op)){
   if(!['terminal_start','terminal_list'].includes(r.op))this.tasks.get(r)
   return ['terminal_start','terminal_input'].includes(r.op)&&permissions.includes('ask')
@@ -271,6 +277,10 @@ class Control{
  const preview=op==='bulk_files'?await this.bulk(r,true):await helper(r.w,helperArgs)
  if(r.cancelled)throw Error('Permissions changed')
  if(this.queue.size>=20)throw Error('Approval queue full')
+ if(op==='browser'&&r.args.target==='shared'){
+  const {data,value,...safe}=r.args
+  r.upload={...safe,origin:r.sharedOrigin,...(value===undefined?{}:{characters:value.length}),...(data===undefined?{}:{bytes:Buffer.byteLength(data,'base64')})}
+ }
  if(op==='upload_binary')r.upload={bytes:preview.bytes,sha256:preview.sha256}
  r.parent=preview.parent
  if(preview.version)r.pin=preview.version
@@ -349,6 +359,7 @@ class Control{
   return {baseline:!prev,count:entries.length,changes}
  }
  async browseWeb(r){
+  if(r.args.target==='shared')return this.tabBridge.run(r)
   if(!this.browser){
    this.browser=new (require('./browser.cjs').Browser)()
    this.browserOwners=new Map()

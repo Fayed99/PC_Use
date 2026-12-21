@@ -29,7 +29,7 @@ const tools={
  bulk_files:['Approve up to 32 copies, moves or renames together in one workspace. Stops at first error. Completed changes remain.',{...scope,items:z.array(z.discriminatedUnion('op',[z.object({op:z.enum(['copy_file','move_file']),path:short,destination:short}),z.object({op:z.literal('rename_file'),path:short,newName:z.string().min(1).max(255)})])).min(1).max(32)}],
  metadata:['Inspect file metadata without reading contents.',file],
  duplicates:['Group duplicate files in a folder by content, within scan limits.',file],
- browser:['Use a visible isolated browser. Call list to find tab IDs.',{...scope,action:z.enum(['list','open','close','navigate','screenshot','inspect','click','fill','submit','console','network']),tab:short.optional(),url:short.optional(),selector:short.optional(),value:z.string().max(8192).optional()}],
+ browser:['Use isolated browsing by default. With target shared, list shows only an owner-approved tab. Pass that tab ID and target shared for inspect, click, fill, submit, network, screenshot, same-site navigate, upload (selector, filename, base64 data) or download (link selector). Transfers up to 4 MiB.',{...scope,target:z.enum(['isolated','shared']).optional(),filename:short.optional(),data:z.string().max(5592408).optional(),action:z.enum(['upload','download','list','open','close','navigate','screenshot','inspect','click','fill','submit','console','network']),tab:short.optional(),url:short.optional(),selector:short.optional(),value:z.string().max(8192).optional()}],
  terminal_start:['Start a background shell command with piped stdin and output. For multiple commands, start a shell such as sh. Default lifetime one hour.',{...scope,command:z.string().min(1).max(8192),cwd:short.optional(),shell:z.enum(['sh','bash','zsh','cmd','powershell']).optional(),sandbox:z.boolean().optional(),env:z.record(z.string().regex(/^[a-zA-Z_][a-zA-Z_0-9]{0,63}$/),z.string().max(2048)).refine(v=>Object.keys(v).length<=32).optional(),timeoutMs:z.number().int().min(1000).max(86400000).optional()}],
  terminal_input:['Send exact stdin. Include newline to submit a line.',{...session,input:z.string().max(8192),eof:z.boolean().optional()}],
  terminal_list:['List terminals for this connection and workspace.',scope],
@@ -54,7 +54,7 @@ const tools={
 const writeOps=['input','schedule','schedule_cancel','compress_zip','extract_zip','upload_binary','developer','desktop','bulk_files','browser','terminal_start','terminal_input','terminal_cancel','write','modify','create','delete','copy_file','move_file','rename_file','execute_command']
 const destructiveOps=['input','schedule','schedule_cancel','compress_zip','extract_zip','upload_binary','developer','desktop','bulk_files','browser','terminal_start','terminal_input','terminal_cancel','write','modify','delete','move_file','rename_file','execute_command']
 function formatToolResult(name,out){
- if((name==='read_image'||name==='approval_result')&&out&&typeof out.base64==='string'&&typeof out.mimeType==='string'&&out.mimeType.startsWith('image/')&&out.mimeType!=='image/svg+xml'){
+ if((name==='browser'||name==='read_image'||name==='approval_result')&&out&&typeof out.base64==='string'&&typeof out.mimeType==='string'&&out.mimeType.startsWith('image/')&&out.mimeType!=='image/svg+xml'){
   return {content:[{type:'image',data:out.base64,mimeType:out.mimeType},{type:'text',text:JSON.stringify({mimeType:out.mimeType,size:out.size})}],isError:false}
  }
  return {content:[{type:'text',text:JSON.stringify(out)}],isError:!!out?.error}

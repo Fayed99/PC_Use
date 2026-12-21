@@ -83,6 +83,17 @@ Inspect Git changes, start a development server, follow its terminal output and 
 
 > “Start the app, open the sign-in page and try submitting an empty form. Show me the validation message and any failed network requests.”
 
+### 🧩 Let an agent work in a tab where you’re already signed in
+
+Ask your agent to open a report, download its CSV and summarize it while you work in another tab. PC Use keeps its isolated browser as the default. To share one signed-in tab, use the optional extension on the same computer as PC Use.
+
+1. Run `npm run extension` after installing project dependencies. In Chrome, Chromium, Brave or Edge, open the extensions manager, enable **Developer mode**, choose **Load unpacked** and select `dist/browser-extension/chromium`. For Firefox testing, open `about:debugging#/runtime/this-firefox` and temporarily load `dist/browser-extension/firefox/manifest.json`. Firefox removes temporary extensions on restart. If using a release ZIP, extract it first.
+2. Under **Connections → Edit access**, set **Browser automation** to **Ask every time** and save. Resume sharing. Choose **Share browser tab**, select the workspace and get a two-minute code.
+3. On the intended tab, open the extension, verify the displayed site, paste the code and choose **Share this tab**. Keep the code out of chat.
+4. Ask the agent to use the `browser` tool with `target: "shared"` and `action: "list"`, then pass the returned `tab` and the same target and workspace on each action.
+
+**The connection can act as you on that site.** Forms, screenshots and files can expose private data. Automatic or trusted access can skip prompts. Keep desktop input, screen capture and shell access off for a browser-only assistant. Click **Stop tab sharing** in PC Use or stop from the extension. Sharing ends within an hour, when the tab closes or changes origin, or when you pause PC Use. [Limits and supported actions](docs/feature-preview.md#shared-browser-tabs).
+
 ### 🗂️ Turn a messy drive into an organized workspace
 
 Find duplicates by content, search notes by meaning, extract document text, compare folder scans and move files in batches. Preview proposed text changes and undo recent supported edits while PC Use stays open.

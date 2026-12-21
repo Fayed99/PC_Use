@@ -6,6 +6,7 @@ const {detectCapabilities,refreshCapabilities}=require('./capabilities.cjs')
 const {registerEmergency,stopSharing,dispatchInput}=require('./emergency.cjs')
 const {createAppAccess,routeInput}=require('./app-access.cjs')
 let appAccess,activeInput=null,emergency
+const {startTabBridge}=require('./tab-bridge.cjs')
 let win,c,service,config,status='',volumes=[],timer,tunnel,updateInfo={current:require('./package.json').version,available:false}
 function binDir(){
  const platform=({darwin:'mac',win32:'win'})[process.platform]||process.platform
@@ -124,7 +125,7 @@ const checks=new WeakMap()
    w.available=await checks.get(w)
   })
  ])
-  return {...c.data,activeInput,emergencyShortcut:emergency?.label??null,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
+  return {...c.data,sharedTabs:c.tabBridge?.status()||[],activeInput,emergencyShortcut:emergency?.label??null,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
 }
 async function handle(e,cmd,p){
  if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Desktop access only')
@@ -175,6 +176,10 @@ async function handle(e,cmd,p){
   const saved=await c.save(p,roots)
   if(status&&service)throw Error(status)
   return saved}
+ case 'issueTab':
+  if(!c.tabBridge)throw Error('Tab sharing needs local port 47664. Close any other PC Use instance and restart.')
+  return c.tabBridge.issue(p.id,p.workspace)
+ case 'stopTab':c.tabBridge?.clear(p);break
  case 'pause':if(!p&&(!service||status))throw Error('Start the server before sharing.');c.pause(p);break
  case 'limits':c.setLimits(p);break
  case 'checkUpdate':return checkUpdate()
@@ -232,6 +237,8 @@ else{
  const data=fs.existsSync(filename)?JSON.parse(fs.readFileSync(filename,'utf8')):undefined
   c=new Control(data,notify,process.platform==='linux'?undefined:p=>shell.trashItem(p));config=filename
   c.expire()
+  try{c.tabBridge=await startTabBridge(c,app.commandLine.hasSwitch('ephemeral-port')?0:47664)}
+  catch(err){console.warn('Browser tab sharing unavailable',err.code)}
   appAccess=createAppAccess(binDir())
   c.desktopInput=async r=>{
    activeInput={client:r.client,app:r.inputTarget?.name||(r.inputApps?'Selected apps':'Desktop')}
@@ -262,5 +269,5 @@ else{
  if(!app.commandLine.hasSwitch('ephemeral-port'))setTimeout(()=>checkUpdate().catch(()=>{}),5000).unref()
  }).catch(e=>{dialog.showErrorBox('PC Use could not start',e.message);app.quit()})
  app.on('window-all-closed',()=>app.quit())
- app.on('before-quit',()=>{emergency?.dispose();c?.clear();tunnel?.stop();service?.close()})
+ app.on('before-quit',()=>{emergency?.dispose();c?.clear();c?.tabBridge?.close();tunnel?.stop();service?.close()})
 }

@@ -31,7 +31,7 @@ Call `workspaces` first. Use the returned workspace ID and a relative path. A do
 | Change multiple files | `bulk_files` supports 1–32 copies, moves or renames in one workspace and checks each permission. Review the full list. Operations run in order and stop on failure. Completed steps remain. |
 | Transfer and archive | `upload_binary` creates new files up to 4 MiB or the configured binary limit, whichever is lower. Downloads use `read_binary` with offsets. `compress_zip` and `extract_zip` create new destinations with a default limit of 10,000 entries and 256 MiB of uncompressed data. |
 | Recover an edit | In **Activity → Undo text edits**, restore a previous text version. Up to 100 write or modify operations fit in a 32 MiB combined before-and-after budget. Older entries are evicted and oversized edits are skipped. Closing the app loses history. Current text must match the edited version. This does not back up terminal changes, deletions, archives or bulk moves. |
-| Browse | `browser` manages separate visible Electron windows per grant and workspace. Actions include list, open, navigate, inspect, click, fill, submit, screenshot, network, console and close. HTTP and HTTPS including localhost are supported. Downloads and web permissions are denied. Browser data is isolated from your ordinary browser. |
+| Browse | `browser` manages separate visible Electron windows per grant and workspace. Actions include list, open, navigate, inspect, click, fill, submit, screenshot, network, console and close. HTTP and HTTPS including localhost are supported. Downloads and web permissions are denied. This default session is isolated. See [shared browser tabs](#shared-browser-tabs) for optional signed-in access. |
 | Desktop | `desktop` supports monitors, screenshot, ocr, clipboard_read and clipboard_write. OCR needs Tesseract. Screen capture depends on system permissions and the Wayland portal. `input` uses Linux utilities such as xdotool on X11, wtype and ydotool on Wayland, and hyprctl or swaymsg for supported compositors. Launch aliases include browser, terminal, files, editor, calculator and settings. Desktop input and screen access use independent permissions. |
 | Monitor | **System & tasks** displays CPU, RAM, disk, battery, GPU names and uptime where available. **Activity** filters by connection, workspace, path, action and result. |
 
@@ -54,8 +54,25 @@ After `npm ci` and `npm run build` on the host, use `node headless.cjs /absolute
 
 - Terminal output is cursor-based. Full PTY emulation, push streaming and persistence across restarts remain open.
 - File uploads are bounded. Resumable transfers, general recursive copy, durable version storage and transaction-wide rollback remain open.
-- Continuous screen recording and streaming, existing browser profile access, browser file transfer and native Windows or macOS input remain open.
+- Continuous screen recording and streaming, whole-profile browsing, unrestricted browser file transfer and native Windows or macOS input remain open.
 - Developer commands cover common CLI tasks. Full database, service, package, GitHub and container administration, a dedicated API client and continuous GPU telemetry remain open.
 - Connectivity still uses local MCP, temporary Cloudflare tunnels or an owner-managed permanent HTTPS origin. There is no hosted device relay, automatic reconnection across devices, mobile app, device switching or device-to-device transfer.
 - The app does not yet include a plugin SDK, marketplace, MCP aggregation, a visual tool builder, skills manager, webhook service, separate public developer API, unattended startup or automatic installation of updates.
 - System-wide resource quotas, universal secret filtering, durable audit export, a standalone notification center and native-device dashboards remain open.
+
+## Shared browser tabs
+
+The optional extension shares one HTTP(S) tab per profile and one per saved connection. It needs no permanent website permissions. A browser worker restart or loss of the local connection ends access. Pair again manually. Internal browser pages and private tabs are unsupported.
+
+Use the same workspace and `target: "shared"` for every request. Start with `action: "list"` to get an opaque tab identifier. Add `tab` for subsequent requests.
+
+| Action | Behavior |
+| --- | --- |
+| `inspect`, `network` | Read top-level page text and controls or resource timing entries with query strings and fragments removed. No console, headers or bodies. |
+| `click`, `fill`, `submit` | Supply a CSS `selector` and, for fill, a `value`. These actions can change account data. |
+| `navigate` | Supply an absolute `url` with the same scheme, host and port. |
+| `screenshot` | Bring the tab to the foreground first. The visible viewport may contain sensitive information. |
+| `upload` | Supply a file input selector, plain `filename` and base64 `data`. The page can immediately transmit the selected file. |
+| `download` | Select a same-origin link. Returns a suggested filename and base64 data. Redirects are blocked. |
+
+Transfers are limited to 4 MiB each. Neither transfer action reads or writes a local path. Browser page scripts can still trigger navigation, contact other sites or open windows. Additional tabs are never granted automatically. The Chromium integration test uses a disposable profile and a local authenticated fixture. Run `npm run extension`, then `node --test test/extension-live.cjs` with a display, port 47664 free and a compatible Chromium executable specified by `PC_CHROMIUM`.

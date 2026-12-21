@@ -1,6 +1,6 @@
 {
   "name": "pc-use",
-  "version": "0.5.14",
+  "version": "0.5.15",
   "private": true,
   "description": "Control AI access to local files",
   "author": "PC Use",
@@ -17,6 +17,7 @@
     "start": "node prepare-tunnel.cjs && node launch.cjs",
     "test": "node build.cjs && node --test test/*.test.cjs",
     "test:live": "node build.cjs && node --test test/live.cjs test/tunnel.cjs",
+    "extension": "node tools/build-extension.cjs",
     "test:browser": "node --test test/pair-browser.cjs",
     "test:web": "node build.cjs && node prepare-tunnel.cjs && node --test test/web-setup.cjs",
     "test:desktop": "node build.cjs && node --test test/desktop.cjs",
@@ -30,7 +31,7 @@
     "updateManifest": false,
     "publish": null,
     "fileOptions": {
-      "files": ["main.cjs", "emergency.cjs", "app-access.cjs", "capabilities.cjs", "control.cjs", "server.cjs", "tunnel.cjs", "files.cjs", "tasks.cjs", "developer.cjs", "search.cjs", "automation.cjs", "input.cjs", "system.cjs", "browser.cjs", "desktop.cjs", "preload.cjs", "ui/**"],
+      "files": ["main.cjs", "emergency.cjs", "app-access.cjs", "tab-bridge.cjs", "capabilities.cjs", "control.cjs", "server.cjs", "tunnel.cjs", "files.cjs", "tasks.cjs", "developer.cjs", "search.cjs", "automation.cjs", "input.cjs", "system.cjs", "browser.cjs", "desktop.cjs", "preload.cjs", "ui/**"],
       "extraResources": [{"from":"bin/${os}-${arch}", "to":"bin"}]
     },
     "linux": {"target":["AppImage","pacman","deb"], "category":"Utility","maintainer":"PC Use <build@pc-use.invalid>"},
@@ -43,6 +44,7 @@
     "@modelcontextprotocol/sdk": "1.32.2",
     "diff": "9.0.0",
     "express": "5.3.0",
+    "ws": "8.23.4",
     "zod": "4.6.7"
   },
   "overrides": {

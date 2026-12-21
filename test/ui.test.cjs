@@ -265,7 +265,7 @@ test('Browser only preset clears prior grants across all workspaces in draft, se
  // Disclosure hint explains scope
  const hint=document.querySelector('.preset-hint')?.textContent||''
  a.match(hint,/clears prior draft permissions across all folders/i)
- a.match(hint,/PC Use browser windows only/i)
+ a.match(hint,/isolated by default, with optional tab sharing/i)
  a.match(hint,/no OS mouse or keyboard input/i)
 
  // Apply Browser only preset

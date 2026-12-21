@@ -1,0 +1,79 @@
+{
+  "id": "project_notes",
+  "name": "Project Notes",
+  "description": "Read-only helpers for browsing, inspecting, and searching project documentation and notes.",
+  "version": "1.0.0",
+  "tools": [
+    {
+      "name": "list_docs",
+      "description": "List files in the docs directory.",
+      "op": "browse",
+      "args": {
+        "path": "docs",
+        "offset": 0
+      }
+    },
+    {
+      "name": "read_readme",
+      "description": "Read the repository README file.",
+      "op": "read",
+      "args": {
+        "path": "README.md"
+      }
+    },
+    {
+      "name": "readme_metadata",
+      "description": "Inspect metadata for the repository README.",
+      "op": "metadata",
+      "args": {
+        "path": "README.md"
+      }
+    },
+    {
+      "name": "find_markdown",
+      "description": "Find Markdown files up to 256 KiB in the workspace.",
+      "op": "find_files",
+      "args": {
+        "path": ".",
+        "extension": ".md",
+        "maxBytes": 262144
+      }
+    },
+    {
+      "name": "search_notes",
+      "description": "Search inside docs for a caller-supplied query.",
+      "op": "search",
+      "args": {
+        "path": "docs",
+        "query": "$query",
+        "content": true,
+        "offset": 0
+      }
+    },
+    {
+      "name": "semantic_notes",
+      "description": "Run local semantic search over docs for a caller-supplied query.",
+      "op": "semantic_search",
+      "args": {
+        "path": "docs",
+        "query": "$query"
+      }
+    },
+    {
+      "name": "docs_duplicates",
+      "description": "Check for duplicate files in docs.",
+      "op": "duplicates",
+      "args": {
+        "path": "docs"
+      }
+    },
+    {
+      "name": "docs_snapshot",
+      "description": "Take or compare a directory snapshot of docs.",
+      "op": "snapshot",
+      "args": {
+        "path": "docs"
+      }
+    }
+  ]
+}

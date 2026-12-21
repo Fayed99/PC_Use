@@ -75,6 +75,11 @@ function protocol(c,id,channel,origin,allowed){
  }
  register('workspaces','List authorized locations and permitted actions. Call this first and use the ID as workspace.',{},()=>c.locations(id).map(w=>({id:w.id,name:w.name,commandEnvironment:c.client(id).sandbox?.mode||'native',permissions:Object.fromEntries(Object.keys(c.client(id).rules[w.id]).map(op=>[op,c.permission(c.client(id),w.id,op)]))})))
  for(const [op,[desc,schema]] of Object.entries(tools))register(op,desc,schema,args=>c.call(id,op,args,channel))
+ if(!allowed&&c.plugins.grants.has(id)){
+  const identifier=z.string().regex(/^[a-z][a-z0-9_]{0,31}$/)
+  register('plugin_list','List enabled plugin tools available in this workspace. A $query value needs a query argument.',scope,({workspace})=>({plugins:c.plugins.list(id,workspace)}))
+  register('plugin_run','Use an enabled plugin tool with its original workspace permissions. Supply query only for a $query placeholder.',z.strictObject({...scope,plugin:identifier,tool:identifier,query:z.string().min(1).max(256).optional()}),args=>c.plugins.run(id,channel,args))
+ }
  const devices=c.deviceGrants?.get(id)
  if(!allowed&&devices&&(!devices.channel||devices.channel===channel))require('./devices.cjs').registerFleet(server,(name,args,signal)=>c.deviceCall(id,channel,name,args,signal))
  register('developer','Run a predefined local tool with Run commands permission. Requires the relevant CLI.',{...scope,task:z.enum(Object.keys(commands)),cwd:short.optional()},args=>c.call(id,'execute_command',{workspace:args.workspace,command:commands[args.task],cwd:args.cwd,timeoutMs:120000},channel))

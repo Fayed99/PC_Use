@@ -127,6 +127,12 @@ Check CPU, memory, disk and battery readings, follow running terminals, or stop 
 Open **System & tasks → Feature compatibility** to check this computer’s prerequisites. Explore the [tool guide and limits](docs/feature-preview.md) or [platform coverage](docs/platforms.md).
 
 <a id="permissions"></a>
+## 🧩 Give your agent project shortcuts
+
+Turn “search our docs” into a reusable tool. Open **Connections → Plugin catalog** to review the [Project Notes example](examples/plugins/project_notes.json). Enable it under **Plugins** for one saved connection. Your agent can then use `plugin_list` and `plugin_run` to search the docs folder or read the README. Existing folder rules and approval prompts still apply. Pausing sharing clears the grants.
+
+[Build a read-only plugin with the local SDK](docs/plugins.md)
+
 ## 🛡️ Decide where your agent needs you
 
 Each connection has its own folder rules. Choose **Off**, **Ask every time** or **Allow** for each available action. For a first edit, set **Modify** to **Ask every time**. Open **Approvals** to compare the current text with the proposed change.

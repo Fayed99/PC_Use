@@ -46,6 +46,7 @@ class Control{
   if(entry.outcome==='Started')entry.outcome='Outcome unknown'
   if(entry.outcome==='Pending')entry.outcome='Cancelled'
  }
+ this.plugins=new (require('./plugin-access.cjs').PluginAccess)(this)
  this.trust=new Map()
  this.deviceGrants=new Map()
  this.snapshots=new Map()
@@ -117,6 +118,7 @@ class Control{
  }
  clear(id,channel){
   this.epoch++
+  if(!channel)this.plugins.clear(id)
   if(!channel)for(const [owner,grant] of this.trust){
    if(id&&owner!==id)continue
    this.trust.delete(owner)
@@ -156,6 +158,7 @@ class Control{
  if(r.completedDuringChange)outcome='Completed during policy change'
  const inputDetail=r.inputDetail
  const entry={time:Date.now(),client:r.client,workspace:r.workspace,path:inputDetail?'.':r.args.path||r.args.cwd||'.',op:r.op,outcome}
+ if(r.plugin)entry.plugin={id:r.plugin.id,tool:r.plugin.tool}
  if(inputDetail){
   // A single row follows this request through approval and dispatch.
   entry.inputDetail=inputDetail
@@ -249,6 +252,7 @@ class Control{
  for(const [k,r] of this.done)if(r.expires<=Date.now())this.done.delete(k)
  }
  check(r){
+ if(r.plugin&&this.plugins.require(r.id,r.plugin.id).digest!==r.plugin.digest)throw Error('Plugin grant changed.')
  const w=this.locations(r.id).find(w=>w.id===r.args.workspace)
  if(!w)throw Error('Workspace denied')
  r.workspace=w.name
@@ -309,9 +313,9 @@ class Control{
  }
  return permissions.includes('ask')
  }
- async call(id,op,args,channel,scheduled=false){
+ async call(id,op,args,channel,scheduled=false,plugin){
  this.expire()
- const r={id,op,channel,scheduled,args:structuredClone(args),client:this.client(id).name,workspace:'Restricted',expires:Date.now()+120000}
+ const r={id,op,channel,scheduled,plugin,args:structuredClone(args),client:this.client(id).name,workspace:'Restricted',expires:Date.now()+120000}
  r.inputDetail=auditInput(op,r.args)
  if(this.active.size>=10){
   if(r.inputDetail)this.log(r,'Busy')
@@ -465,7 +469,7 @@ class Control{
  }
  finish(key,r,result){
  if(this.done.size>=24)this.done.delete(this.done.keys().next().value)
- this.done.set(key,{id:r.id,channel:r.channel,result,expires:Date.now()+120000})
+ this.done.set(key,{id:r.id,channel:r.channel,plugin:r.plugin,result,expires:Date.now()+120000})
  }
  async decide(key,yes){
  this.expire()
@@ -490,6 +494,6 @@ class Control{
  if(!entry||entry.id!==id||entry.channel!==channel)throw Error('Unknown or expired request')
  this.done.delete(key);return entry.result
  }
- pending(){return [...this.queue].map(([key,r])=>({key,client:r.client,inputTarget:r.inputTarget?.name,workspace:r.workspace,destWorkspace:r.destWorkspace,op:r.op,environment:r.policy,path:r.args.path||r.args.cwd||'.',destination:r.args.destination,newName:r.args.newName,command:r.args.command,details:r.upload||(['input','schedule','workflow_create','desktop','bulk_files','terminal_start','terminal_input','browser'].includes(r.op)?r.args:undefined),cwd:r.args.cwd,query:r.args.query,content:r.args.content,folder:r.args.folder,forOperation:r.args.forOperation,diff:r.diff,expires:r.expires}))}
+ pending(){return [...this.queue].map(([key,r])=>({key,client:r.client,plugin:r.plugin,inputTarget:r.inputTarget?.name,workspace:r.workspace,destWorkspace:r.destWorkspace,op:r.op,environment:r.policy,path:r.args.path||r.args.cwd||'.',destination:r.args.destination,newName:r.args.newName,command:r.args.command,details:r.upload||(['input','schedule','workflow_create','desktop','bulk_files','terminal_start','terminal_input','browser'].includes(r.op)?r.args:undefined),cwd:r.args.cwd,query:r.args.query,content:r.args.content,folder:r.args.folder,forOperation:r.args.forOperation,diff:r.diff,expires:r.expires}))}
 }
 module.exports={Control,operations,defaultLimits}

@@ -1,6 +1,6 @@
 {
   "name": "pc-use",
-  "version": "0.5.18",
+  "version": "0.5.19",
   "private": true,
   "description": "Control AI access to local files",
   "author": "PC Use",
@@ -17,6 +17,7 @@
     "start": "node prepare-tunnel.cjs && node launch.cjs",
     "test": "node build.cjs && node --test test/*.test.cjs",
     "test:live": "node build.cjs && node --test test/live.cjs test/tunnel.cjs",
+    "plugin:check": "node tools/plugin-check.cjs",
     "devices": "node devices.cjs",
     "extension": "node tools/build-extension.cjs",
     "test:browser": "node --test test/pair-browser.cjs",
@@ -32,7 +33,7 @@
     "updateManifest": false,
     "publish": null,
     "fileOptions": {
-      "files": ["main.cjs", "sandbox.cjs", "sandbox-policy.cjs", "sandbox-source.cjs", "sandbox-container.cjs", "sandbox-checkpoints.cjs", "devices.cjs", "device-health.cjs", "device-link.cjs", "device-plan.cjs", "emergency.cjs", "app-access.cjs", "tab-bridge.cjs", "capabilities.cjs", "control.cjs", "server.cjs", "tunnel.cjs", "files.cjs", "tasks.cjs", "developer.cjs", "search.cjs", "automation.cjs", "workflows.cjs", "workflow-schema.cjs", "workflow-hooks.cjs", "input.cjs", "system.cjs", "browser.cjs", "desktop.cjs", "preload.cjs", "ui/**"],
+      "files": ["main.cjs", "plugin-sdk.cjs", "plugin-catalog.cjs", "plugin-access.cjs", "tools/plugin-check.cjs", "sandbox.cjs", "sandbox-policy.cjs", "sandbox-source.cjs", "sandbox-container.cjs", "sandbox-checkpoints.cjs", "devices.cjs", "device-health.cjs", "device-link.cjs", "device-plan.cjs", "emergency.cjs", "app-access.cjs", "tab-bridge.cjs", "capabilities.cjs", "control.cjs", "server.cjs", "tunnel.cjs", "files.cjs", "tasks.cjs", "developer.cjs", "search.cjs", "automation.cjs", "workflows.cjs", "workflow-schema.cjs", "workflow-hooks.cjs", "input.cjs", "system.cjs", "browser.cjs", "desktop.cjs", "preload.cjs", "ui/**"],
       "extraResources": [{"from":"bin/${os}-${arch}", "to":"bin"}]
     },
     "linux": {"target":["AppImage","pacman","deb"], "category":"Utility","maintainer":"PC Use <build@pc-use.invalid>"},

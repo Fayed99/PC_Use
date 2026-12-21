@@ -59,7 +59,7 @@ After `npm ci` and `npm run build` on the host, use `node headless.cjs /absolute
 - Continuous screen recording and streaming, whole-profile browsing, unrestricted browser file transfer and native Windows or macOS input remain open.
 - Developer commands cover common CLI tasks. Full database, service, package, GitHub and container administration, a dedicated API client and continuous GPU telemetry remain open.
 - The [optional SSH coordinator](devices.md) selects registered devices, checks health, reconnects, runs named jobs and relays new files up to 4 MiB. A hosted relay, mobile app, direct peer-to-peer streaming and automatic NAT traversal remain open.
-- The app does not yet include a plugin SDK, marketplace, MCP aggregation, a visual tool builder, skills manager, separate public developer API, unattended startup or automatic installation of updates.
+- The [local plugin SDK](plugins.md) supports read-only JSON shortcuts. The app does not yet include a public marketplace, MCP aggregation, a visual tool builder, skills manager, separate public developer API, unattended startup or automatic installation of updates.
 - System-wide resource quotas, universal secret filtering, durable audit export, a standalone notification center and native-device dashboards remain open.
 
 ## Shared browser tabs

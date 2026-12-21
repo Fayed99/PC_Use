@@ -131,7 +131,7 @@ const checks=new WeakMap()
    w.available=await checks.get(w)
   })
  ])
-  return {...c.data,checkpoints:checkpoints.list(),deviceReady:fs.existsSync(registryPath()),deviceGrants:[...c.deviceGrants.values()].map(({id,expiresAt,fleet})=>({id,expiresAt,devices:fleet.status})),sharedTabs:c.tabBridge?.status()||[],activeInput,emergencyShortcut:emergency?.label??null,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
+  return {...c.data,pluginCatalog:c.plugins.catalog.list(),pluginGrants:c.plugins.state(),checkpoints:checkpoints.list(),deviceReady:fs.existsSync(registryPath()),deviceGrants:[...c.deviceGrants.values()].map(({id,expiresAt,fleet})=>({id,expiresAt,devices:fleet.status})),sharedTabs:c.tabBridge?.status()||[],activeInput,emergencyShortcut:emergency?.label??null,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
 }
 async function handle(e,cmd,p){
  if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Desktop access only')
@@ -187,6 +187,14 @@ async function handle(e,cmd,p){
   if(task&&c.tasks.stop(p))c.log({client:task.client,workspace:task.folder,args:{},op:'terminal_cancel'},'Stopped by owner')
   return
  }
+ case 'pluginPick':{
+  const picker=await dialog.showOpenDialog(win,{properties:['openFile'],title:'Review a PC Use plugin',filters:[{name:'Plugin manifest',extensions:['json']}]})
+  if(picker.canceled||!picker.filePaths.length)return null
+  return require('./tools/plugin-check.cjs').checkPluginFile(picker.filePaths[0])
+ }
+ case 'pluginInstall':return c.plugins.install(p)
+ case 'pluginRemove':return c.plugins.remove(p)
+ case 'pluginGrant':return c.plugins.grant(p)
  case 'pick':{
  const picker=await dialog.showOpenDialog(win,{properties:['openDirectory'],title:'Select a folder to share'})
  if(!picker.canceled)return c.add(picker.filePaths[0]);return null}

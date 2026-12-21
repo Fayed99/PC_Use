@@ -44,3 +44,9 @@ Text recovery data lives in desktop memory. Recent activity retains operation an
 Each selection identifies a running process instance and can cover multiple windows or documents in that process. An approved control can trigger further actions, including opening other apps, running programs or submitting data. The selected app supplies its own accessibility labels and actions. Only select trusted apps. Inspect can expose labels and document information. Avoid granting access to password managers, terminals or other apps with sensitive controls.
 
 Selected-app permissions cover the input tool only. Other grants, especially commands, terminal sessions, file modifications, desktop capture and clipboard access, have independent reach. Leave them off when they are unnecessary. Neither the indicator in PC Use nor the emergency shortcut can undo an action already delivered.
+
+## Local plugins
+
+Review the operation, path and search options before enabling a shortcut. Names and descriptions come from the author. Keep passwords and tokens out of manifests. PC Use stores imported definitions locally and runs only supported read-only file operations. It never executes plugin code or fetches a remote package.
+
+Installation grants no access. The owner enables a specific manifest for a saved connection. Each call inherits the underlying workspace rules and approvals. Grants end on pause, restart or a change to that connection's access. Disabling a plugin leaves the connection’s ordinary file permissions intact.

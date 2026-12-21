@@ -466,6 +466,18 @@ test('Electron, picker, two live MCP connections, approvals, pause, revoke and r
  }
  const read=await connect(reader),edit=await connect(editor)
  const [{id}]=await read('workspaces'),target={workspace:id,path:'note.txt'}
+ fs.writeFileSync(path.join(folder,'README.md'),'Plugin fixture')
+ await app.evaluate(({dialog},p)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[p]})},path.resolve('examples/plugins/project_notes.json'))
+ await page.locator('#plugin-catalog summary').click()
+ await click('pluginPick')
+ await click('pluginInstall')
+ await page.locator('dialog[open]').waitFor({state:'hidden'})
+ await page.locator('.connection').filter({hasNotText:'Editor'}).locator('[data-act=plugins]').first().click()
+ await page.locator('dialog [data-plugin-id=project_notes]').check()
+ await click('pluginGrant')
+ await page.locator('dialog[open]').waitFor({state:'hidden'})
+ a.equal((await read('plugin_run',{workspace:id,plugin:'project_notes',tool:'read_readme'})).text,'Plugin fixture')
+ fs.unlinkSync(path.join(folder,'README.md'))
  const {version}=await read('read',target)
  a.ok(version)
  a.ok((await edit('read',target)).error)

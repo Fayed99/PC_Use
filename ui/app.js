@@ -451,9 +451,37 @@ function inputReviewWarning(c){
  const hasAuto=Object.values(c.rules).some(r=>r.input==='allow')
  return `<div class="warn" role="alert" data-input-review="${esc(c.id)}">${icon('shield-alert')}<div><strong>One-time desktop input review required</strong><br>Desktop input is off for ${esc(c.name)}. Scope: ${esc(inputScopeSummary(c))}${hasAuto?' (your previous rules included automatic input without prompts)':''}. Either choice stops active work and ends temporary trust for this connection.<div class="buttons space">${button('keepInputOff','Keep off','lock-keyhole','primary small',c.id)}${button('restoreInput','Restore previous rules','shield-alert','small',c.id)}</div></div></div>`
 }
+let pluginCatalogOpen=false,pendingPluginInstall=null
+function pluginToolsHtml(tools){
+ if(!Array.isArray(tools)||!tools.length)return '<small>No tools declared.</small>'
+ return `<ul class="plugin-tools">${tools.map(t=>{
+  const targetPath=t?.args&&typeof t.args==='object'?(t.args.path??t.args.cwd??''):''
+  const meta=[t?.op?`op: ${t.op}`:'',targetPath?`path: ${targetPath}`:'',...Object.entries(t.args||{}).filter(([key])=>key!=='path').map(([key,value])=>key+'='+JSON.stringify(value))].filter(Boolean).join(' · ')
+  return `<li><strong>${esc(t?.name)}</strong>${t?.description?` — ${esc(t.description)}`:''}${meta?` <small>(${esc(meta)})</small>`:''}</li>`
+ }).join('')}</ul>`
+}
+function pluginCatalogSection(){
+ const catalog=Array.isArray(state?.pluginCatalog)?state.pluginCatalog:[]
+ const rows=catalog.length
+  ?catalog.map(entry=>{
+   const m=entry?.manifest||{}
+   return `<div class="row plugin-row"><div><div class="rule-title"><strong>${esc(m.name||m.id)}</strong>${m.version?`<span class="tag">v${esc(m.version)}</span>`:''}<span class="tag">${entry.builtin?'Built-in':'Custom'}</span></div>${m.description?`<small>${esc(m.description)}</small>`:''}${pluginToolsHtml(m.tools)}</div><div class="buttons">${entry.builtin?'':button('pluginRemoveConfirm','Remove','x','danger text small',m.id)}</div></div>`
+  }).join('')
+  :'<p>No plugins installed.</p>'
+ return `<details id="plugin-catalog" class="panel pad advanced-panel space"${pluginCatalogOpen?' open':''}>
+  <summary><span class="summary-title">${icon('plug')}<span>Plugin catalog</span></span><span class="summary-meta"><span class="tag">${catalog.length}</span><span class="chevron" aria-hidden="true">${icon('chevron-right')}</span></span></summary>
+  <div class="advanced-body">
+   <div class="bar"><small>Plugins are never enabled automatically. Session-only grants require sharing to be on and clear when sharing pauses or permissions change.</small>${button('pluginPick','Install plugin…','plus','small')}</div>
+   <div class="space">${rows}</div>
+  </div>
+ </details>`
+}
 function clients(){
   return `<div class="bar space"><h2>Saved connections <span class="tag">${state.clients.length}</span></h2>${add()}</div>${webStatus()}`+
-  (state.clients.length?state.clients.map(c=>`<section class="panel pad connection"><div class="bar"><div class="item-title"><span class="item-icon">${icon('plug')}</span><div><h2>${esc(c.name)}</h2><small>${c.last?'Last request '+stamp(c.last):'No authenticated requests yet'}</small></div></div><div class="buttons"><span class="tag ${hasAccess(c)&&c.whole?'ask':''}">${!hasAccess(c)?'No file access':c.whole?'Whole computer':'Selected folders'}</span>${button('edit','Edit access','sliders-horizontal','small',c.id)}</div></div>${inputReviewWarning(c)}<div class="connection-rules">${summary(c)||'<p>No folders assigned</p>'}</div>${trustPanel(c)}<div class="connection-footer">${options(c)}${button('duration',c.expiresAt?'Expires '+stamp(c.expiresAt):'Set time limit','clock-3','small',c.id)}${button('revoke','Revoke','unplug','danger text small',c.id)}</div></section>`).join(''):empty('plug','No connections yet','Create a connection to choose folders and set file permissions.'))
+  (state.clients.length?state.clients.map(c=>{
+   const activePlugins=Array.isArray(state.pluginGrants?.[c.id])?state.pluginGrants[c.id].length:0
+   return `<section class="panel pad connection"><div class="bar"><div class="item-title"><span class="item-icon">${icon('plug')}</span><div><h2>${esc(c.name)}</h2><small>${c.last?'Last request '+stamp(c.last):'No authenticated requests yet'}</small></div></div><div class="buttons"><span class="tag ${hasAccess(c)&&c.whole?'ask':''}">${!hasAccess(c)?'No file access':c.whole?'Whole computer':'Selected folders'}</span>${button('edit','Edit access','sliders-horizontal','small',c.id)}</div></div>${inputReviewWarning(c)}<div class="connection-rules">${summary(c)||'<p>No folders assigned</p>'}</div>${trustPanel(c)}<div class="connection-footer">${options(c)}${button('plugins',activePlugins?`Plugins (${activePlugins})`:'Plugins','plug','small',c.id)}${button('duration',c.expiresAt?'Expires '+stamp(c.expiresAt):'Set time limit','clock-3','small',c.id)}${button('revoke','Revoke','unplug','danger text small',c.id)}</div></section>`
+  }).join(''):empty('plug','No connections yet','Create a connection to choose folders and set file permissions.'))+pluginCatalogSection()
 }
 const canQuickRead=c=>!c.whole&&!c.inputReview&&!hasAccess(c)&&Object.keys(c.rules).length>0
 function browserFolders(c){
@@ -516,7 +544,7 @@ function approvalEnvWarning(r){
  return r.details?.sandbox?'Linux sandbox with write access to the working directory.':'Runs as your OS user with access outside the workspace.'
 }
 function requests(){
-  return state.pending.map(r=>`<section class="panel pad approval"><div class="bar"><div class="item-title"><span class="item-icon ask">${icon(actions[r.op]?.[0]||'clipboard-check')}</span><div><h2>${esc((r.op==='workflow_resume'?'Resume workflow on this sign-in':r.op==='workflow_create'?'Unattended workflow':actions[r.op]?.[1])||(r.op==='bulk_files'?'Bulk file changes':null)||(r.op==='terminal_input'?'Send terminal input':null)||'Get version for '+r.forOperation)}</h2><small>Requested by ${esc(r.client)}</small></div></div><span class="tag ask">${icon('clock-3')} Expires ${stamp(r.expires)}</span></div><p class="request-path">${esc(r.workspace)} / <bdi>${esc(r.path)}</bdi></p>
+  return state.pending.map(r=>`<section class="panel pad approval"><div class="bar"><div class="item-title"><span class="item-icon ask">${icon(actions[r.op]?.[0]||'clipboard-check')}</span><div><h2>${esc((r.op==='workflow_resume'?'Resume workflow on this sign-in':r.op==='workflow_create'?'Unattended workflow':actions[r.op]?.[1])||(r.op==='bulk_files'?'Bulk file changes':null)||(r.op==='terminal_input'?'Send terminal input':null)||'Get version for '+r.forOperation)}</h2><small>Requested by ${esc(r.client)}${r.plugin?` via ${esc(r.plugin.id)}.${esc(r.plugin.tool)}`:''}</small></div></div><span class="tag ask">${icon('clock-3')} Expires ${stamp(r.expires)}</span></div><p class="request-path">${esc(r.workspace)} / <bdi>${esc(r.path)}</bdi></p>
  ${r.op==='delete'?'<div class="warn">Move this file to Trash or Recycle Bin?</div>':''}
  ${r.details?`<div class="warn">${r.op==='workflow_resume'?'This sign-in will receive workflow history and control. '+workflowWarning:r.op==='workflow_create'?workflowWarning:r.op==='schedule'?'Each run checks Scheduled requests and Run commands.':r.op==='input'?(r.inputTarget?'Selected app · '+esc(r.inputTarget)+(r.details.action==='type'?' · Replaces the field contents.':''):r.details.action==='windows'?'List windows or approved apps.':'System-wide input can affect any application.'):r.op==='upload_binary'?'Binary file contents cannot be previewed. Only accept a file you expect.':r.op==='bulk_files'?'Review all changes. If a step fails, earlier changes remain.':r.op==='desktop'?'This action can expose private screen or clipboard data or replace your clipboard.':r.op==='browser'?'The website may receive data or change your account.':r.op==='terminal_input'?'Input may execute more commands.':approvalEnvWarning(r)}</div><pre>${esc(JSON.stringify(r.details,null,2))}</pre>`:''}
  ${r.op==='execute_command'?`<div class="warn">${approvalEnvWarning(r)}</div><pre>$ ${esc(r.command)}</pre>`:''}
@@ -623,9 +651,9 @@ async function refreshMonitor(){
  if(target===$('#tasks'))refreshTimer=setTimeout(refreshMonitor,1500)
 }
 function history(limit=1000,query=''){
- const rows=state.log.filter(r=>[r.client,r.workspace,r.path,r.op,actions[r.op]?.[1],r.inputDetail,r.outcome].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+ const rows=state.log.filter(r=>[r.client,r.workspace,r.path,r.op,actions[r.op]?.[1],r.inputDetail,r.plugin?.id,r.plugin?.tool,r.outcome].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
  if(query&&!rows.length)return '<p>No matching requests.</p>'
- return rows.length?`<section class="panel event-list">${rows.slice(0,limit).map(r=>`<div class="row event"><div class="item-title"><span class="item-icon">${icon(actions[r.op]?.[0]||'activity')}</span><div><h3>${esc(r.inputDetail||(r.op==='workflow_resume'?'Resume workflow on this sign-in':r.op==='workflow_create'?'Unattended workflow':actions[r.op]?.[1])||r.op)} <span class="muted">by ${esc(r.client)}</span></h3><small>${esc(r.workspace)}${r.inputDetail?' · '+esc((r.op==='workflow_resume'?'Resume workflow on this sign-in':r.op==='workflow_create'?'Unattended workflow':actions[r.op]?.[1])||'Terminal input'):' / <bdi>'+esc(r.path)+'</bdi>'}</small></div></div><div class="event-result"><strong class="tag ${['Allowed','Approved','Completed before cancellation'].includes(r.outcome)?'outcome':r.outcome==='Pending'?'ask':'muted'}">${esc(r.outcome)}</strong><small>${r.inputDetail?new Date(r.time).toLocaleString([],{dateStyle:'medium',timeStyle:'medium'}):stamp(r.time)}</small></div></div>`).join('')}</section>`:empty('history','No activity yet','File requests and their outcomes will appear here.')
+ return rows.length?`<section class="panel event-list">${rows.slice(0,limit).map(r=>`<div class="row event"><div class="item-title"><span class="item-icon">${icon(actions[r.op]?.[0]||'activity')}</span><div><h3>${esc(r.inputDetail||(r.op==='workflow_resume'?'Resume workflow on this sign-in':r.op==='workflow_create'?'Unattended workflow':actions[r.op]?.[1])||r.op)} <span class="muted">by ${esc(r.client)}${r.plugin?` via ${esc(r.plugin.id)}.${esc(r.plugin.tool)}`:''}</span></h3><small>${esc(r.workspace)}${r.inputDetail?' · '+esc((r.op==='workflow_resume'?'Resume workflow on this sign-in':r.op==='workflow_create'?'Unattended workflow':actions[r.op]?.[1])||'Terminal input'):' / <bdi>'+esc(r.path)+'</bdi>'}</small></div></div><div class="event-result"><strong class="tag ${['Allowed','Approved','Completed before cancellation'].includes(r.outcome)?'outcome':r.outcome==='Pending'?'ask':'muted'}">${esc(r.outcome)}</strong><small>${r.inputDetail?new Date(r.time).toLocaleString([],{dateStyle:'medium',timeStyle:'medium'}):stamp(r.time)}</small></div></div>`).join('')}</section>`:empty('history','No activity yet','File requests and their outcomes will appear here.')
 }
 const sharingUnavailable=()=>!state.local||state.error
 const sharingName=()=>sharingUnavailable()?'Sharing unavailable':state.paused?'Sharing paused':'Sharing enabled'
@@ -1345,6 +1373,7 @@ document.addEventListener('toggle',e=>{
  if(el.id==='details-verify'){verifyOpen=el.open;store.set('verifyOpen',el.open?'1':'')}
  if(el.id==='details-temporaryBrief'||el.id==='details-permanentBrief')aiPreviewOpen=el.open
  if(el.id==='capabilities-report')capabilitiesOpen=el.open
+ if(el.id==='plugin-catalog')pluginCatalogOpen=el.open
 },true)
 document.addEventListener('click',async e=>{
  const btn=e.target.closest('button[data-act]')
@@ -1357,6 +1386,44 @@ document.addEventListener('click',async e=>{
  btn.disabled=true;btn.dataset.busy='true'
  switch(act){
  case 'trust':return trustDialog(state.clients.find(c=>c.id===id))
+ case 'plugins':{
+  const c=state.clients.find(v=>v.id===id)
+  if(!c)throw Error('Connection no longer exists.')
+  const catalog=Array.isArray(state.pluginCatalog)?state.pluginCatalog:[]
+  const granted=new Set(Array.isArray(state.pluginGrants?.[c.id])?state.pluginGrants[c.id]:[])
+  const note=state.paused
+   ?'<div class="warn">Sharing is paused. Resume sharing before applying plugin grants. Session grants clear automatically when sharing pauses or permissions change.</div>'
+   :`<p>Session-only grants for ${esc(c.name)}. Plugins are never enabled automatically and clear when sharing pauses or permissions change.</p>`
+  const body=catalog.length
+   ?catalog.map(entry=>{
+    const m=entry?.manifest||{}
+    return `<div class="summary"><label class="check"><input type="checkbox" data-plugin-id="${esc(m.id)}" data-plugin-digest="${esc(entry.digest)}" ${granted.has(m.id)?'checked':''} ${state.paused?'disabled':''}><span><strong>${esc(m.name||m.id)}</strong>${m.version?` v${esc(m.version)}`:''} · ${entry.builtin?'Built-in':'Custom'}</span></label>${m.description?`<small>${esc(m.description)}</small>`:''}${pluginToolsHtml(m.tools)}</div>`
+   }).join('')
+   :'<p>No plugins in the catalog yet.</p>'
+  return show('Plugins for '+c.name,note+body,!state.paused&&catalog.length?'Apply plugins':'','pluginGrant',c.id)}
+ case 'pluginGrant':{
+  if(state.paused)throw Error('Resume sharing before applying plugin grants.')
+  const plugins=[...modal.querySelectorAll('input[data-plugin-id]')].filter(el=>el.checked).map(el=>({id:el.dataset.pluginId,digest:el.dataset.pluginDigest}))
+  await invoke('pluginGrant',{id,plugins})
+  modal.close();await sync();notice('Plugin grants updated for this session.');return}
+ case 'pluginPick':{
+  const manifest=await invoke('pluginPick')
+  if(!manifest)return
+  pendingPluginInstall=manifest
+  return show('Review plugin manifest',`<div class="warn">Review every tool and underlying operation before installing. Installed plugins stay disabled until you explicitly grant them to a connection while sharing is on.</div><pre id="pluginManifestPreview">${esc(JSON.stringify(manifest,null,2))}</pre>`,'Install plugin','pluginInstall')}
+ case 'pluginInstall':{
+  if(!pendingPluginInstall)throw Error('No plugin manifest pending review.')
+  const manifest=pendingPluginInstall
+  pendingPluginInstall=null
+  await invoke('pluginInstall',manifest)
+  modal.close();await sync();notice('Plugin installed.');return}
+ case 'pluginRemoveConfirm':{
+  const entry=(state.pluginCatalog||[]).find(p=>p?.manifest?.id===id)
+  if(!entry||entry.builtin)throw Error('Only custom plugins can be removed.')
+  return show('Remove custom plugin?',`<p>Remove <strong>${esc(entry.manifest.name||entry.manifest.id)}</strong> from the plugin catalog? Active grants for this plugin will end.</p>`,'Remove plugin','pluginRemove',entry.manifest.id)}
+ case 'pluginRemove':{
+  await invoke('pluginRemove',id)
+  modal.close();await sync();notice('Custom plugin removed.');return}
  case 'startTrust':{
   const tools=[...modal.querySelectorAll('input[data-folder]:checked')].map(el=>[el.dataset.folder,el.value])
   if(!tools.length)throw Error('Choose at least one tool.')

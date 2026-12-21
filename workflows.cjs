@@ -188,6 +188,9 @@ class Workflows{
   if(op==='browser'&&step.action!=='open')args.tab=run.tab
   const r={id:j.id,op,args:{...args,workspace:j.workspace},channel:run.channel,scheduled:true,approved:true,
    client:this.c.client(j.id).name,expires:Math.min(Date.now()+180000,j.expiresAt),workflow:true}
+  this.c.checkActive(r.id)
+  const key=randomUUID()
+  this.c.active.set(key,r)
   run.request=r
   if(op==='browser')run.owner=JSON.stringify([r.id,r.channel,j.workspace])
   try{
@@ -197,7 +200,7 @@ class Workflows{
    const text=op==='execute_command'?out.stdout:out.text
    if(typeof text==='string'&&!out.truncated&&Buffer.byteLength(text)<=256*1024)run.outputs.set(j.index+1,text)
    if(out.error||op==='execute_command'&&(out.exitCode!==0||out.timedOut))throw Error('Step failed')
-  }finally{run.request=null}
+  }finally{this.c.active.delete(key);run.request=null}
  }
  async fire(j,now=Date.now()){
   const run={outputs:new Map(),abort:new AbortController(),channel:'workflow:'+randomUUID(),backups:[]}

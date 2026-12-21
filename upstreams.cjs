@@ -156,7 +156,7 @@ class Upstreams{
  request(id,channel,{server,tool,input={}}){
   this.c.expire()
   const row=this.allowed(id,server,tool)
-  if(this.c.queue.size>=20)throw Error('Approval queue full')
+  this.c.checkQueue(id)
   const pending=randomUUID()
   const r={id,channel,client:this.c.client(id).name,workspace:'External MCP',op:'upstream',upstream:server,tool,
    args:{path:server+'/'+tool},details:validate(row.tools.get(tool),input),expires:Date.now()+120000}

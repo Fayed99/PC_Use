@@ -282,10 +282,19 @@ function createService(c,port,{clients:store,origin:configured=c.data.origin}={}
  }
  const auth=authorization(c,origin,app,store,[origin,local,localhost],marker)
  let inflight=0
+ const perConnection=new Map()
  app.post('/mcp',(req,res,next)=>{
- if(inflight>=10)return res.sendStatus(429)
+ const id=req.auth.extra.id
+ const active=perConnection.get(id)||0
+ if(inflight>=10||active>=5)return res.set('Retry-After','1').sendStatus(429)
  inflight++
- res.once('close',()=>inflight--)
+ perConnection.set(id,active+1)
+ res.once('close',()=>{
+  inflight--
+  const remaining=perConnection.get(id)-1
+  if(remaining)perConnection.set(id,remaining)
+  else perConnection.delete(id)
+ })
  next()
  },express.json({limit:'8mb',inflate:false}),async(req,res)=>{
  if(Array.isArray(req.body))return res.status(400).json({error:'Batch calls unavailable'})

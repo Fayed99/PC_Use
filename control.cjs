@@ -43,6 +43,27 @@ function cleanAudit(entry){
  if(entry.plugin)entry.plugin={id:redact(entry.plugin.id),tool:redact(entry.plugin.tool)}
  return entry
 }
+// The bounded request maps are the source of truth, including after scoped revocation.
+function full(map,id,limit){
+ if(map.size>=limit)return true
+ let count=0
+ for(const row of map.values())if(row.id===id&&++count>=limit/2)return true
+ return false
+}
+// Estimate retained plain-data results without allocating a second large JSON string.
+const resultBudget=288*1024*1024
+function resultSize(value,depth=0){
+ if(typeof value==='string')return 32+2*value.length
+ if(!value||typeof value!=='object')return 16
+ if(depth>=64)return Infinity
+ if(ArrayBuffer.isView(value))return 64+value.byteLength
+ let bytes=64
+ for(const key in value)if(Object.hasOwn(value,key)){
+  bytes+=32+2*key.length+resultSize(value[key],depth+1)
+  if(bytes>resultBudget)break
+ }
+ return bytes
+}
 class Control{
  constructor(data,notify=()=>{},trash){
  this.data=data||{folders:[],clients:[],log:[],origin:''}
@@ -250,10 +271,19 @@ class Control{
   void grant.fleet.close()
   this.log({client:grant.client,workspace:'Paired devices',op:'Devices',args:{}},'Stopped',false)
  }
+ checkActive(id){
+  if(full(this.active,id,10))throw Error('Server busy')
+ }
+ checkQueue(id){
+  if(full(this.queue,id,20))throw Error('Approval queue full')
+ }
  async deviceCall(id,channel,name,args,signal){
   this.expire()
   const grant=this.deviceGrants.get(id)
   if(!grant||!channel||grant.channel&&grant.channel!==channel||!this.locations(id).length)throw Error('Device access denied.')
+  this.checkActive(id)
+  const key=randomUUID()
+  this.active.set(key,{id,channel})
   grant.channel=channel
   const event={client:grant.client,workspace:'Paired devices',op:name,args:{}}
   try{
@@ -263,6 +293,7 @@ class Control{
    this.log(event,result.state||'Allowed')
    return result
   }catch(e){this.log(event,'Stopped or denied');throw e}
+  finally{this.active.delete(key)}
  }
  expire(){
  this.searchCache.sweep()
@@ -344,7 +375,7 @@ class Control{
  this.expire()
  const r={id,op,channel,scheduled,plugin,args:structuredClone(args),client:this.client(id).name,workspace:'Restricted',expires:Date.now()+120000}
  r.inputDetail=auditInput(op,r.args)
- if(this.active.size>=10){
+ if(full(this.active,id,10)){
   if(r.inputDetail)this.log(r,'Busy')
   throw Error('Server busy')
  }
@@ -352,14 +383,14 @@ class Control{
  this.active.set(pending,r)
  try{
  if(this.check(r)){
- if(this.queue.size>=20)throw Error('Approval queue full')
+ this.checkQueue(id)
  const helperArgs=['input','schedule','workflow_create','workflow_resume','desktop','execute_command','terminal_start','terminal_input','browser'].includes(op)
   ?{op:'resolve_cwd',path:r.args.cwd||'.'}
   :{...r.args,op:['find_files','semantic_search'].includes(op)?'snapshot':op,preview:true,destRoot:r.destW?.root,destID:r.destW?.identity,limits:this.limits()}
  const preview=op==='bulk_files'?await this.bulk(r,true):await helper(r.w,helperArgs)
  this.expire()
  if(r.cancelled)throw Error('Permissions changed')
- if(this.queue.size>=20)throw Error('Approval queue full')
+ this.checkQueue(id)
  if(op==='browser'&&r.args.target==='shared'){
   const {data,value,...safe}=r.args
   r.upload={...safe,origin:r.sharedOrigin,...(value===undefined?{}:{characters:value.length}),...(data===undefined?{}:{bytes:Buffer.byteLength(data,'base64')})}
@@ -504,13 +535,28 @@ class Control{
  const task=this.tail.then(execute);this.tail=task.catch(()=>{});return task
  }
  finish(key,r,result){
- if(this.done.size>=24)this.done.delete(this.done.keys().next().value)
- this.done.set(key,{id:r.id,channel:r.channel,upstream:r.upstream,plugin:r.plugin,result,expires:Date.now()+120000})
+ let bytes=resultSize(result)
+ if(bytes>resultBudget){
+  result={error:'Result too large to retain. Check for side effects before retrying.'}
+  bytes=resultSize(result)
+ }
+ // Evict from the sender first, then enforce the shared budget in insertion order.
+ for(const shared of [false,true]){
+  const rows=[...this.done].filter(([,row])=>shared||row.id===r.id)
+  let total=bytes+rows.reduce((sum,[,row])=>sum+row.bytes,0)
+  while(rows.length>=(shared?24:12)||total>resultBudget*(shared?2:1)){
+   const [old,row]=rows.shift()
+   total-=row.bytes
+   this.done.delete(old)
+  }
+ }
+ this.done.set(key,{bytes,id:r.id,channel:r.channel,upstream:r.upstream,plugin:r.plugin,result,expires:Date.now()+120000})
  }
  async decide(key,yes){
  if(typeof yes!=='boolean')throw Error('Approval must be a boolean.')
  this.expire()
  const r=this.queue.get(key);if(!r)throw Error('Request expired or cancelled')
+ if(yes)this.checkActive(r.id)
  this.queue.delete(key)
  let result={error:'Denied'}
  if(yes){

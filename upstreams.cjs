@@ -10,6 +10,19 @@ const configSchema=z.discriminatedUnion('type',[
  z.strictObject({id,type:z.literal('stdio'),command:value.refine(s=>path.isAbsolute(s)&&!s.startsWith('\\\\')&&!s.startsWith('//')),args:z.array(value).max(64).default([]),env:z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/).refine(safeName),value).optional()}),
  z.strictObject({id,type:z.literal('https'),url:value.refine(s=>s.startsWith('https://')),token:z.string().regex(/^[!-~]{1,4096}$/).optional()})
 ])
+function parseConfig(raw){
+ const parsed=configSchema.safeParse(raw)
+ if(!parsed.success)return null
+ const config=parsed.data
+ if(config.type==='https'){
+  try{require('./upstream-http.cjs').validateEndpoint(config.url)}catch{return null}
+ }else{
+  const vars=Object.keys(config.env||{})
+  if(/[\r\n]/.test(config.command)||vars.length>64||vars.some(k=>k.length>64))return null
+ }
+ return config
+}
+const compound=s=>['$ref','oneOf','anyOf','allOf','not','if','then','else'].some(k=>Object.hasOwn(s,k))
 // Project only primitive field types. Never compile schemas or copy upstream instructions.
 function discover(raw){
  if(!Array.isArray(raw)||raw.length>64)throw Error('Invalid tool count')
@@ -18,10 +31,12 @@ function discover(raw){
   if(!safeName(name))continue
   if(seen.has(name))throw Error('Duplicate tool')
   seen.add(name)
-  if(s?.type!=='object'||s.$ref||s.oneOf||s.anyOf||s.allOf)continue
+  if(s?.type!=='object'||compound(s))continue
+  if(s.properties!==undefined&&(!s.properties||typeof s.properties!=='object'||Array.isArray(s.properties)))continue
+  if(s.required!==undefined&&!Array.isArray(s.required))continue
   const fields=Object.entries(s.properties??{}),required=s.required??[]
   if(fields.length>32||!Array.isArray(required)||required.some(k=>!fields.some(([n])=>n===k)))continue
-  if(fields.some(([n,f])=>!safeName(n)||!['string','integer','number','boolean'].includes(f?.type)))continue
+  if(fields.some(([n,f])=>!safeName(n)||!['string','integer','number','boolean'].includes(f?.type)||compound(f)))continue
   tools.set(name,fields.map(([n,f])=>({name:n,type:f.type,required:required.includes(n)})))
  }
  if(!tools.size)throw Error('No compatible tools')
@@ -54,9 +69,9 @@ class Upstreams{
   this.c.log({client,workspace:'MCP servers',op:'MCP server',args:{path:row.config.id}},outcome)
  }
  async connect(raw){
-  const parsed=configSchema.safeParse(raw)
-  if(this.c.paused||!parsed.success||this.rows.size>=8||this.rows.has(raw.id))throw Error('Resume sharing and choose a valid, unique server configuration (maximum 8).')
-  const row={config:parsed.data,status:'connecting',grants:new Map(),tools:new Map(),failures:0}
+  const config=parseConfig(raw)
+  if(this.c.paused||!config||this.rows.size>=8||this.rows.has(raw.id))throw Error('Resume sharing and choose a valid, unique server configuration (maximum 8).')
+  const row={config,status:'connecting',grants:new Map(),tools:new Map(),failures:0}
   this.rows.set(raw.id,row)
   try{await this.start(row)}
   catch{
@@ -163,4 +178,4 @@ class Upstreams{
   }catch{throw Error('External call failed or returned unsupported content. Check for side effects before retrying.')}
  }
 }
-module.exports={Upstreams}
+module.exports={Upstreams,parseConfig,discover}

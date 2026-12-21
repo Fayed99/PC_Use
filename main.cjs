@@ -192,6 +192,11 @@ async function handle(e,cmd,p){
  case 'upstreamConnect':return c.upstreams.connect(p)
  case 'upstreamGrant':return c.upstreams.grant(p)
  case 'upstreamRemove':return c.upstreams.remove(p)
+ case 'integrationCheck':{
+  const picker=await dialog.showOpenDialog(win,{properties:['openFile'],title:'Check integration compatibility',filters:[{name:'JSON configuration',extensions:['json']}]})
+  if(picker.canceled||picker.filePaths.length!==1)return null
+  return require('./integration-check.cjs').inspectFile(picker.filePaths[0])
+ }
  case 'pluginPick':{
   const picker=await dialog.showOpenDialog(win,{properties:['openFile'],title:'Review a PC Use plugin',filters:[{name:'Plugin manifest',extensions:['json']}]})
   if(picker.canceled||!picker.filePaths.length)return null

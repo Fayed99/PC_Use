@@ -2,6 +2,8 @@
 
 Use one PC Use connection to reach selected tools on several servers. Two servers can both have a tool called `search` because each request names the server and tool separately.
 
+To review a configuration first, use the [offline compatibility checker](integration-check.md).
+
 ## Set up a session
 
 1. Resume sharing. Open **Connections → MCP servers → Add MCP server**.

@@ -507,7 +507,7 @@ function upstreamsSection(){
  return `<details id="upstream-servers" class="panel pad advanced-panel space"${upstreamsOpen?' open':''}>
   <summary><span class="summary-title">${icon('server')}<span>MCP servers</span></span><span class="summary-meta"><span class="tag">${list.length}</span><span class="chevron" aria-hidden="true">${icon('chevron-right')}</span></span></summary>
   <div class="advanced-body">
-   <div class="bar"><small>Session-only upstream MCP servers. Every tool call asks for approval. Pausing sharing clears connected servers.</small>${button('upstreamModal','Add MCP server','plus','small')}</div>
+   <div class="bar"><small>Session-only upstream MCP servers. Every tool call asks for approval. Pausing sharing clears connected servers.</small><div class="buttons">${button('integrationCheck','Check JSON file','list-checks','small')}${button('upstreamModal','Add MCP server','plus','small')}</div></div>
    <div class="space">${rows}</div>
   </div>
  </details>`
@@ -1515,6 +1515,19 @@ document.addEventListener('click',async e=>{
  case 'pluginRemove':{
   await invoke('pluginRemove',id)
   modal.close();await sync();notice('Custom plugin removed.');return}
+ case 'integrationCheck':{
+  const report=await api.invoke('integrationCheck')
+  if(!report)return
+  const entries=Array.isArray(report.entries)?report.entries:[]
+  const rows=entries.length
+   ?entries.map(item=>{
+    const reasons=Array.isArray(item?.reasons)&&item.reasons.length
+     ?`<ul class="plugin-tools">${item.reasons.map(r=>`<li>${esc(r)}</li>`).join('')}</ul>`
+     :''
+    return `<div class="summary"><div class="rule-title"><strong>#${esc(item?.index)} · ${esc(item?.kind)}</strong><span class="tag">${esc(item?.status)}</span></div>${reasons}</div>`
+   }).join('')
+   :'<p>No entries reported.</p>'
+  return show('Compatibility report',`<div class="warn">Offline format check only — no trust verification, execution, installation, or permission grant is performed. Supports local JSON for MCP configs, MCP tool lists, and PC Use plugins.</div><div class="summary"><strong>Format:</strong> ${esc(report.format)} · <strong>Status:</strong> <span class="tag">${esc(report.status)}</span></div>${rows}`)}
  case 'upstreamModal':return show('Connect MCP server',`<div class="warn"><strong>Local code execution &amp; HTTPS trust</strong><p>A <code>stdio</code> server executes local code at the specified absolute path with your OS account’s privileges. An <code>https</code> server receives tool calls and any bearer token over HTTPS — connect only to servers you trust. Credentials are session-only and cleared on close; pausing sharing clears all servers. Every tool call asks for approval.</p></div><label class="field space" for="upstreamConfig">Session-only JSON config<textarea id="upstreamConfig" rows="6" autocomplete="off" spellcheck="false" placeholder='{"id":"example","type":"https","url":"https://mcp.example.com"}'></textarea></label>`,'Connect server','upstreamConnect')
  case 'upstreamConnect':{
   const field=$('#upstreamConfig')

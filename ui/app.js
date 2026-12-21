@@ -879,6 +879,25 @@ function connectionMethods(){
    ]}
  }
 }
+function parseRelayBundle(raw){
+ let obj
+ try{obj=JSON.parse(String(raw||''))}catch{throw Error('Enter a valid JSON bundle with origin and token.')}
+ if(!obj||typeof obj!=='object'||Array.isArray(obj))throw Error('Bundle must be a JSON object.')
+ let u
+ try{u=new URL(String(obj.origin||'').trim())}catch{throw Error('Enter a valid HTTPS origin, such as https://mcp.example.com.')}
+ if(u.protocol!=='https:'||u.username||u.password||u.pathname!=='/'||u.hash||u.search||u.port)throw Error('Origin must be a root HTTPS address with no path, query, or port.')
+ if(u.hostname.endsWith('.trycloudflare.com'))throw Error('Temporary trycloudflare.com addresses cannot be used here.')
+ const token=typeof obj.token==='string'?obj.token.trim():''
+ if(!/^[A-Za-z0-9_-]{43}$/.test(token))throw Error('Relay token must be exactly 43 base64url characters.')
+ return {origin:u.origin,token}
+}
+function relayStatusBlock(){
+ const r=state?.relay&&typeof state.relay==='object'?state.relay:{status:'offline',origin:''}
+ const st=['offline','connecting','online','reconnecting','rejected'].includes(r.status)?r.status:'offline'
+ const active=st==='connecting'||st==='online'||st==='reconnecting'
+ const tone=st==='online'?'outcome':st==='rejected'?'denied':active?'ask':''
+ return `<div id="relay-status" class="summary space"><div class="bar"><div><strong>Self-hosted relay</strong> <span class="tag ${tone}">${esc(st)}</span>${r.origin?` <small>${esc(r.origin)}</small>`:''}</div><div class="buttons">${button('relayModal','Connect self-hosted relay','link-2','small')}${active?button('relayStop','Disconnect relay','x','danger small'):''}</div></div><small>Optional built-in connector for your own HTTPS relay. Token stays in memory only; manual setup above still works.</small></div>`
+}
 function methodGuide(methods){
  const selected=methods[permMethod]
  const group=(title,category)=>{
@@ -892,7 +911,7 @@ function methodGuide(methods){
   <div class="method-guide"><div class="bar"><h3>${esc(selected.name)}</h3><div class="buttons">
   ${selected.link?button('connector',({tailscale:'Download Tailscale',cloudflare:'Cloudflare dashboard'})[permMethod]||'Provider guide','link-2','text small',selected.link):''}
   ${permMethod==='tailscale'?button('connector','Admin console','link-2','text small','TailscaleAdmin'):''}</div></div>
-  ${steps}</div>`
+  ${steps}${permMethod==='relay'?relayStatusBlock():''}</div>`
 }
 
 let setupClient='',setupRoute='permanent',setupRouteChosen=false,setupProvider='ChatGPT',permMethod='tailscale'
@@ -919,7 +938,7 @@ function hydrateSetupPreferences(){
 
 function setupRenderKey(){
  const clients=state.clients.filter(hasAccess).map(c=>`${c.id}:${c.name}:${c.whole?1:0}:${Object.keys(c.rules).length}`).join('|')
- return JSON.stringify([state.local||'',state.error||'',state.paused,state.origin||'',state.connectionMethod||'',state.web?.phase||'',state.web?.detail||'',state.web?.origin||'',clients])
+ return JSON.stringify([state.local||'',state.error||'',state.paused,state.origin||'',state.connectionMethod||'',state.web?.phase||'',state.web?.detail||'',state.web?.origin||'',state.relay?.status||'',state.relay?.origin||'',clients])
 }
 
 const failureNotes={
@@ -1373,6 +1392,11 @@ async function prepare(act,id){
 
 
 document.addEventListener('input',e=>{
+ if(e.target.id==='relayBundle'){
+  const output=$('#relayTarget')
+  try{output.textContent=parseRelayBundle(e.target.value).origin}
+  catch{output.textContent='Waiting for a valid relay bundle'}
+ }
  if(e.target.id==='name')draft.name=e.target.value
  if(e.target.id==='sandbox-image'&&draft.sandbox&&draft.sandbox.mode!=='native'){
   draft.sandbox.image=e.target.value
@@ -1501,6 +1525,25 @@ document.addEventListener('click',async e=>{
  case 'upstreamRemove':{
   await invoke('upstreamRemove',id)
   await sync();notice('MCP server removed.');return}
+ case 'relayModal':return show('Connect self-hosted relay',`<div class="warn"><strong>Relay trust warning</strong><p>This relay sees all traffic, including secrets, file contents, and requests. Connecting pauses sharing and invalidates existing local and permanent sign-ins. Pausing again disconnects this relay. The relay token is held only in memory and is never saved, logged, or displayed.</p></div><label class="field space" for="relayBundle">Private JSON bundle<input id="relayBundle" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the private relay JSON"></label><p>Check the destination before connecting.</p><bdi id="relayTarget">Waiting for a valid relay bundle</bdi>`,'Connect relay','relayConnect')
+ case 'relayConnect':{
+  const field=$('#relayBundle')
+  const {origin,token}=parseRelayBundle(field?.value)
+  await invoke('relayConnect',{origin,token})
+  if(field)field.value=''
+  checkedLink=false;linkStatus='';linkTone='';originError='';originDirty=false;addressDrafts.delete('relay')
+  modal.close()
+  await sync()
+  originDraft=permanent()?state.origin:''
+  draw()
+  notice('Self-hosted relay connecting. Run Check link once online before pairing.')
+  return}
+ case 'relayStop':{
+  await invoke('relayStop')
+  await sync()
+  draw()
+  notice('Self-hosted relay disconnected.')
+  return}
  case 'startTrust':{
   const tools=[...modal.querySelectorAll('input[data-folder]:checked')].map(el=>[el.dataset.folder,el.value])
   if(!tools.length)throw Error('Choose at least one tool.')
@@ -1596,6 +1639,8 @@ document.addEventListener('click',async e=>{
   const keepEditing=modal.querySelector('[data-act=discard]')
   const upField=$('#upstreamConfig')
   if(upField)upField.value=''
+  const rf=$('#relayBundle')
+  if(rf)rf.value=''
   modal.close()
   if(!keepEditing)return
   page='edit';draw();$('#name').focus();return}
@@ -1945,6 +1990,8 @@ modal.addEventListener('close',()=>{
  clearTimeout(expiry)
  const upField=$('#upstreamConfig')
  if(upField)upField.value=''
+ const rf=$('#relayBundle')
+ if(rf)rf.value=''
  if(pendingSetup?.quick&&pendingSetup.element===$('#progress')&&state.web?.phase!=='ready')api.invoke('webStop').catch(e=>notice(e.message))
  modal.replaceChildren()
 })

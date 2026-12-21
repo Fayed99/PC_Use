@@ -56,3 +56,9 @@ Installation grants no access. The owner enables a specific manifest for a saved
 Only the desktop owner can connect a server, supply credentials or grant tools. These grants are independent of workspace file permissions. External servers have their own authority, including any rights of the account behind a bearer token. A local server is trusted native code running under your user account. Connecting starts it immediately and automatic recovery can start it again.
 
 Each external tool call requires separate approval. Review the destination and arguments before approving. PC Use suppresses external tool descriptions and returns text as untrusted data. Names and results can still mislead people and models. Never rely on output redaction to contain an untrusted server. Pause sharing to clear the session. Already dispatched actions may finish. See [MCP server limits](docs/mcp-servers.md).
+
+## Self-hosted relay
+
+Treat the relay host and TLS proxy as trusted infrastructure. They can inspect and modify all traffic. Use a dedicated hostname per desktop and protect the reusable relay file like a password. The desktop connects outbound over WSS. The relay token authenticates this link only. Assistants still need their own OAuth pairing and the desktop enforces its saved access rules.
+
+The desktop accepts only the supported PC Use routes and forwards them to its current loopback listener. Both endpoints filter headers and bound request and response sizes. Pause sharing to disconnect and discard the in-memory link. Disconnecting cannot undo an action already dispatched. See [relay setup and rotation](docs/relay.md).

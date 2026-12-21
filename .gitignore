@@ -16,3 +16,6 @@ docs/mcp-desktop-*.md
 access.json*
 oauth-clients.json*
 __pycache__/
+
+# Private self-hosted relay configuration
+pc-use-relay.json

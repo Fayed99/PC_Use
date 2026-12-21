@@ -6,7 +6,7 @@ For a web assistant, **Temporary connection** lets PC Use start and stop a Cloud
 
 **Recommended for remote access** — Use [Tailscale Funnel in background mode](https://tailscale.com/docs/reference/tailscale-cli/funnel#effects-of-rebooting-and-restarting) without buying a domain, or [run a named Cloudflare tunnel as a service](https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/as-a-service/) on your own domain. Both provide a stable address. Keep the PC awake with PC Use running on the configured port.
 
-**Using your own infrastructure?** Choose VPS + Caddy or a custom HTTPS relay. The example VPS command needs an active SSH session. For unattended use, arrange for the connection to restart after interruptions.
+**Using your own infrastructure?** [Run the built-in relay server](relay.md) on a trusted host and connect with its private JSON file. For an existing tunnel, choose VPS + Caddy or a custom HTTPS relay. The example VPS command needs an active SSH session. For unattended use, arrange for the connection to restart after interruptions.
 
 | Provider | What you need | When to choose it |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ If the URL changes, save the new one, check it and pair again. To disconnect, pa
 
 For **VPS + Caddy**, run the SSH command on the PC and put the Caddyfile block on the VPS. Substitute your own SSH login and DNS name. Keep the forwarded port bound to VPS loopback and blocked from the internet. Caddy terminates HTTPS and forwards requests over the SSH connection.
 
-For **Custom HTTPS relay**, use a dedicated HTTPS hostname on port 443. Forward the entire site to the loopback upstream shown in the app. Preserve the public or upstream Host, Authorization, WWW-Authenticate and X-PC-Use-Instance headers. Path prefixes and extra login pages can break OAuth. [Verify the route](stable-url.md#verify-the-route) before sharing.
+For a manually configured **Custom HTTPS relay**, use a dedicated HTTPS hostname on port 443. Forward the entire site to the loopback upstream shown in the app. Preserve the public or upstream Host, Authorization, WWW-Authenticate and X-PC-Use-Instance headers. Path prefixes and extra login pages can break OAuth. [Verify the route](stable-url.md#verify-the-route) before sharing.
 
 Only use a provider you trust with the traffic it handles. PC Use does not provision a hosted relay or manage your external account.
 

@@ -1,6 +1,8 @@
 const {app,BrowserWindow,ipcMain,dialog,shell,globalShortcut}=require('electron')
 const fs=require('node:fs'),path=require('node:path'),exec=require('node:util').promisify(require('node:child_process').execFile)
 const {Control}=require('./control.cjs'),{workspace,available,block}=require('./files.cjs'),{start}=require('./server.cjs')
+const {RelayLink,parseBundle}=require('./relay-link.cjs')
+let changingEndpoint=false
 const {QuickTunnel,verify}=require('./tunnel.cjs')
 const {detectCapabilities,refreshCapabilities}=require('./capabilities.cjs')
 const {registerEmergency,stopSharing,dispatchInput}=require('./emergency.cjs')
@@ -131,7 +133,7 @@ const checks=new WeakMap()
    w.available=await checks.get(w)
   })
  ])
-  return {...c.data,upstreams:c.upstreams.state(),pluginCatalog:c.plugins.catalog.list(),pluginGrants:c.plugins.state(),checkpoints:checkpoints.list(),deviceReady:fs.existsSync(registryPath()),deviceGrants:[...c.deviceGrants.values()].map(({id,expiresAt,fleet})=>({id,expiresAt,devices:fleet.status})),sharedTabs:c.tabBridge?.status()||[],activeInput,emergencyShortcut:emergency?.label??null,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
+  return {...c.data,relay:c.relay.state,upstreams:c.upstreams.state(),pluginCatalog:c.plugins.catalog.list(),pluginGrants:c.plugins.state(),checkpoints:checkpoints.list(),deviceReady:fs.existsSync(registryPath()),deviceGrants:[...c.deviceGrants.values()].map(({id,expiresAt,fleet})=>({id,expiresAt,devices:fleet.status})),sharedTabs:c.tabBridge?.status()||[],activeInput,emergencyShortcut:emergency?.label??null,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
 }
 async function handle(e,cmd,p){
  if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Desktop access only')
@@ -253,7 +255,30 @@ async function handle(e,cmd,p){
   const destinations=cmd==='connector'?connectors:providers
   if(typeof p!=='string'||!Object.hasOwn(destinations,p))throw Error('Unknown destination')
   return shell.openExternal(destinations[p])}
+ case 'relayStop':
+  c.pause(true)
+  return c.relay.state
+ case 'relayConnect':{
+  if(changingEndpoint)throw Error('Wait for the address change to finish.')
+  let bundle
+  try{bundle=parseBundle(p)}catch{throw Error('Use a valid private relay file with a public HTTPS hostname.')}
+  changingEndpoint=true
+  try{
+   c.pause(true)
+   tunnel.stop()
+   c.data.origin=bundle.origin
+   c.data.connectionMethod='relay'
+   const starting=listen()
+   const generation=c.epoch
+   await starting
+   notify()
+   if(!service||status||!c.paused||generation!==c.epoch)throw Error('Relay setup interrupted. Review Server setup and try again.')
+   c.relay.connect(bundle,service)
+   return c.relay.state
+  }finally{changingEndpoint=false}
+ }
  case 'endpoint':{
+  if(changingEndpoint)throw Error('Wait for the address change to finish.')
   const method=typeof p==='string'?'relay':p?.method
   if(!['ngrok','pinggy','localhostrun','tailscale','cloudflare','relay','caddy'].includes(method))throw Error('Unknown connection provider')
   if(typeof p!=='string')p=p.address
@@ -266,8 +291,10 @@ async function handle(e,cmd,p){
   origin=u.origin
   }
   c.data.connectionMethod=origin?method:undefined
-  if(origin===c.data.origin&&service&&!status){notify();return state()}
-  c.pause(true);c.data.origin=origin;await listen();notify()
+  if(origin===c.data.origin&&service&&!status&&(!c.relay.session||method==='relay')){notify();return state()}
+  changingEndpoint=true
+  try{c.pause(true);c.data.origin=origin;await listen();notify()}
+  finally{changingEndpoint=false}
   if(status)throw Error(status)
   break}
  default:throw Error('Unknown action')
@@ -288,6 +315,7 @@ else{
  }
  const data=fs.existsSync(filename)?JSON.parse(fs.readFileSync(filename,'utf8')):undefined
   c=new Control(data,notify,process.platform==='linux'?undefined:p=>shell.trashItem(p));config=filename
+  c.relay=new RelayLink(changed)
   c.expire()
   try{c.tabBridge=await startTabBridge(c,app.commandLine.hasSwitch('ephemeral-port')?0:47664)}
   catch(err){console.warn('Browser tab sharing unavailable',err.code)}

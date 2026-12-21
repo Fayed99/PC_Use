@@ -64,6 +64,8 @@ Download the [latest release](https://github.com/Fayed99/PC_Use/releases/latest)
 
 ![Server setup with temporary, external and local connection options](docs/guided-setup.png)
 
+**Have a VPS?** [Run the self-hosted PC Use relay](docs/relay.md) for a stable HTTPS address. Your desktop connects outbound. Only use a server you trust with your files and credentials.
+
 **Want to skip Cloudflare and Tailscale?** Choose ngrok, localhost.run, Pinggy, a VPS with Caddy or your own HTTPS relay. PC Use shows the commands for your local port.
 
 ![Seven external providers with commands for the selected option](docs/connection-providers.png)

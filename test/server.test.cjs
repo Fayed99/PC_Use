@@ -25,16 +25,16 @@ async function authorize(fetch,base,client_id,pin,status=303){
  a.equal(url.searchParams.get('iss'),base+'/')
  return {grant_type:'authorization_code',client_id,code:url.searchParams.get('code'),redirect_uri,code_verifier:verifier,resource:base+'/mcp/'}
 }
-for(const mode of live?['TCP','HTTPS proxy']:['In memory'])test(mode+': MCP over HTTP, OAuth pairing, fresh policy and revocation',async t=>{
+for(const mode of live?['TCP','HTTPS proxy','Self-hosted relay']:['In memory'])test(mode+': MCP over HTTP, OAuth pairing, fresh policy and revocation',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fp-http-'))
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
  fs.writeFileSync(dir+'/note.txt','hello')
  // Exercise the real helper's staged delete without touching the desktop Trash.
  const c=new Control(undefined,undefined,item=>fs.renameSync(item,dir+'/trashed')),w=await c.add(dir,'Notes')
  const x=await c.save({name:'Test',rules:{[w.id]:{read:'allow',browse:'allow',search:'allow',modify:'ask'}}});c.pause(false)
- const s=mode==='HTTPS proxy'?await require('./https-proxy.cjs')(c,t):live?await start(c,0):createService(c,47663)
- const fetch=live?globalThis.fetch:require('./memory-http.cjs')(s.app)
- t.after(()=>{c.pause(true);return live?s.close():s.reset()})
+ const s=mode==='Self-hosted relay'?await require('./relay-fixture.cjs')(c,t):mode==='HTTPS proxy'?await require('./https-proxy.cjs')(c,t):live?await start(c,0):createService(c,47663)
+ const fetch=s.fetch||(live?globalThis.fetch:require('./memory-http.cjs')(s.app))
+ t.after(()=>{c.pause(true);if(!s.link)return live?s.close():s.reset()})
  const base=s.origin,uri=base+'/mcp'
  const denied=await fetch(uri)
  a.equal(denied.status,401)
@@ -105,6 +105,13 @@ for(const mode of live?['TCP','HTTPS proxy']:['In memory'])test(mode+': MCP over
  a.equal((await fetch(uri,requestInit)).status,401)
  const refresh=new URLSearchParams({grant_type:'refresh_token',client_id,refresh_token:tokens.refresh_token})
  a.equal((await fetch(base+'/token',{method:'POST',body:refresh}).then(r=>r.json())).error,'invalid_grant')
+ if(s.link){
+  c.relay=s.link
+  c.pause(true)
+  a.equal(s.link.state.status,'offline')
+  await new Promise(resolve=>setTimeout(resolve,50))
+  a.equal((await fetch(uri)).status,503)
+ }
 })
 
 async function oauth(t){

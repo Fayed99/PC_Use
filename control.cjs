@@ -119,6 +119,7 @@ class Control{
  }
  clear(id,channel){
   this.epoch++
+  if(!id&&!channel)this.relay?.stop()
   if(!channel){this.plugins.clear(id);this.upstreams.clear(id)}
   if(!channel)for(const [owner,grant] of this.trust){
    if(id&&owner!==id)continue

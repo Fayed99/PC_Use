@@ -1,12 +1,13 @@
 const {spawn,execFile}=require('node:child_process')
 const {randomUUID}=require('node:crypto')
 const {helper}=require('./files.cjs')
+const {redact}=require('./credential-guard.cjs')
 const windows=process.platform==='win32'
 const capacity=262144
 const owns=(t,r)=>t.id===r.id&&t.channel===r.channel&&t.workspace===r.args.workspace
 function summary(t){
  const {session,client,folder,command,status,started,ended,exitCode}=t
- return {session,client,folder,command,status,started,ended,exitCode,pid:t.child.pid}
+ return {session,client:redact(client),folder:redact(folder),command:redact(command),status,started,ended,exitCode,pid:t.child.pid}
 }
 function output(t,cursor=0){
  const start=t.cursor-t.output.length
@@ -96,7 +97,7 @@ class Tasks{
   try{
    child=spawn(exe,args,{cwd:isolated?.cwd||resolved.cwd,env:isolated?.env||(sandbox?{PATH:'/usr/bin:/bin'}:environment),windowsHide:true,detached:!windows,stdio:'pipe'})
   }catch(e){await isolated?.cleanup();throw e}
-  const t={session:randomUUID(),id:r.id,channel:r.channel,workspace:r.w.id,folder:r.workspace,client:r.client,command,child,
+  const t={session:randomUUID(),id:r.id,channel:r.channel,workspace:r.w.id,folder:redact(r.workspace),client:redact(r.client),command:redact(command),child,
    started:Date.now(),status:'running',cursor:0,output:'',listeners:new Set()}
   this.items.set(t.session,t)
   const wake=()=>{for(const fn of t.listeners)fn()}

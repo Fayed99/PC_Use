@@ -694,6 +694,7 @@ test('upgrade blocks legacy desktop input until reviewed and remembers each deci
   delete client.inputReviewed
  }
  const file=path.join(profile,'access.json')
+ control.data.log.push({time:Date.now(),op:'read',outcome:'Allowed',client:'Editor',workspace:'Notes',path:'API_KEY=fake-old-credential'})
  fs.writeFileSync(file,JSON.stringify(control.data))
  const packed=process.env.FP_PACKED
  const app=await _electron.launch({executablePath:packed||require('electron'),chromiumSandbox:true,
@@ -719,6 +720,8 @@ test('upgrade blocks legacy desktop input until reviewed and remembers each deci
  await page.locator('#confirmInputRestore').check()
  await page.locator('[data-act=confirmRestoreInput]').click()
  await pending.waitFor({state:'detached'})
+ a.doesNotMatch(fs.readFileSync(file,'utf8'),/fake-old-credential/)
+ a.doesNotMatch(JSON.stringify(await page.evaluate(async()=>(await window.api.invoke('state')).log)),/fake-old-credential/)
  const saved=new Control(JSON.parse(fs.readFileSync(file,'utf8')))
  a.deepEqual(saved.data.clients.map(c=>[!!c.inputReview,c.rules[w.id].input,c.rules[w.id].read]),[[false,'off','allow'],[false,'allow','allow']])
  a.equal(await page.evaluate(async()=>(await window.api.invoke('state')).paused),true)

@@ -1,4 +1,5 @@
 'use strict'
+const {hasCredential}=require('./credential-guard.cjs')
 const {randomUUID}=require('node:crypto')
 const path=require('node:path')
 const z=require('zod')
@@ -173,6 +174,7 @@ class Upstreams{
    if(r.cancelled||out.isError)throw Error()
    const text=out.content.filter(item=>item.type==='text').map(item=>item.text).join('\n')
    if(!text||Buffer.byteLength(text)>65536)throw Error()
+   if(hasCredential(text))return {untrustedText:'[redacted]'}
    for(const secret of [row.config.token,...Object.values(row.config.env||{})])if(secret&&text.includes(secret))return {untrustedText:'[redacted]'}
    return {untrustedText:text}
   }catch{throw Error('External call failed or returned unsupported content. Check for side effects before retrying.')}

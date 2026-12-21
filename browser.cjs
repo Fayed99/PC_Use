@@ -1,4 +1,5 @@
 'use strict'
+const {hasCredential}=require('./credential-guard.cjs')
 const crypto = require('node:crypto')
 
 const ACTIONS = new Set([
@@ -120,6 +121,7 @@ function redactUrl(raw) {
 
 function redactText(text) {
   if (typeof text !== 'string' || !text) return ''
+  if (hasCredential(text)) return '[REDACTED]'
   let out = text.replace(INLINE_URL_RX, match => redactUrl(match))
   out = out.replace(AUTH_SCHEME_RX, '$1 [REDACTED]')
   out = out.replace(JWT_RX, '[REDACTED]')

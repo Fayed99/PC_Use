@@ -12,7 +12,7 @@ Expand **Preview untrusted instructions** to see the plain text that would be sa
 
 ## Save a private copy
 
-Choose **Save to library** within five minutes of reviewing a file. Closing the review discards the pending import. The library holds up to 32 skills with up to 64 KiB of UTF-8 instructions each. PC Use stores the name, description, displayed instructions and warnings in plain text in its local settings file. Keep secrets out of skills.
+Choose **Save to library** within five minutes of reviewing a file. Closing the review discards the pending import. The library holds up to 32 skills with up to 64 KiB of UTF-8 instructions each. PC Use stores the name, description, displayed instructions and warnings in plain text in its local settings file. Keep secrets out of skills. [Credential checks](credential-protection.md) can block a preview, save or sharing request when they detect an embedded value.
 
 Use the filter under **Saved skills** to find a name or description. **View skill** opens the saved instructions. Editing the source file leaves the copy unchanged. To replace it, remove the old copy and review the new file. Removal ends sharing for every connection and leaves the original file untouched.
 

@@ -1,4 +1,5 @@
 'use strict'
+const {requireClean}=require('./credential-guard.cjs')
 const {randomUUID}=require('node:crypto')
 const path=require('node:path')
 const {readSkillFile}=require('./integration-file.cjs')
@@ -11,6 +12,7 @@ class SkillReview{
  open(file){
   this.clear()
   const report=inspectSkill(readSkillFile(file),path.basename(path.dirname(file)),true)
+  requireClean(report)
   const {name,description,warnings,preview:instructions}=report
   if(Buffer.byteLength(instructions)>65536){
    return {...report,preview:instructions.slice(0,4096),truncated:true}

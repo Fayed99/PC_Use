@@ -222,7 +222,7 @@ async function handle(e,cmd,p){
  case 'pick':{
  const picker=await dialog.showOpenDialog(win,{properties:['openDirectory'],title:'Select a folder to share'})
  if(!picker.canceled)return c.add(picker.filePaths[0]);return null}
- case 'rename':{const w=c.data.folders.find(w=>w.id===p.id);if(w&&p.name.trim()&&p.name.length<=64){w.name=p.name.trim();notify()}break}
+ case 'rename':{const w=c.data.folders.find(w=>w.id===p.id);if(w&&p.name.trim()&&p.name.length<=64){require('./credential-guard.cjs').requireClean(p.name);w.name=p.name.trim();notify()}break}
  case 'remove':checkpoints.removeWorkspace(p);c.remove(p);break
  case 'restrict':c.restrict(p);if(status)throw Error(status);return
  case 'save':{

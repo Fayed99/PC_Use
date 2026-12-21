@@ -1,5 +1,7 @@
 # Security and recovery
 
+[Credential protection](docs/credential-protection.md) explains which activity fields are masked and which outputs can still contain secrets.
+
 Use a separate connection for each assistant and start with a dedicated folder. Read access may send file contents to a provider. Whole-computer access can expose personal data, and editing scripts can change what runs on your computer. Folder exclusions cannot detect every secret.
 
 - Treat files and prompts as untrusted. Treat [registry listings](docs/registry.md) as untrusted publisher content. Check the operator and package source independently. Online searches send the search term to the official registry. Inspect paths and proposed edits before approval. Large changes may not include a full preview.

@@ -1,4 +1,5 @@
 'use strict'
+const {requireClean}=require('./credential-guard.cjs')
 const {createHash}=require('node:crypto')
 const z=require('zod')
 const safeText=z.string().refine(v=>v.trim().length>0&&!/[\p{Cf}\x00-\x08\x0b-\x1f\x7f-\x9f]/u.test(v))
@@ -22,11 +23,12 @@ class SkillCatalog{
    this.save()
   }
  }
- add(snapshot){
+ add(snapshot,installing=false){
   if(this.rows.size>=32)throw Error('Remove a skill first. The library holds 32 skills.')
   const result=schema.safeParse(snapshot)
   if(!result.success)throw Error('Invalid skill snapshot.')
   const row=result.data
+  if(installing)requireClean(row)
   if(this.rows.has(row.name))throw Error('A skill with this name already exists. Remove it before importing another copy.')
   const digest=createHash('sha256').update(JSON.stringify(row)).digest('hex')
   const stored={...row,digest}
@@ -37,7 +39,7 @@ class SkillCatalog{
   this.data.skills=[...this.rows.values()].map(({digest,...row})=>structuredClone(row))
  }
  install(snapshot){
-  const result=this.add(snapshot)
+  const result=this.add(snapshot,true)
   this.save()
   return result
  }

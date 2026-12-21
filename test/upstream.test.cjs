@@ -130,7 +130,7 @@ test('external approval rejects direction overrides and bounds preview arguments
 test('external results redact bearer tokens and withhold oversized output',async t=>{
  const {c,client,request,grant,id}=await setup(t)
  grant()
- for(const text of ['credential','x'.repeat(65537)]){
+ for(const text of ['credential','ACCESS_TOKEN=fake-private-phrase','x'.repeat(65537)]){
   client.call=async()=>({content:[{type:'text',text}]})
   const {pending}=request()
   await c.decide(pending,true)

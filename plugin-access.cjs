@@ -1,4 +1,5 @@
 'use strict'
+const {requireClean}=require('./credential-guard.cjs')
 const {PluginCatalog,bundledPlugins}=require('./plugin-catalog.cjs')
 const {resolveTool}=require('./plugin-sdk.cjs')
 
@@ -47,6 +48,7 @@ class PluginAccess{
   const next=new Map()
   for(const p of plugins){
    const row=this.catalog.get(p.id)
+   requireClean(row.manifest)
    if(row.digest!==p.digest||next.has(p.id))throw Error('Plugin selection changed. Review it again.')
    next.set(p.id,row.digest)
   }

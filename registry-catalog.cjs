@@ -1,4 +1,5 @@
 'use strict'
+const {requireClean}=require('./credential-guard.cjs')
 const z=require('zod')
 const fs=require('node:fs')
 const {randomUUID}=require('node:crypto')
@@ -91,6 +92,7 @@ class RegistryCatalog{
   const parsed=request.safeParse(input)
   if(!parsed.success)throw Error('Enter 3–80 characters for online search or leave the name blank.')
   const {action,search}=parsed.data
+  requireClean(search)
   if(this.catalog===undefined)this.catalog=readCache(this.file)
   const current=search?(this.query===search?this.results:null):this.catalog
   if(action==='cached')return view(current)

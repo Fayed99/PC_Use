@@ -19,7 +19,7 @@ Listings contain publisher-supplied text. A compatible label does not establish 
 
 ## Privacy and offline use
 
-**Search / Refresh** and **Load more** contact the registry. The registry receives the online search term, so keep credentials and private details out of it. PC Use keeps only the most recent named search in memory. The unfiltered catalog is saved separately as `mcp-registry-cache.json` under the app’s user data directory. Refreshing with a blank name replaces the saved pages.
+**Search / Refresh** and **Load more** contact the registry. The registry receives the online search term, so keep credentials and private details out of it. PC Use blocks [recognized credential patterns](credential-protection.md) before sending a search. PC Use keeps only the most recent named search in memory. The unfiltered catalog is saved separately as `mcp-registry-cache.json` under the app’s user data directory. Refreshing with a blank name replaces the saved pages.
 
 PC Use flags older data after an hour. If a request fails, previous results for the same search or catalog remain available when possible. There is no automatic background sync.
 

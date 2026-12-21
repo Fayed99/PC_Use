@@ -24,7 +24,7 @@ Start with a clean folder and a local page you control. Enable **Scheduled reque
 }
 ```
 
-Review the entire plan in **Approvals**. **Authorize workflow** preapproves only those steps, including those set to Ask, until the job expires or stops. Each tool must be enabled at approval and execution. Turning a permission off blocks the step. Use **Deny** if anything looks unfamiliar. A plan is stored in local settings as plain text. Keep passwords, tokens, confidential text and private URLs out of it.
+Review the entire plan in **Approvals**. **Authorize workflow** preapproves only those steps, including those set to Ask, until the job expires or stops. Each tool must be enabled at approval and execution. Turning a permission off blocks the step. Use **Deny** if anything looks unfamiliar. A plan is stored in local settings as plain text. Keep passwords, tokens, confidential text and private URLs out of it. PC Use [checks for common credentials](credential-protection.md) when creating or resuming a plan.
 
 After approval the assistant calls `approval_result` with the pending ID to obtain the workflow key. Use `workflow_list` with the same workspace and sign-in to see outcomes. Use `workflow_cancel` with the workspace and key to stop and remove a job. The owner can open **System & tasks → Scheduled requests → Details** to inspect the plan and recent history. **Remove** deletes the definition and its run history.
 

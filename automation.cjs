@@ -1,4 +1,5 @@
 'use strict'
+const {redact}=require('./credential-guard.cjs')
 const crypto = require('node:crypto')
 
 const EVENTS = new Set(['file_created', 'file_updated', 'file_moved'])
@@ -88,8 +89,8 @@ class Automations {
       id: item.scope.id,
       channel: item.scope.channel,
       workspace: item.scope.workspace,
-      command: item.command,
-      cwd: item.cwd,
+      command: redact(item.command),
+      cwd: redact(item.cwd),
       kind: item.kind,
       createdAt: item.createdAt,
       expiresAt: item.expiresAt,
@@ -249,8 +250,8 @@ class Automations {
         id: scopeCopy.id,
         channel: scopeCopy.channel,
         workspace: scopeCopy.workspace,
-        command: item.command,
-        cwd: item.cwd,
+        command: redact(item.command),
+        cwd: redact(item.cwd),
         pending: item.lastPending
       }
     } catch (err) {
@@ -259,10 +260,10 @@ class Automations {
         id: scopeCopy.id,
         channel: scopeCopy.channel,
         workspace: scopeCopy.workspace,
-        command: item.command,
-        cwd: item.cwd,
+        command: redact(item.command),
+        cwd: redact(item.cwd),
         pending: null,
-        error: err && err.message ? err.message : 'Request failed'
+        error: err && err.message ? redact(err.message) : 'Request failed'
       }
     } finally {
       item.inFlight = false

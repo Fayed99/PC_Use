@@ -553,3 +553,13 @@ test('validates owner and arguments strictly', async () => {
   await a.rejects(browser.run('ok', { action: 'fill', tab: 'missing', selector: '', value: 'a' }), /selector/i)
   await a.rejects(browser.run('ok', { action: 'fill', tab: 'missing', selector: 'input', value: 123 }), /string value/i)
 })
+
+test('console messages containing credentials hide the entire message',async()=>{
+ const mock=createMockElectron()
+ const browser=new Browser({electron:mock.electron,settleMs:0})
+ const tab=await browser.run('private',{action:'open',url:'https://example.org'})
+ const wc=mock.windows[0].webContents
+ wc.emit('console-message',{level:'info',message:'Cookie: first=fake-one; second=fake-two',lineNumber:1,sourceId:''})
+ const result=await browser.run('private',{action:'console',tab:tab.tab})
+ a.equal(result.entries[0].message,'[REDACTED]')
+})

@@ -1,4 +1,5 @@
 'use strict'
+const {requireClean}=require('./credential-guard.cjs')
 const crypto = require('node:crypto')
 const { definePlugin, parsePluginJSON } = require('./plugin-sdk.cjs')
 
@@ -142,6 +143,7 @@ class PluginCatalog {
 
  install(raw) {
   const manifest = parseRawPlugin(raw)
+  requireClean(manifest)
   if (this._builtins.has(manifest.id)) {
    throw new Error(`Plugin "${manifest.id}" conflicts with a built-in plugin.`)
   }

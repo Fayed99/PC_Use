@@ -1,4 +1,5 @@
 'use strict'
+const {requireClean}=require('./credential-guard.cjs')
 
 const { SkillCatalog } = require('./skill-catalog.cjs')
 
@@ -55,6 +56,7 @@ class SkillAccess {
         throw Error('Invalid selection.')
       }
       const row = this.catalog.get(item.name)
+      requireClean(row)
       if (!row || row.digest !== item.digest || next.has(item.name)) {
         throw Error('Skill selection changed. Review it again.')
       }

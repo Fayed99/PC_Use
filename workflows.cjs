@@ -1,4 +1,5 @@
 'use strict'
+const {requireClean}=require('./credential-guard.cjs')
 const {randomUUID}=require('node:crypto')
 const {setTimeout:delay}=require('node:timers/promises')
 const {parseWorkflow}=require('./workflow-schema.cjs')
@@ -32,6 +33,12 @@ class Workflows{
  }
  validate(id,args,creating=false){
   const plan=parseWorkflow(args)
+  requireClean(plan)
+  for(const step of plan.steps){
+   if(step.op==='browser'&&step.action==='fill'&&/password|passwd|passcode|api[-_]?key|secret|token|one-time-code|\botp\b/i.test(step.selector)){
+    throw Error('Do not save credentials in browser fill steps. Complete sign-in separately.')
+   }
+  }
   const now=Date.now()
   if(plan.trigger.seconds>=plan.ttlSeconds||creating&&plan.trigger.kind==='calendar'&&nextCalendar(plan.trigger,now)>=now+plan.ttlSeconds*1000)throw Error('Expiry must be later than the first run.')
   const w=this.c.locations(id).find(w=>w.id===plan.workspace)

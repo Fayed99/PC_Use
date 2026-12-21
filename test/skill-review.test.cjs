@@ -39,3 +39,8 @@ test('a new selection, timeout or cancel invalidates pending import, oversized c
  a.ok(large.truncated&&!large.token)
  a.throws(()=>review.take(large.token))
 })
+test('a credential in skill instructions is withheld even from the import preview',t=>{
+ const {review,file,write}=fixture(t)
+ write('Authorization: Bearer fake-private-phrase')
+ a.throws(()=>review.open(file),e=>/credential/i.test(e.message)&&!e.message.includes('fake-private-phrase'))
+})

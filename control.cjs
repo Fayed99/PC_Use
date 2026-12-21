@@ -1,3 +1,4 @@
+const {redact,requireClean}=require('./credential-guard.cjs')
 const {workspace,helper,runCommand,available}=require('./files.cjs')
 const {randomUUID}=require('node:crypto')
 const path=require('node:path')
@@ -28,12 +29,19 @@ function normalizeLimits(raw){
   copyMB:clamp(r.copyMB,defaultLimits.copyMB,0,1048576)
  }
 }
-function label(s){if(typeof s!=='string'||!s.trim()||s.length>64)throw Error('Choose a name up to 64 characters.');return s.trim()}
+function label(s){if(typeof s!=='string'||!s.trim()||s.length>64)throw Error('Choose a name up to 64 characters.');requireClean(s);return s.trim()}
 function overlap(a,b){const r=path.relative(a.normalize().toLowerCase(),b.normalize().toLowerCase());return !r||(!r.startsWith('..'+path.sep)&&r!=='..'&&!path.isAbsolute(r))}
 const hasEnabledInput=rules=>Object.values(rules||{}).some(rule=>rule&&(rule.input==='ask'||rule.input==='allow'))
 function syncInputReview(client){
  if(client.inputReviewed!==true&&hasEnabledInput(client.rules))client.inputReview=true
  else delete client.inputReview
+}
+function cleanAudit(entry){
+ for(const key of ['client','workspace','path','op','outcome','inputDetail']){
+  if(typeof entry[key]==='string')entry[key]=redact(entry[key])
+ }
+ if(entry.plugin)entry.plugin={id:redact(entry.plugin.id),tool:redact(entry.plugin.tool)}
+ return entry
 }
 class Control{
  constructor(data,notify=()=>{},trash){
@@ -42,7 +50,9 @@ class Control{
  this.notify=notify;this.trash=trash;this.paused=true;this.queue=new Map();this.done=new Map()
  for(const client of this.data.clients)syncInputReview(client)
  // An interrupted dispatch may have reached the OS before the app exited.
- for(const entry of this.data.log)if(entry.inputDetail){
+ for(const entry of this.data.log){
+  cleanAudit(entry)
+  if(!entry.inputDetail)continue
   if(entry.outcome==='Started')entry.outcome='Outcome unknown'
   if(entry.outcome==='Pending')entry.outcome='Cancelled'
  }
@@ -174,7 +184,7 @@ class Control{
   }
   r.audit=entry
  }
- this.data.log.unshift(entry)
+ this.data.log.unshift(cleanAudit(entry))
  this.data.log.length=Math.min(this.data.log.length,1000);if(notify)this.notify()
  }
  startTrust({id,minutes,tools}){

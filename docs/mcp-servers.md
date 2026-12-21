@@ -1,5 +1,7 @@
 # Connect external MCP servers
 
+[Browse the official MCP Registry](registry.md) to find a server and review its connection options.
+
 Use one PC Use connection to reach selected tools on several servers. Two servers can both have a tool called `search` because each request names the server and tool separately.
 
 To review a configuration first, use the [offline compatibility checker](integration-check.md).

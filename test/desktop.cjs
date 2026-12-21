@@ -506,6 +506,29 @@ test('Electron, picker, two live MCP connections, approvals, pause, revoke and r
   console.log(JSON.stringify({jsonrpc:'2.0',id,result}))
  })`)
  await page.locator('#upstream-servers summary').click()
+ // Exercise the packaged IPC and cache without making CI depend on a public service.
+ await app.evaluate(()=>{
+  const previous=globalThis.fetch
+  globalThis.registryRequests=0
+  globalThis.fetch=async(input,opts)=>{
+   const u=new URL(String(input))
+   if(u.origin!=='https://registry.modelcontextprotocol.io')return previous(input,opts)
+   globalThis.registryRequests++
+   return Response.json({servers:[{server:{name:'org.example/fixture',title:'Catalog fixture',description:'Local testing',version:'1.0.0',
+    remotes:[{type:'streamable-http',url:'https://example.org/mcp'}]},_meta:{'io.modelcontextprotocol.registry/official':{status:'active',isLatest:true}}}],metadata:{count:1}})
+  }
+ })
+ await click('registryOpen')
+ await page.locator('dialog #registrySearch').waitFor()
+ a.equal(await app.evaluate(()=>globalThis.registryRequests),0)
+ await click('registryRefresh')
+ await page.locator('dialog').filter({hasText:'Catalog fixture'}).waitFor()
+ await click('close')
+ await click('registryOpen')
+ await page.locator('dialog').filter({hasText:'Catalog fixture'}).waitFor()
+ a.equal(await app.evaluate(()=>globalThis.registryRequests),1)
+ a.deepEqual(await page.evaluate(async()=>(await window.api.invoke('state')).upstreams),[])
+ await click('close')
  const checkConfig=path.join(dir,'offline-check.json')
  const marker=path.join(dir,'unexpected-execution')
  fs.writeFileSync(checkConfig,JSON.stringify({id:'test',type:'stdio',command:process.execPath,args:['-e','require("node:fs").writeFileSync('+JSON.stringify(marker)+',"unexpected")'],env:{TOKEN:'PRIVATE_CHECK_VALUE'}}))

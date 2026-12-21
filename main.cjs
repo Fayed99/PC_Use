@@ -2,7 +2,7 @@ const {app,BrowserWindow,ipcMain,dialog,shell,globalShortcut}=require('electron'
 const fs=require('node:fs'),path=require('node:path'),exec=require('node:util').promisify(require('node:child_process').execFile)
 const {Control}=require('./control.cjs'),{workspace,available,block}=require('./files.cjs'),{start}=require('./server.cjs')
 const {RelayLink,parseBundle}=require('./relay-link.cjs')
-let changingEndpoint=false
+let changingEndpoint=false,registryCatalog
 const {QuickTunnel,verify}=require('./tunnel.cjs')
 const {detectCapabilities,refreshCapabilities}=require('./capabilities.cjs')
 const {registerEmergency,stopSharing,dispatchInput}=require('./emergency.cjs')
@@ -192,6 +192,7 @@ async function handle(e,cmd,p){
  case 'upstreamConnect':return c.upstreams.connect(p)
  case 'upstreamGrant':return c.upstreams.grant(p)
  case 'upstreamRemove':return c.upstreams.remove(p)
+ case 'registryBrowse':return registryCatalog.browse(p)
  case 'integrationCheck':{
   const picker=await dialog.showOpenDialog(win,{properties:['openFile'],title:'Check integration compatibility',filters:[{name:'JSON configuration',extensions:['json']}]})
   if(picker.canceled||picker.filePaths.length!==1)return null
@@ -313,6 +314,7 @@ else{
  const dir=app.getPath('userData');fs.mkdirSync(dir,{recursive:true,mode:0o700})
  const previous=path.join(app.getPath('appData'),'FolderPort')
  block.push(dir,previous,process.resourcesPath,path.dirname(process.execPath))
+ registryCatalog=new (require('./registry-catalog.cjs').RegistryCatalog)(path.join(dir,'mcp-registry-cache.json'))
  const filename=path.join(dir,'access.json')
  const legacy=path.join(previous,'access.json')
  if(!app.commandLine.hasSwitch('user-data-dir')&&!fs.existsSync(filename)&&fs.existsSync(legacy)){

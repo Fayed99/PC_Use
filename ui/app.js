@@ -451,7 +451,86 @@ function inputReviewWarning(c){
  const hasAuto=Object.values(c.rules).some(r=>r.input==='allow')
  return `<div class="warn" role="alert" data-input-review="${esc(c.id)}">${icon('shield-alert')}<div><strong>One-time desktop input review required</strong><br>Desktop input is off for ${esc(c.name)}. Scope: ${esc(inputScopeSummary(c))}${hasAuto?' (your previous rules included automatic input without prompts)':''}. Either choice stops active work and ends temporary trust for this connection.<div class="buttons space">${button('keepInputOff','Keep off','lock-keyhole','primary small',c.id)}${button('restoreInput','Restore previous rules','shield-alert','small',c.id)}</div></div></div>`
 }
-let pluginCatalogOpen=false,pendingPluginInstall=null,upstreamsOpen=false
+let pluginCatalogOpen=false,pendingPluginInstall=null,upstreamsOpen=false,registryState=null,registryToken=0
+function renderRegistryResults(){
+ const st=registryState
+ if(!st)return ''
+ const q=st.filter.trim().toLowerCase()
+ const tr=st.transport
+ const visible=st.items.filter(item=>{
+  if(q){
+   const hay=[item?.name,item?.title,item?.description].join(' ').toLowerCase()
+   if(!hay.includes(q))return false
+  }
+  if(tr&&tr!=='all'){
+   const opts=Array.isArray(item?.options)?item.options:[]
+   if(!opts.some(o=>o?.transport===tr))return false
+  }
+  return true
+ })
+ const listHtml=visible.length
+  ?visible.map(item=>{
+   const opts=Array.isArray(item?.options)?item.options:[]
+   const tags=opts.map(o=>`<span class="tag ${o.status==='compatible'?'outcome':o.status==='needs_setup'?'ask':'denied'}">${esc(o.transport)} · ${esc(o.status)}</span>`).join('')
+   const optRows=opts.length
+    ?`<ul class="plugin-tools">${opts.map(o=>`<li><strong>${esc(o.label||o.transport)}</strong> (${esc(o.transport)} · ${esc(o.status)})${o.reason?` — ${esc(o.reason)}`:''}${o.url?` · <bdi>${esc(o.url)}</bdi>`:''}</li>`).join('')}</ul>`
+    :'<small>No transport options listed.</small>'
+   return `<details class="summary registry-item"><summary><strong>${esc(item?.title||item?.name)}</strong> <small>${esc(item?.name)}${item?.version?` v${esc(item.version)}`:''}</small> ${tags}</summary><div class="space">${item?.description?`<p>${esc(item.description)}</p>`:''}<small>${item?.publisher?`Publisher: ${esc(item.publisher)}`:''}${item?.repository?`${item?.publisher?' · ':''}Repository: <bdi>${esc(item.repository)}</bdi>`:''}</small>${optRows}</div></details>`
+  }).join('')
+  :`<p>${st.items.length?'No loaded entries match your local filter.':'No registry entries loaded yet.'}</p>`
+ const moreBtn=st.hasMore&&!st.loading?`<div class="buttons space">${button('registryMore','Load more','plus','small')}</div>`:''
+ return listHtml+moreBtn
+}
+function renderRegistryStatus(){
+ const st=registryState
+ if(!st)return ''
+ if(st.loading)return 'Loading registry entries…'
+ if(st.updatedAt>0)return `${st.search?'Results for “'+st.search+'”':'Catalog'} · ${stamp(st.updatedAt)}${st.stale?' · May be out of date':''} · ${st.items.length} loaded ${st.message||''}`
+ return 'No cached entries yet. Choose Search / Refresh to query the official MCP registry.'
+}
+function updateRegistryView(){
+ if(!modal.open||!registryState)return
+ const statusEl=$('#registry-status')
+ if(statusEl)statusEl.textContent=renderRegistryStatus()
+ const resEl=$('#registry-results')
+ if(resEl)resEl.innerHTML=renderRegistryResults()
+ const prob=modal.querySelector('.problem')
+ if(prob)prob.textContent=registryState.error||''
+}
+async function fetchRegistry(action,search){
+ const tok=++registryToken
+ if(!registryState)return
+ registryState.loading=true
+ registryState.error=''
+ updateRegistryView()
+ try{
+  const res=await api.invoke('registryBrowse',{action,search})
+  if(tok!==registryToken||!modal.open||!registryState)return
+  registryState.search=search
+  registryState.message=res?.message||''
+  registryState.items=Array.isArray(res?.items)?res.items:[]
+  registryState.hasMore=Boolean(res?.hasMore)
+  registryState.updatedAt=Number(res?.updatedAt)||0
+  registryState.stale=Boolean(res?.stale)
+  registryState.loading=false
+  updateRegistryView()
+ }catch(err){
+  if(tok!==registryToken||!modal.open||!registryState)return
+  registryState.loading=false
+  registryState.error=cleanError(err)
+  updateRegistryView()
+ }
+}
+function openRegistryModal(){
+ registryState={items:[],hasMore:false,updatedAt:0,stale:false,search:'',filter:'',transport:'all',loading:true,error:''}
+ const body=`<div class="warn">Read-only view of the official MCP registry. Compatibility checks cover format only. PC Use does not execute, install, open external links, or grant permissions from this dialog.</div><p>Search / Refresh and Load more contact the registry and send your search term. Filters below work offline.</p>
+ <div class="bar space"><input type="search" id="registrySearch" maxlength="80" value="" placeholder="Registry name (min 3 chars or empty)">${button('registryRefresh','Search / Refresh','history','small')}</div>
+ <div class="bar space"><input type="search" id="registryFilter" value="" placeholder="Filter loaded name, title, description"><select id="registryTransport"><option value="all">All transports</option><option value="https">https</option><option value="stdio">stdio</option><option value="other">other</option></select></div>
+ <small id="registry-status" role="status">${esc(renderRegistryStatus())}</small>
+ <div id="registry-results" class="space">${renderRegistryResults()}</div>`
+ show('Browse MCP registry',body)
+ void fetchRegistry('cached','')
+}
 function parseUpstreamConfig(raw){
  let cfg
  try{cfg=JSON.parse(String(raw||''))}catch{throw Error('Enter valid JSON configuration.')}
@@ -507,7 +586,7 @@ function upstreamsSection(){
  return `<details id="upstream-servers" class="panel pad advanced-panel space"${upstreamsOpen?' open':''}>
   <summary><span class="summary-title">${icon('server')}<span>MCP servers</span></span><span class="summary-meta"><span class="tag">${list.length}</span><span class="chevron" aria-hidden="true">${icon('chevron-right')}</span></span></summary>
   <div class="advanced-body">
-   <div class="bar"><small>Session-only upstream MCP servers. Every tool call asks for approval. Pausing sharing clears connected servers.</small><div class="buttons">${button('integrationCheck','Check JSON file','list-checks','small')}${button('upstreamModal','Add MCP server','plus','small')}</div></div>
+   <div class="bar"><small>Session-only upstream MCP servers. Every tool call asks for approval. Pausing sharing clears connected servers.</small><div class="buttons">${button('registryOpen','Browse registry','globe','small')}${button('integrationCheck','Check JSON file','list-checks','small')}${button('upstreamModal','Add MCP server','plus','small')}</div></div>
    <div class="space">${rows}</div>
   </div>
  </details>`
@@ -1397,6 +1476,10 @@ document.addEventListener('input',e=>{
   try{output.textContent=parseRelayBundle(e.target.value).origin}
   catch{output.textContent='Waiting for a valid relay bundle'}
  }
+ if(e.target.id==='registryFilter'&&registryState){
+  registryState.filter=e.target.value
+  updateRegistryView()
+ }
  if(e.target.id==='name')draft.name=e.target.value
  if(e.target.id==='sandbox-image'&&draft.sandbox&&draft.sandbox.mode!=='native'){
   draft.sandbox.image=e.target.value
@@ -1425,6 +1508,10 @@ document.addEventListener('input',e=>{
  }
 })
 document.addEventListener('change',e=>{
+ if(e.target.id==='registryTransport'&&registryState){
+  registryState.transport=e.target.value||'all'
+  updateRegistryView()
+ }
  if(e.target.id==='setup-client'){
   setupClient=e.target.value
   store.set('setupClient',setupClient)
@@ -1515,6 +1602,17 @@ document.addEventListener('click',async e=>{
  case 'pluginRemove':{
   await invoke('pluginRemove',id)
   modal.close();await sync();notice('Custom plugin removed.');return}
+ case 'registryOpen':openRegistryModal();return
+ case 'registryRefresh':{
+  if(!registryState||registryState.loading)return
+  const q=String($('#registrySearch')?.value||'').trim()
+  if(q.length>0&&q.length<3)throw Error('Enter at least 3 characters or leave empty to browse.')
+  void fetchRegistry('refresh',q)
+  return}
+ case 'registryMore':{
+  if(!registryState||registryState.loading)return
+  void fetchRegistry('more',registryState.search)
+  return}
  case 'integrationCheck':{
   const report=await api.invoke('integrationCheck')
   if(!report)return
@@ -1654,6 +1752,7 @@ document.addEventListener('click',async e=>{
   if(upField)upField.value=''
   const rf=$('#relayBundle')
   if(rf)rf.value=''
+  registryToken++;registryState=null
   modal.close()
   if(!keepEditing)return
   page='edit';draw();$('#name').focus();return}
@@ -2001,6 +2100,7 @@ document.addEventListener('click',async e=>{
 modal.addEventListener('close',()=>{
  if(modal.open)return
  clearTimeout(expiry)
+ registryToken++;registryState=null
  const upField=$('#upstreamConfig')
  if(upField)upField.value=''
  const rf=$('#relayBundle')

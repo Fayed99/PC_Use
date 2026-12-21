@@ -131,6 +131,8 @@ Open **System & tasks → Feature compatibility** to check this computer’s pre
 <a id="permissions"></a>
 ## 🔌 Connect more MCP servers
 
+**Looking for a new integration?** Open **Connections → MCP servers → Browse registry** to [search the official MCP Registry](docs/registry.md), filter by transport and review setup requirements before connecting.
+
 **Already have a configuration from another assistant?** Open **Connections → MCP servers → Check JSON file** for an [offline compatibility report](docs/integration-check.md). Review which entries fit PC Use and which need changes before you run any code.
 
 Connect a local server or a public HTTPS endpoint under **Connections → MCP servers**. Give one assistant a documentation search tool and another a different set of tools. Every external call shows the server, tool and arguments for your approval. Pausing sharing disconnects all servers.

@@ -2,7 +2,7 @@
 
 Use a separate connection for each assistant and start with a dedicated folder. Read access may send file contents to a provider. Whole-computer access can expose personal data, and editing scripts can change what runs on your computer. Folder exclusions cannot detect every secret.
 
-- Treat files and prompts as untrusted. Inspect paths and proposed edits before approval. Large changes may not include a full preview.
+- Treat files and prompts as untrusted. Treat [registry listings](docs/registry.md) as untrusted publisher content. Check the operator and package source independently. Online searches send the search term to the official registry. Inspect paths and proposed edits before approval. Large changes may not include a full preview.
 - Never share a local key, pairing code, tunnel token, or sign-in callback URL. Pair only on the expected PC Use origin. Cloudflare or another HTTPS proxy can see traffic.
 - PC Use stores folder paths, permissions, the custom origin, public OAuth registrations and up to 1,000 activity events in Electron's user data directory. Keep that directory private. Authentication tokens and confidential client registrations are memory-only.
 - If access is unexpected, pause sharing, revoke the connection and inspect Activity. Stop any external tunnel separately. An operation already sent to the file helper may finish. Pausing cannot retract files or names already sent.

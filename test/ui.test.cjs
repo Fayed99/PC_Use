@@ -115,7 +115,7 @@ test('quickRead enables Read only in one click from Connections',async()=>{
  a.equal(document.querySelector('[data-act="pair"]').textContent,'Get pairing code')
 })
 
-test('System & tasks compatibility report is collapsible, escaped, and refreshes via refreshCapabilities',async()=>{
+test('System compatibility report is collapsible, escaped, and refreshes via refreshCapabilities',async()=>{
  const {window}=parseHTML(fs.readFileSync('ui/index.html','utf8')),document=window.document
  const caps=[
   {id:'files',name:'File helper',status:'available',detail:'Rooted file operations ready.',tools:[]},

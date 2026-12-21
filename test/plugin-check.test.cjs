@@ -132,7 +132,7 @@ test('plugin-check sanitizes errors and never leaks raw plugin file contents', t
 test('docs/plugins.md documents catalog import, session-only grants, MCP tools, and no publishing', () => {
   assert.ok(fs.existsSync(DOC_PATH), 'docs/plugins.md must exist')
   const doc = fs.readFileSync(DOC_PATH, 'utf8')
-  assert.match(doc, /Connections.*Plugin catalog/i)
+  assert.match(doc, /Plugins & skills → Plugin catalog/i)
   assert.match(doc, /session/i)
   assert.match(doc, /pause/i)
   assert.match(doc, /plugin_list/)

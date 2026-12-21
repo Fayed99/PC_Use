@@ -246,7 +246,7 @@ test('draftSnapshot detects sandbox edits and summary, review, and trusted sessi
   a.match(dialog.textContent, /discard/i)
 })
 
-test('Activity owner text checkpoint capture, review, confirmed single-file restore, forget, and XSS escaping', async () => {
+test('Recovery owner text checkpoint capture, review, confirmed single-file restore, forget, and XSS escaping', async () => {
   const xssPath = 'notes/<img src=x onerror=alert(1)>.txt'
   const { window } = parseHTML(fs.readFileSync('ui/index.html', 'utf8'))
   const doc = window.document

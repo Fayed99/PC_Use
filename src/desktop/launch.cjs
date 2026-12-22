@@ -35,6 +35,29 @@ function launchEnv(env,session){
  return {...base,...session}
 }
 
+const COMMAND_ENV_ALLOW=['PATH','HOME','USER','LANG','LC_ALL','TMPDIR','TEMP','TMP','XDG_CONFIG_HOME','XDG_DATA_HOME','XDG_DATA_DIRS','XDG_CACHE_HOME','XDG_CONFIG_DIRS','SystemRoot','ComSpec','USERPROFILE','APPDATA','LOCALAPPDATA','PATHEXT']
+
+// Build a sanitized environment for native (non-sandboxed) shell commands.
+// Strips host credentials while inheriting a verified local Linux desktop session.
+async function commandEnv({platform=process.platform,hostEnv=process.env,overrides={},session}={}){
+ const out={...overrides}
+ for(const name of COMMAND_ENV_ALLOW){
+  if(hostEnv[name]!==undefined&&!Object.hasOwn(out,name))out[name]=hostEnv[name]
+ }
+ if(platform==='linux'){
+  try{
+   const detect=typeof session==='function'?session:require('./linux-session.cjs').linuxSession
+   const detected=await detect(hostEnv)
+   if(detected&&typeof detected==='object'){
+    for(const [name,value] of Object.entries(detected)){
+     if(value!==undefined&&!Object.hasOwn(out,name))out[name]=value
+    }
+   }
+  }catch{}
+ }
+ return out
+}
+
 // GUI processes have no terminal pipes or controlling terminal. Observe early
 // failures (including desktop helpers exiting nonzero) before reporting success.
 function detached(binary,{args,env,signal}){
@@ -58,4 +81,4 @@ function detached(binary,{args,env,signal}){
   timer=setTimeout(()=>finish(),900)
  })
 }
-module.exports={desktopCommand,webURL,launchEnv,detached}
+module.exports={desktopCommand,webURL,launchEnv,commandEnv,detached}

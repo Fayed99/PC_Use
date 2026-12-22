@@ -1,5 +1,6 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
 const {execFile,spawn}=require('node:child_process')
+const {commandEnv}=require('../desktop/launch.cjs')
 const platform=({darwin:'mac',win32:'win'})[process.platform]||process.platform
 const appRoot=path.resolve(__dirname,'../..')
 const bin=process.resourcesPath&&appRoot.endsWith('app.asar')?path.join(process.resourcesPath,'bin'):path.join(appRoot,'bin',platform+'-'+process.arch)
@@ -71,9 +72,9 @@ async function launch(w,{command,cwd='.',timeoutMs=30000,sandbox=false},signal,o
  let exe=isWin?process.env.ComSpec||'cmd.exe':'/bin/sh'
  let args=isWin?['/d','/s','/c',command]:['-c',command]
  const spawnOpts={cwd:resolved.cwd,windowsHide:true,detached:!isWin,stdio:['ignore','pipe','pipe']}
- if(!isolated){
-  const allowed=['PATH','HOME','USER','LANG','LC_ALL','TMPDIR','TEMP','TMP','SystemRoot','ComSpec','USERPROFILE','APPDATA','LOCALAPPDATA','PATHEXT']
-  spawnOpts.env=Object.fromEntries(allowed.filter(k=>process.env[k]!==undefined).map(k=>[k,process.env[k]]))
+ if(!isolated&&!sandbox){
+  spawnOpts.env=await commandEnv({platform:runPlatform,hostEnv:process.env,session:opts.session})
+  signal?.throwIfAborted()
  }
  if(sandbox&&!isolated){
   args=['--unshare-all','--die-with-parent','--new-session','--clearenv','--setenv','PATH','/usr/bin:/bin','--setenv','HOME','/tmp',

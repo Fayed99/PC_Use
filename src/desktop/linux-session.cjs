@@ -24,8 +24,11 @@ async function validDisplay(lstat, v, uid) {
   const m = clean(v) && DISP.exec(v);
   const d = m ? await stat(lstat, '/tmp/.X11-unix') : null;
   if (!d || d.isSymbolicLink() || !d.isDirectory()) return null;
-  const s = await stat(lstat, `/tmp/.X11-unix/X${m[1]}`);
-  return s && !s.isSymbolicLink() && s.isSocket() && (s.uid === uid || s.uid === 0) ? v : null;
+  for (const name of [`X${m[1]}`, `X${m[1]}_`]) {
+    const s = await stat(lstat, `/tmp/.X11-unix/${name}`);
+    if (s && !s.isSymbolicLink() && s.isSocket() && (s.uid === uid || s.uid === 0)) return v;
+  }
+  return null;
 }
 async function validDbus(lstat, v, uid) {
   const m = clean(v) && DBUS.exec(v);

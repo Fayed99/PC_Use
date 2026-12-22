@@ -2,6 +2,7 @@ const {spawn,execFile}=require('node:child_process')
 const {randomUUID}=require('node:crypto')
 const {helper}=require('../files/files.cjs')
 const {redact}=require('../core/credential-guard.cjs')
+const {commandEnv}=require('../desktop/launch.cjs')
 const windows=process.platform==='win32'
 const capacity=262144
 const owns=(t,r)=>t.id===r.id&&t.channel===r.channel&&t.workspace===r.args.workspace
@@ -15,6 +16,9 @@ function output(t,cursor=0){
 }
 class Tasks{
  items=new Map()
+ constructor(opts={}){
+  this.session=opts.session
+ }
  runningCount(){
   return [...this.items.values()].filter(t=>t.status==='running').length
  }
@@ -90,9 +94,10 @@ class Tasks{
   if(!isolated&&(!Object.hasOwn(shells,shell)||!shells[shell]))throw Error('Shell unavailable')
   let exe=shells[shell],args=shell==='cmd'?['/d','/s','/c',command]:shell==='powershell'?['-NoProfile','-Command',command]:['-c',command]
   // Do not pass the desktop process's cloud credentials and agent tokens to shells.
-  const environment={...env}
-  for(const name of ['PATH','HOME','USER','LANG','LC_ALL','TMPDIR','TEMP','TMP','SystemRoot','ComSpec','USERPROFILE','APPDATA','LOCALAPPDATA','PATHEXT']){
-   if(process.env[name]!==undefined&&!Object.hasOwn(environment,name))environment[name]=process.env[name]
+  let environment
+  if(!isolated&&!sandbox){
+   environment=await commandEnv({hostEnv:process.env,overrides:env,session:this.session})
+   if(r.cancelled)throw Error('Permissions changed')
   }
   if(isolated){
    if(r.cancelled||this.runningCount()>=8){

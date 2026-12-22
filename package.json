@@ -1,6 +1,6 @@
 {
   "name": "pc-use",
-  "version": "0.5.48",
+  "version": "0.5.49",
   "private": true,
   "description": "Control AI access to local files",
   "author": "PC Use",
@@ -96,13 +96,61 @@
         "tools/plugin-check.cjs",
         "ui/**"
       ],
-      "extraResources": [{"from":"bin/${os}-${arch}", "to":"bin"}]
+      "extraResources": [
+        {
+          "from": "bin/${os}-${arch}",
+          "to": "bin"
+        }
+      ]
     },
-    "linux": {"target":["AppImage","pacman","deb"], "category":"Utility","maintainer":"PC Use <build@pc-use.invalid>"},
-    "pacman": {"depends":["gtk3","nss","libxss","alsa-lib","libxkbcommon","libdrm","libxrandr","libxcomposite","libxdamage","libxfixes","mesa","libxtst"],"synopsis":"Control AI access to local files"},
-    "mac": {"target":["dmg","zip"], "category":"public.app-category.utilities","sign":{"binaries":["Contents/Resources/bin/files","Contents/Resources/bin/input-mac","Contents/Resources/bin/cloudflared"]}},
-    "win": {"target":"nsis"},
-    "nsis": {"perMachine":false,"oneClick":true,"allowElevation":false}
+    "linux": {
+      "target": [
+        "AppImage",
+        "pacman",
+        "deb"
+      ],
+      "category": "Utility",
+      "maintainer": "PC Use <build@pc-use.invalid>"
+    },
+    "pacman": {
+      "depends": [
+        "gtk3",
+        "nss",
+        "libxss",
+        "alsa-lib",
+        "libxkbcommon",
+        "libdrm",
+        "libxrandr",
+        "libxcomposite",
+        "libxdamage",
+        "libxfixes",
+        "mesa",
+        "libxtst"
+      ],
+      "synopsis": "Control AI access to local files"
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.utilities",
+      "sign": {
+        "binaries": [
+          "Contents/Resources/bin/files",
+          "Contents/Resources/bin/input-mac",
+          "Contents/Resources/bin/cloudflared"
+        ]
+      }
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "perMachine": false,
+      "oneClick": true,
+      "allowElevation": false
+    }
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
@@ -113,7 +161,9 @@
     "zod": "4.6.7"
   },
   "overrides": {
-    "node-gyp": {"tar": "8.1.10"}
+    "node-gyp": {
+      "tar": "8.1.10"
+    }
   },
   "devDependencies": {
     "@electron/asar": "4.3.4",

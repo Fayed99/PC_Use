@@ -209,6 +209,7 @@ function defaultRunFile(file, args, options = {}) {
         },
         (err, stdout, stderr) => {
           if (err) {
+            err.stdout = stdout
             err.stderr = stderr
             return reject(err)
           }
@@ -236,12 +237,168 @@ async function execUtility(run, bin, args, missingHint, options = {}) {
     if (err && (err.killed || err.code === 'ETIMEDOUT' || err.signal === 'SIGTERM')) {
       throw Error(`Command "${bin}" timed out.`)
     }
-    const detail = String(err && (err.stderr || err.message) ? err.stderr || err.message : '').trim()
+    const detail = String(err && (err.stderr || err.stdout || err.message) ? (err.stderr || err.stdout || err.message) : '').trim()
     if (/permission denied|cannot open|uinput|ydotoold/i.test(detail)) {
       throw Error(`Native utility "${bin}" lacks required system permissions or daemon access.`)
     }
     throw Error(`Native utility "${bin}" failed${detail ? ': ' + detail.slice(0, 160) : ''}.`)
   }
+}
+
+const HYPR_LUA_HINT = /hl\.dispatch|dispatch in lua|expected near/i
+const HYPR_NOT_FOUND = /window not found|no such window/i
+
+function hyprAddressSelector(id) {
+  const normalized = id.startsWith('address:') ? id : `address:${id}`
+  if (!/^address:[a-zA-Z0-9_-]{1,64}$/.test(normalized)) {
+    throw Error('Invalid Hyprland window address.')
+  }
+  return normalized
+}
+
+async function hyprDispatch(run, legacyArgs, luaExpr, opts = {}) {
+  let out
+  try {
+    out = await execUtility(run, 'hyprctl', ['dispatch', ...legacyArgs], 'hyprctl is not installed.', opts)
+  } catch (err) {
+    if (isAbortError(err, opts.signal) || !HYPR_LUA_HINT.test(err.message)) throw err
+    out = await execUtility(run, 'hyprctl', ['dispatch', luaExpr], 'hyprctl is not installed.', opts)
+  }
+  if (HYPR_NOT_FOUND.test(out)) {
+    throw Error('Target window was not found.')
+  }
+  if (/^\s*error:/im.test(out)) {
+    throw Error('Native utility "hyprctl" failed: ' + out.trim().slice(0, 160))
+  }
+  return out
+}
+
+function findFocusedSwayWindow(node) {
+  if (!node || typeof node !== 'object') return null
+  if ((node.type === 'con' || node.type === 'floating_con') && node.focused === true && node.pid) {
+    return node
+  }
+  const children = [...(Array.isArray(node.nodes) ? node.nodes : []), ...(Array.isArray(node.floating_nodes) ? node.floating_nodes : [])]
+  for (const child of children) {
+    const found = findFocusedSwayWindow(child)
+    if (found) return found
+  }
+  return null
+}
+
+function windowsPowerShellPath(env = process.env) {
+  const root = typeof env.SystemRoot === 'string' && env.SystemRoot.trim() ? env.SystemRoot.trim() : 'C:\\Windows'
+  return `${root.replace(/[\\/]+$/, '')}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`
+}
+
+async function captureActiveWindow(deps = {}) {
+  const platform = deps.platform || process.platform
+  const env = deps.env || process.env
+  const run = deps.runFile || defaultRunFile
+  const ownPid = deps.ownPid ?? process.pid
+  const opts = { timeout: 1500 }
+  try {
+    if (platform === 'win32') {
+      const script = [
+        'Add-Type -TypeDefinition \'using System;using System.Runtime.InteropServices;public static class PcUseWinFocus{[DllImport("user32.dll")]public static extern IntPtr GetForegroundWindow();[DllImport("user32.dll")]public static extern uint GetWindowThreadProcessId(IntPtr hWnd,out uint pid);}\'',
+        '$h=[PcUseWinFocus]::GetForegroundWindow()',
+        'if($h -ne [IntPtr]::Zero){$p=0;[void][PcUseWinFocus]::GetWindowThreadProcessId($h,[ref]$p);Write-Output "$($h.ToInt64()):$p"}',
+      ].join('; ')
+      const out = String(await run(windowsPowerShellPath(env), ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], opts)).trim()
+      const m = /^(-?\d{1,20}):(\d{1,10})$/.exec(out)
+      if (!m || m[1] === '0' || Number(m[2]) === ownPid) return null
+      return { backend: 'win32', id: m[1] }
+    }
+    if (platform === 'darwin') {
+      const jxa = 'ObjC.import("AppKit"); const a = $.NSWorkspace.sharedWorkspace.frontmostApplication; a ? String(a.processIdentifier) : "";'
+      const out = String(await run('/usr/bin/osascript', ['-l', 'JavaScript', '-e', jxa], opts)).trim()
+      if (!/^\d{1,10}$/.test(out) || Number(out) === ownPid) return null
+      return { backend: 'darwin', id: out }
+    }
+    if (platform !== 'linux') return null
+    if (env.XDG_SESSION_TYPE === 'wayland' || Boolean(env.WAYLAND_DISPLAY)) {
+      if (env.HYPRLAND_INSTANCE_SIGNATURE) {
+        const out = await run('hyprctl', ['activewindow', '-j'], opts)
+        const parsed = JSON.parse(out)
+        const id = typeof parsed?.address === 'string' ? parsed.address.trim() : ''
+        if (!id || id === '0x0' || parsed?.pid === ownPid || String(parsed?.class || '').toLowerCase() === 'pc-use') {
+          return null
+        }
+        return { backend: 'hyprland', id: validateWindowId(id) }
+      }
+      if (env.SWAYSOCK) {
+        const out = await run('swaymsg', ['-t', 'get_tree'], opts)
+        const focused = findFocusedSwayWindow(JSON.parse(out))
+        if (!focused || focused.pid === ownPid || String(focused.app_id || '').toLowerCase() === 'pc-use') {
+          return null
+        }
+        const id = String(focused.id)
+        return /^\d+$/.test(id) ? { backend: 'sway', id } : null
+      }
+      return null
+    }
+    if (Boolean(env.DISPLAY)) {
+      const id = String(await run('xdotool', ['getactivewindow'], opts)).trim()
+      if (!/^\d+$/.test(id)) return null
+      try {
+        const pid = String(await run('xdotool', ['getwindowpid', '--', id], opts)).trim()
+        if (pid && Number(pid) === ownPid) return null
+      } catch {
+        // Proceed if window has no _NET_WM_PID property.
+      }
+      return { backend: 'x11', id }
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+async function restoreActiveWindow(token, deps = {}) {
+  if (!token || typeof token !== 'object' || typeof token.id !== 'string') return false
+  const platform = deps.platform || process.platform
+  const env = deps.env || process.env
+  const run = deps.runFile || defaultRunFile
+  const opts = { signal: deps.signal }
+  try {
+    if (platform === 'win32' && token.backend === 'win32') {
+      if (!/^-?\d{1,20}$/.test(token.id) || token.id === '0') return false
+      const script = [
+        'Add-Type -TypeDefinition \'using System;using System.Runtime.InteropServices;public static class PcUseWinFocus{[DllImport("user32.dll")]public static extern bool SetForegroundWindow(IntPtr hWnd);[DllImport("user32.dll")]public static extern bool IsIconic(IntPtr hWnd);[DllImport("user32.dll")]public static extern bool ShowWindow(IntPtr hWnd,int nCmdShow);}\'',
+        `$h=[IntPtr]::new(${token.id})`,
+        'if([PcUseWinFocus]::IsIconic($h)){[void][PcUseWinFocus]::ShowWindow($h,9)}',
+        'if([PcUseWinFocus]::SetForegroundWindow($h)){Write-Output "ok"}',
+      ].join('; ')
+      const out = String(await run(windowsPowerShellPath(env), ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], { timeout: 2000, ...opts })).trim()
+      return out === 'ok'
+    }
+    if (platform === 'darwin' && token.backend === 'darwin') {
+      if (!/^\d{1,10}$/.test(token.id)) return false
+      const jxa = `ObjC.import("AppKit"); const a = $.NSRunningApplication.runningApplicationWithProcessIdentifier(${token.id}); a && a.activateWithOptions($.NSApplicationActivateIgnoringOtherApps) ? "ok" : "";`
+      const out = String(await run('/usr/bin/osascript', ['-l', 'JavaScript', '-e', jxa], { timeout: 2000, ...opts })).trim()
+      return out === 'ok'
+    }
+    if (platform !== 'linux') return false
+    const id = validateWindowId(token.id)
+    if (token.backend === 'hyprland') {
+      const selector = hyprAddressSelector(id)
+      await hyprDispatch(run, ['focuswindow', selector], `hl.dsp.focus({ window = "${selector}" })`, opts)
+      return true
+    }
+    if (token.backend === 'sway') {
+      if (!/^\d+$/.test(id)) return false
+      await execUtility(run, 'swaymsg', [`[con_id=${id}]`, 'focus'], 'swaymsg is not installed.', opts)
+      return true
+    }
+    if (token.backend === 'x11') {
+      if (!/^\d+$/.test(id)) return false
+      await execUtility(run, 'xdotool', ['windowactivate', '--sync', '--', id], 'xdotool is not installed.', opts)
+      return true
+    }
+  } catch {
+    return false
+  }
+  return false
 }
 
 function collectSwayWindows(node, out) {
@@ -495,7 +652,8 @@ async function handleWayland(args, run, env, signal) {
     case 'focus': {
       const id = validateWindowId(args.windowId)
       if (env.HYPRLAND_INSTANCE_SIGNATURE) {
-        await execUtility(run, 'hyprctl', ['dispatch', 'focuswindow', `address:${id}`], 'hyprctl is not installed.', opts)
+        const selector = hyprAddressSelector(id)
+        await hyprDispatch(run, ['focuswindow', selector], `hl.dsp.focus({ window = "${selector}" })`, opts)
         return { ok: true, action, windowId: id }
       }
       if (env.SWAYSOCK) {
@@ -508,7 +666,8 @@ async function handleWayland(args, run, env, signal) {
     case 'close': {
       const id = validateWindowId(args.windowId)
       if (env.HYPRLAND_INSTANCE_SIGNATURE) {
-        await execUtility(run, 'hyprctl', ['dispatch', 'closewindow', `address:${id}`], 'hyprctl is not installed.', opts)
+        const selector = hyprAddressSelector(id)
+        await hyprDispatch(run, ['closewindow', selector], `hl.dsp.window.close({ window = "${selector}" })`, opts)
         return { ok: true, action, windowId: id }
       }
       if (env.SWAYSOCK) {
@@ -628,7 +787,7 @@ function auditInput(op, args) {
 }
 
 module.exports = {
-  input, auditInput,
+  input, auditInput, captureActiveWindow, restoreActiveWindow,
   _internal: {
     ACTIONS,
     APP_ALIASES,

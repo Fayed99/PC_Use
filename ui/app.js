@@ -989,9 +989,17 @@ function sharingGraphic(live,unavailable){
  </g></svg>`
 }
 function activeInputBadge(){
+ const parts=[]
  const ai=state?.activeInput
- if(!ai||typeof ai!=='object')return ''
- return `<span class="status ask active-input-pill" id="active-input-indicator" role="status">${icon('monitor')}<span>${esc(ai.client||'Assistant')} controlling ${esc(ai.app||'Desktop')}</span></span>`
+ if(ai&&typeof ai==='object'){
+  parts.push(`<span class="status ask active-input-pill" id="active-input-indicator" role="status">${icon('monitor')}<span>${esc(ai.client||'Assistant')} controlling ${esc(ai.app||'Desktop')}</span></span>`)
+ }
+ const captures=Array.isArray(state?.screenCaptures)?state.screenCaptures:[]
+ if(captures.length){
+  const label=captures.length===1?`${captures[0].client||'Assistant'} screen capture active`:`${captures.length} screen capture sessions active`
+  parts.push(`<span class="status ask active-input-pill" id="active-capture-indicator" role="status">${icon('monitor')}<span>${esc(label)}</span>${button('stopScreenCapture','Stop','x','small')}</span>`)
+ }
+ return parts.join('')
 }
 function dashboard(){
  const unavailable=sharingUnavailable(),live=!unavailable&&!state.paused
@@ -1432,14 +1440,21 @@ GET /.well-known/oauth-authorization-server  →  200 OK (JSON)</pre>
 }
 function settings(){
  const upd=state.update||{current:state.version,available:false}
+ const updateMsg=upd.available
+  ?`Version v${esc(upd.latest)} is available on GitHub Releases for Linux, Windows, and macOS.`
+  :upd.error
+   ?`Update check failed: ${esc(upd.error)}`
+   :upd.checkedAt
+    ?`You are up to date (checked ${stamp(upd.checkedAt)}).`
+    :'Check GitHub Releases for newer Linux, Windows, or macOS builds.'
  const updateSection=`<section class="panel pad update-panel" aria-labelledby="update-heading">
   <div class="bar">
    <div>
     <h2 id="update-heading">${icon('globe')} App updates <span class="tag">${upd.current||state.version?'v'+esc(upd.current||state.version):'Unknown'}</span></h2>
-    <small>${upd.available?`Version v${esc(upd.latest)} is available on GitHub Releases for Linux, Windows, and macOS.`:upd.checkedAt?`You are up to date (checked ${stamp(upd.checkedAt)}).`:'Check GitHub Releases for newer Linux, Windows, or macOS builds.'}</small>
+    <small>${updateMsg}</small>
    </div>
    <div class="buttons">
-    ${upd.available?button('openUpdate','Download v'+upd.latest,'arrow-right','primary small',upd.downloadUrl||upd.releaseUrl):''}
+    ${upd.available?button('openUpdate','Download v'+upd.latest,'arrow-right','primary small',upd.downloadUrl||upd.releaseUrl):upd.error?button('openUpdate','Open Releases','arrow-right','small',upd.releaseUrl||''):''}
     ${button('checkUpdate','Check for updates','activity','small')}
    </div>
   </div>
@@ -1545,6 +1560,7 @@ function redrawPreservingFocus(){
 async function sync(full=true){
  const prevOrigin=state?.origin
  const oldPaused=state?.paused
+ const prevUpdate=state?.update?JSON.stringify(state.update):''
  const next=await api.invoke('state')
  const initial=!state
  if(!initial&&next.emergencyCount>state.emergencyCount){
@@ -1583,6 +1599,8 @@ async function sync(full=true){
   chrome()
   const nextKey=setupRenderKey()
   if(nextKey!==setupSnapshot)redrawPreservingFocus()
+ }else if(page==='settings'&&JSON.stringify(state.update||null)!==prevUpdate){
+  redrawPreservingFocus()
  }else chrome()
  if(modal.open&&pendingSetup?.quick&&$('#progress')&&state.web?.detail)$('#progress').textContent=state.web.detail
  if(modal.open&&$('#quickResult')&&state.web?.phase!=='ready'){modal.close();notice(state.web?.detail||'Web link stopped.')}
@@ -2208,6 +2226,7 @@ document.addEventListener('click',async e=>{
   return
  }
  case 'stopTab':await invoke('stopTab');await sync();return
+ case 'stopScreenCapture':await invoke('stopScreenCapture');await sync();return
  case 'emergencyStop':await api.invoke('emergencyStop');await sync();return
  case 'pause':await invoke('pause',!state.paused);await sync(false);return
  case 'editLimits':editingLimits=true;draw();return
@@ -2395,4 +2414,5 @@ window.addEventListener("load",()=>window.setInterval(()=>{
  if(chart)chart.outerHTML=activityChart()
 },60000),{once:true})
 api.onChange(()=>sync(false).catch(e=>notice(e.message)))
+api.onApprovals?.(()=>{if(state&&page!=='requests'){page='requests';draw()}})
 sync().catch(e=>notice(e.message))

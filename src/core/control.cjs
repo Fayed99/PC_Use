@@ -8,6 +8,7 @@ const {Tasks}=require('../execution/tasks.cjs')
 const {normalizeApps,authorizeInput}=require('../desktop/app-access.cjs')
 const {desktopCommand}=require('../desktop/launch.cjs')
 const {auditInput}=require('../desktop/input.cjs')
+const {ScreenCaptureSessions}=require('../desktop/capture-session.cjs')
 const terminalOps=['terminal_start','terminal_input','terminal_read','terminal_list','terminal_cancel']
 const scopeOf=r=>({id:r.id,channel:r.channel,workspace:r.args.workspace})
 const operations=['find_files','semantic_search','snapshot','input','schedule','compress_zip','extract_zip','upload_binary','desktop','metadata','duplicates','terminal_start','browser','browse','search','read','read_image','read_binary','extract_document','create','write','modify','copy_file','move_file','rename_file','delete','execute_command']
@@ -94,6 +95,7 @@ class Control{
  this.snapshots=new Map()
  this.automations=new (require('../automation/automation.cjs').Automations)({request:(scope,command,cwd)=>this.call(scope.id,'execute_command',{workspace:scope.workspace,command,cwd},scope.channel,true)})
  this.workflows=new (require('../automation/workflows.cjs').Workflows)(this)
+ this.screenCapture=new ScreenCaptureSessions({onChange:()=>this.onCaptureChange?.()})
  this.backups=[];this.tasks=new Tasks();this.tail=Promise.resolve();this.active=new Map();this.epoch=0
  }
  async add(root,name){
@@ -171,6 +173,7 @@ class Control{
   const matches=r=>(!id||r.id===id)&&(!channel||r.channel===channel||r.channel?.startsWith(channel+':'))
  for(const grant of this.deviceGrants.values())if(matches(grant))this.stopDevices(grant.id)
  this.tabBridge?.clear(id,channel)
+ this.screenCapture?.clear(matches)
  this.searchCache.clear(matches)
  this.tasks.clear(matches)
  this.automations.clear(matches)
@@ -527,6 +530,22 @@ class Control{
   this.browserOwners.set(owner,{id:r.id,channel:r.channel})
   return this.browser.run(owner,r.args)
  }
+ stopScreenCapture(id){
+  if(!this.screenCapture)return
+  const had=this.screenCapture.list().some(s=>!id||s.id===id)
+  this.screenCapture.clear(id?entry=>entry.id===id:undefined)
+  if(had){
+   this.ownerEvent('Screen capture stopped')
+   this.notify()
+  }
+ }
+ async runDesktop(r){
+  return require('../desktop/desktop.cjs').desktop(r.args,{
+   captureSession:this.screenCapture,
+   captureScope:{id:r.id,channel:r.channel,client:r.client},
+   signal:r.abort?.signal,
+  })
+ }
  async launchDesktop(r){
   await helper(r.w,{op:'resolve_cwd',path:r.args.cwd||'.'})
   this.expire()
@@ -549,7 +568,7 @@ class Control{
   this.log(r,'Started')
   if(r.cancelled||this.paused)throw Error('Sharing paused before input')
  }
- if(r.launch||['input','terminal_start'].includes(r.op))r.abort=new AbortController()
+ if(r.launch||['input','terminal_start','desktop'].includes(r.op))r.abort=new AbortController()
  const out=r.launch?await this.launchDesktop(r)
   :['find_files','semantic_search'].includes(r.op)?await require('../files/search.cjs').search(r,this.limits(),this.searchCache,()=>{
     if(this.check(r)&&!r.approved)throw Error('Search requires approval.')
@@ -565,7 +584,7 @@ class Control{
   :r.op==='input'?await this.desktopInput(r)
   :['write','modify'].includes(r.op)?await this.edit(r)
   :r.op==='bulk_files'?await this.bulk(r,false)
-  :r.op==='desktop'?await require('../desktop/desktop.cjs').desktop(r.args)
+  :r.op==='desktop'?await this.runDesktop(r)
   :terminalOps.includes(r.op)?await this.tasks.run(r)
   :r.op==='browser'?await this.browseWeb(r)
   :r.op==='execute_command'

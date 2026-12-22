@@ -422,3 +422,143 @@ test('aborted drag guarantees best-effort button release on X11 and Wayland with
     /aborted/i
   )
 })
+
+test('Hyprland 0.55+ Lua dispatch fallback works for focus and close, normalizes address:, and reports missing windows', async () => {
+  const { calls, runFile } = makeRecorder((bin, args) => {
+    if (bin === 'hyprctl' && args[0] === 'dispatch' && (args[1] === 'focuswindow' || args[1] === 'closewindow')) {
+      throw Object.assign(Error('Command failed'), {
+        code: 7,
+        stdout: 'error: 3 [string "return hl.dispatch(focuswindow address:...)"]:1: \')\' expected near \'address\'\n\n → Note: dispatch in lua is a shorthand for hl.dispatch(...), your syntax might need to be updated.\n',
+        stderr: '',
+      })
+    }
+    if (bin === 'hyprctl' && args[0] === 'dispatch' && String(args[1]).includes('0xdead')) {
+      return 'warning: =[C]:-1: hl.focus: window not found\n'
+    }
+    return 'ok\n'
+  })
+
+  const deps = {
+    platform: 'linux',
+    env: { ...WAYLAND_ENV, HYPRLAND_INSTANCE_SIGNATURE: 'sig-lua' },
+    runFile,
+  }
+
+  a.deepEqual(await input({ action: 'focus', windowId: '0xabc123' }, deps), { ok: true, action: 'focus', windowId: '0xabc123' })
+  a.deepEqual(await input({ action: 'focus', windowId: 'address:0xabc123' }, deps), { ok: true, action: 'focus', windowId: 'address:0xabc123' })
+  a.deepEqual(await input({ action: 'close', windowId: '0xabc123' }, deps), { ok: true, action: 'close', windowId: '0xabc123' })
+  await a.rejects(input({ action: 'focus', windowId: '0xdead' }, deps), /not found/i)
+
+  a.deepEqual(calls[0], { bin: 'hyprctl', args: ['dispatch', 'focuswindow', 'address:0xabc123'] })
+  a.deepEqual(calls[1], { bin: 'hyprctl', args: ['dispatch', 'hl.dsp.focus({ window = "address:0xabc123" })'] })
+  a.deepEqual(calls[2], { bin: 'hyprctl', args: ['dispatch', 'focuswindow', 'address:0xabc123'] })
+  a.deepEqual(calls[3], { bin: 'hyprctl', args: ['dispatch', 'hl.dsp.focus({ window = "address:0xabc123" })'] })
+  a.deepEqual(calls[4], { bin: 'hyprctl', args: ['dispatch', 'closewindow', 'address:0xabc123'] })
+  a.deepEqual(calls[5], { bin: 'hyprctl', args: ['dispatch', 'hl.dsp.window.close({ window = "address:0xabc123" })'] })
+})
+
+test('captureActiveWindow and restoreActiveWindow support Hyprland, Sway, and X11 while skipping own PID', async () => {
+  const { captureActiveWindow, restoreActiveWindow } = require('../src/desktop/input.cjs')
+
+  // Hyprland Lua capture + restore
+  const hyprCalls = []
+  const hyprRun = async (bin, args) => {
+    hyprCalls.push({ bin, args })
+    if (args[0] === 'activewindow') return JSON.stringify({ address: '0x55fa1234', pid: 4242, class: 'firefox' })
+    if (args[0] === 'dispatch' && args[1] === 'focuswindow') {
+      throw Object.assign(Error('failed'), { stdout: 'Note: dispatch in lua is a shorthand for hl.dispatch(...)' })
+    }
+    return 'ok\n'
+  }
+  const hyprDeps = { platform: 'linux', env: { ...WAYLAND_ENV, HYPRLAND_INSTANCE_SIGNATURE: 'sig' }, ownPid: 9999, runFile: hyprRun }
+  const hToken = await captureActiveWindow(hyprDeps)
+  a.deepEqual(hToken, { backend: 'hyprland', id: '0x55fa1234' })
+  a.equal(await restoreActiveWindow(hToken, hyprDeps), true)
+  a.deepEqual(hyprCalls.at(-1), { bin: 'hyprctl', args: ['dispatch', 'hl.dsp.focus({ window = "address:0x55fa1234" })'] })
+
+  // Hyprland skips PC Use's own window
+  a.equal(await captureActiveWindow({ ...hyprDeps, ownPid: 4242 }), null)
+
+  // Sway capture + restore
+  const swayCalls = []
+  const swayDeps = {
+    platform: 'linux',
+    env: { ...WAYLAND_ENV, SWAYSOCK: '/tmp/sway.sock' },
+    ownPid: 9999,
+    runFile: async (bin, args) => {
+      swayCalls.push({ bin, args })
+      if (args[0] === '-t') {
+        return JSON.stringify({
+          type: 'root',
+          nodes: [{ type: 'con', id: 77, pid: 5000, app_id: 'firefox', focused: true, nodes: [] }],
+        })
+      }
+      return ''
+    },
+  }
+  const sToken = await captureActiveWindow(swayDeps)
+  a.deepEqual(sToken, { backend: 'sway', id: '77' })
+  a.equal(await restoreActiveWindow(sToken, swayDeps), true)
+  a.deepEqual(swayCalls.at(-1), { bin: 'swaymsg', args: ['[con_id=77]', 'focus'] })
+
+  // X11 capture + restore
+  const xCalls = []
+  const xDeps = {
+    platform: 'linux',
+    env: X11_ENV,
+    ownPid: 9999,
+    runFile: async (bin, args) => {
+      xCalls.push({ bin, args })
+      if (args[0] === 'getactivewindow') return '123456\n'
+      if (args[0] === 'getwindowpid') return '5000\n'
+      return ''
+    },
+  }
+  const xToken = await captureActiveWindow(xDeps)
+  a.deepEqual(xToken, { backend: 'x11', id: '123456' })
+  a.equal(await restoreActiveWindow(xToken, xDeps), true)
+  a.deepEqual(xCalls.at(-1), { bin: 'xdotool', args: ['windowactivate', '--sync', '--', '123456'] })
+
+  // X11 skips own PID
+  a.equal(await captureActiveWindow({ ...xDeps, ownPid: 5000 }), null)
+
+  // Windows capture + restore (PowerShell Win32 HWND)
+  const winCalls = []
+  const winDeps = {
+    platform: 'win32',
+    env: { SystemRoot: 'C:\\Windows' },
+    ownPid: 9999,
+    runFile: async (bin, args) => {
+      winCalls.push({ bin, args })
+      if (args.at(-1).includes('GetForegroundWindow')) return '131584:4242\r\n'
+      return 'ok\r\n'
+    },
+  }
+  const wToken = await captureActiveWindow(winDeps)
+  a.deepEqual(wToken, { backend: 'win32', id: '131584' })
+  a.equal(await restoreActiveWindow(wToken, winDeps), true)
+  a.match(winCalls[0].bin, /powershell\.exe$/i)
+  a.match(winCalls[1].args.at(-1), /SetForegroundWindow/)
+  a.equal(await captureActiveWindow({ ...winDeps, ownPid: 4242 }), null)
+  a.equal(await restoreActiveWindow({ backend: 'win32', id: '123; calc' }, winDeps), false)
+
+  // macOS capture + restore (NSWorkspace / NSRunningApplication via osascript JXA)
+  const macCalls = []
+  const macDeps = {
+    platform: 'darwin',
+    env: {},
+    ownPid: 9999,
+    runFile: async (bin, args) => {
+      macCalls.push({ bin, args })
+      if (args.at(-1).includes('frontmostApplication')) return '7777\n'
+      return 'ok\n'
+    },
+  }
+  const mToken = await captureActiveWindow(macDeps)
+  a.deepEqual(mToken, { backend: 'darwin', id: '7777' })
+  a.equal(await restoreActiveWindow(mToken, macDeps), true)
+  a.equal(macCalls[0].bin, '/usr/bin/osascript')
+  a.match(macCalls[1].args.at(-1), /runningApplicationWithProcessIdentifier\(7777\)/)
+  a.equal(await captureActiveWindow({ ...macDeps, ownPid: 7777 }), null)
+  a.equal(await restoreActiveWindow({ backend: 'darwin', id: '7777); bad(' }, macDeps), false)
+})

@@ -115,6 +115,15 @@ function listMonitors(electron) {
 }
 
 async function captureScreenPng(electron, displayId, deps = {}) {
+  if (isWayland(deps) && deps.captureSession && deps.captureSession.isSupported(electron)) {
+    return deps.captureSession.capture(electron, deps.captureScope || {}, {
+      maxDim: MAX_CAPTURE_DIM,
+      maxBytes: deps.maxImageBytes ?? MAX_IMAGE_BYTES,
+      signal: deps.signal,
+      startTimeoutMs: deps.captureTimeoutMs,
+    })
+  }
+
   const capturer = electron && electron.desktopCapturer
   const scr = electron && electron.screen
   if (!capturer || typeof capturer.getSources !== 'function') {

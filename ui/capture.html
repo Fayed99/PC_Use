@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; media-src mediastream:;">
+<title>PC Use Capture</title>
+</head>
+<body>
+<video id="v" muted playsinline autoplay></video>
+<canvas id="c"></canvas>
+<script>
+(() => {
+  const video = document.getElementById('v')
+  const canvas = document.getElementById('c')
+  let stream = null
+  let track = null
+  let ended = false
+
+  function stop() {
+    ended = true
+    if (stream) {
+      for (const t of stream.getTracks()) {
+        try { t.stop() } catch {}
+      }
+      stream = null
+    }
+    track = null
+    try { video.pause() } catch {}
+    video.srcObject = null
+  }
+
+  function waitFirstFrame(videoTrack) {
+    return new Promise((resolve, reject) => {
+      if (videoTrack.readyState !== 'live') {
+        return reject(new Error('Stream ended before first frame.'))
+      }
+      let settled = false
+      let poll = null
+      let settleTimer = null
+      const done = (err) => {
+        if (settled) return
+        settled = true
+        clearInterval(poll)
+        clearTimeout(settleTimer)
+        video.removeEventListener('loadeddata', check)
+        video.removeEventListener('resize', check)
+        videoTrack.removeEventListener('ended', onTrackEnded)
+        if (err) reject(err)
+        else resolve()
+      }
+      const onTrackEnded = () => done(new Error('Stream ended before first frame.'))
+      const check = () => {
+        if (videoTrack.readyState !== 'live') return onTrackEnded()
+        if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+          if (typeof video.requestVideoFrameCallback === 'function') {
+            video.requestVideoFrameCallback(() => done())
+            settleTimer = setTimeout(() => done(), 150)
+          } else {
+            requestAnimationFrame(() => done())
+            settleTimer = setTimeout(() => done(), 100)
+          }
+        }
+      }
+      videoTrack.addEventListener('ended', onTrackEnded, { once: true })
+      video.addEventListener('loadeddata', check)
+      video.addEventListener('resize', check)
+      poll = setInterval(check, 25)
+      check()
+    })
+  }
+
+  function encodePng(w, h) {
+    canvas.width = w
+    canvas.height = h
+    const ctx = canvas.getContext('2d', { alpha: false })
+    ctx.drawImage(video, 0, 0, w, h)
+    const dataUrl = canvas.toDataURL('image/png')
+    const idx = dataUrl.indexOf(',')
+    return idx >= 0 ? dataUrl.slice(idx + 1) : ''
+  }
+
+  window.__pcUseStartCapture = async () => {
+    stop()
+    ended = false
+    const s = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
+    const vt = s.getVideoTracks()[0]
+    if (!vt) {
+      for (const t of s.getTracks()) { try { t.stop() } catch {} }
+      throw new Error('No video track granted.')
+    }
+    stream = s
+    track = vt
+    vt.addEventListener('ended', () => {
+      stop()
+    }, { once: true })
+    video.srcObject = s
+    try { await video.play() } catch {}
+    await waitFirstFrame(vt)
+    if (ended || !track || track.readyState !== 'live' || !video.videoWidth || !video.videoHeight) {
+      stop()
+      throw new Error('Stream ended before first frame.')
+    }
+    return { width: video.videoWidth, height: video.videoHeight }
+  }
+
+  window.__pcUseGrabFrame = (maxDim, maxBytes) => {
+    if (ended || !stream || !track || track.readyState !== 'live' || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+      stop()
+      return { ended: true }
+    }
+    let w = video.videoWidth
+    let h = video.videoHeight
+    const longest = Math.max(w, h)
+    if (maxDim > 0 && longest > maxDim) {
+      const ratio = maxDim / longest
+      w = Math.max(1, Math.round(w * ratio))
+      h = Math.max(1, Math.round(h * ratio))
+    }
+    let base64 = encodePng(w, h)
+    let bytes = Math.floor(base64.length * 3 / 4)
+    if (maxBytes > 0 && bytes > maxBytes && w > 1) {
+      const scale = Math.min(0.75, Math.sqrt(maxBytes / bytes) * 0.9)
+      w = Math.max(1, Math.floor(w * scale))
+      h = Math.max(1, Math.floor(h * scale))
+      base64 = encodePng(w, h)
+      bytes = Math.floor(base64.length * 3 / 4)
+    }
+    if (maxBytes > 0 && bytes > maxBytes) {
+      return { oversized: true }
+    }
+    return { base64, width: w, height: h }
+  }
+
+  window.__pcUseStopCapture = () => {
+    stop()
+    return true
+  }
+})()
+</script>
+</body>
+</html>

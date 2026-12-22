@@ -299,3 +299,116 @@ test('ocr captures screen, runs local tesseract, bounds text, and handles missin
     /tesseract is not installed/
   )
 })
+
+test('persistent Wayland PipeWire capture reuses one portal session across screenshots and OCR, handles concurrent requests, and releases on revocation/pause', async t => {
+  const fs = require('node:fs')
+  const os = require('node:os')
+  const path = require('node:path')
+  const { ScreenCaptureSessions } = require('../src/desktop/capture-session.cjs')
+  const { Control } = require('../src/core/control.cjs')
+
+  // Verify capture.html exists with strict CSP
+  const captureHtml = fs.readFileSync(path.join(__dirname, '../ui/capture.html'), 'utf8')
+  a.match(captureHtml, /Content-Security-Policy/i)
+  a.match(captureHtml, /__pcUseStartCapture/)
+  a.match(captureHtml, /__pcUseGrabFrame/)
+  a.match(captureHtml, /__pcUseStopCapture/)
+
+  let created = 0
+  let closed = 0
+  let frameCount = 0
+  const endedCallbacks = []
+  let onChangeCalls = 0
+  const manager = new ScreenCaptureSessions({
+    onChange: () => { onChangeCalls += 1 },
+    createSession: async ({ onEnded }) => {
+      created += 1
+      endedCallbacks.push(onEnded)
+      let isClosed = false
+      await new Promise(r => setTimeout(r, 15))
+      return {
+        grabFrame: async () => {
+          if (isClosed) return { ended: true }
+          frameCount += 1
+          return { png: Buffer.concat([SAMPLE_PNG, Buffer.from([frameCount])]) }
+        },
+        close: () => {
+          if (!isClosed) {
+            isClosed = true
+            closed += 1
+          }
+        },
+      }
+    },
+  })
+
+  const waylandElectron = {
+    ...makeMockElectron(),
+    BrowserWindow: function FakeBrowserWindow() {},
+    session: { fromPartition: () => ({}) },
+  }
+  const deps = {
+    electron: waylandElectron,
+    platform: 'linux',
+    env: { XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: 'wayland-1' },
+    captureSession: manager,
+    captureScope: { id: 'conn-a', channel: 'ch-1', client: 'Assistant A' },
+  }
+
+  // Concurrent requests for the same connection share ONE portal authorization
+  const [s1, s2] = await Promise.all([
+    desktop({ action: 'screenshot' }, deps),
+    desktop({ action: 'screenshot' }, deps),
+  ])
+  a.equal(created, 1, 'concurrent screenshots must open only one portal session')
+  a.equal(s1.mimeType, 'image/png')
+  a.equal(s2.mimeType, 'image/png')
+  a.equal(manager.list().length, 1)
+  a.equal(manager.list()[0].client, 'Assistant A')
+  a.ok(onChangeCalls >= 1)
+
+  // Subsequent screenshots and OCR reuse the existing PipeWire session with zero new prompts
+  const s3 = await desktop({ action: 'screenshot' }, deps)
+  const ocr = await desktop({ action: 'ocr' }, { ...deps, runTesseract: async () => 'Reused OCR' })
+  a.equal(created, 1)
+  a.equal(s3.mimeType, 'image/png')
+  a.equal(ocr.text, 'Reused OCR')
+  a.equal(frameCount, 4)
+
+  // Different connection gets its own isolated session
+  const depsB = { ...deps, captureScope: { id: 'conn-b', channel: 'ch-2', client: 'Assistant B' } }
+  await desktop({ action: 'screenshot' }, depsB)
+  a.equal(created, 2)
+  a.equal(manager.list().length, 2)
+
+  // Revoking conn-a releases ONLY conn-a's session
+  manager.clear(entry => entry.id === 'conn-a')
+  a.equal(closed, 1)
+  a.equal(manager.list().length, 1)
+  a.equal(manager.list()[0].id, 'conn-b')
+
+  // OS/compositor ending stream cleans up session so next authorized capture cleanly re-prompts
+  endedCallbacks[1]()
+  a.equal(closed, 2)
+  a.equal(manager.list().length, 0)
+  await desktop({ action: 'screenshot' }, depsB)
+  a.equal(created, 3)
+
+  // Control.pause(true) and Control.revoke(id) release persistent screen capture sessions
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pc-cap-ctrl-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const c = new Control()
+  c.screenCapture = manager
+  const w = await c.add(dir, 'CapWs')
+  const saved = await c.save({ name: 'CapBot', confirmAutomatic: true, rules: { [w.id]: { desktop: 'allow' } } })
+  c.pause(false)
+  await desktop({ action: 'screenshot' }, { ...deps, captureScope: { id: saved.id, channel: 'local', client: saved.name } })
+  a.equal(manager.list().some(s => s.id === saved.id), true)
+  c.pause(true)
+  a.equal(manager.list().length, 0, 'pause(true) must release all capture sessions')
+  c.pause(false)
+  await desktop({ action: 'screenshot' }, { ...deps, captureScope: { id: saved.id, channel: 'local', client: saved.name } })
+  a.equal(manager.list().length, 1)
+  c.revoke(saved.id)
+  a.equal(manager.list().length, 0, 'revoke(id) must release the connection capture session')
+})

@@ -1,4 +1,4 @@
-const {app,BrowserWindow,ipcMain,dialog,shell,globalShortcut}=require('electron')
+const {app,BrowserWindow,ipcMain,dialog,shell,globalShortcut,Tray,Menu,nativeImage}=require('electron')
 const fs=require('node:fs'),path=require('node:path'),exec=require('node:util').promisify(require('node:child_process').execFile)
 const {Control}=require('./src/core/control.cjs'),{workspace,available,block}=require('./src/files/files.cjs'),{start}=require('./src/connectivity/server.cjs')
 const {RelayLink,parseBundle}=require('./src/connectivity/relay-link.cjs')
@@ -6,9 +6,10 @@ let changingEndpoint=false,registryCatalog
 const skillReview=new (require('./src/integrations/skill-review.cjs').SkillReview)()
 const {QuickTunnel,verify}=require('./src/connectivity/tunnel.cjs')
 const {detectCapabilities,refreshCapabilities}=require('./src/core/capabilities.cjs')
-const {registerEmergency,stopSharing,dispatchInput}=require('./src/core/emergency.cjs')
+const {registerEmergency,stopSharing,dispatchInput,createPanelFocusController}=require('./src/core/emergency.cjs')
+const {captureActiveWindow,restoreActiveWindow}=require('./src/desktop/input.cjs')
 const {createAppAccess,routeInput}=require('./src/desktop/app-access.cjs')
-let appAccess,activeInput=null,emergency
+let appAccess,activeInput=null,emergency,tray=null,quitting=false
 const checkpoints=new (require('./src/execution/sandbox-checkpoints.cjs').Checkpoints)()
 const {Fleet,loadRegistry}=require('./devices.cjs')
 function registryPath(){
@@ -21,42 +22,18 @@ function binDir(){
  const platform=({darwin:'mac',win32:'win'})[process.platform]||process.platform
  return app.isPackaged?path.join(process.resourcesPath,'bin'):path.join(__dirname,'bin',platform+'-'+process.arch)
 }
-const REPO='Fayed99/PC_Use'
-function newerVersion(latest,current){
- const parse=v=>String(v||'').replace(/^v/i,'').split('.').map(n=>parseInt(n,10)||0)
- const a=parse(latest),b=parse(current)
- for(let i=0;i<Math.max(a.length,b.length);i++){
-  if((a[i]||0)>(b[i]||0))return true
-  if((a[i]||0)<(b[i]||0))return false
- }
- return false
-}
-function pickAsset(assets=[]){
- const matchers=process.platform==='win32'?[/\.exe$/i]:process.platform==='darwin'?[/\.dmg$/i,/\.zip$/i]:[/\.AppImage$/i,/\.deb$/i,/\.pacman$/i]
- for(const rx of matchers){
-  const found=assets.find(a=>rx.test(a.name||''))
-  if(found?.browser_download_url)return found.browser_download_url
- }
- return ''
-}
+const {DEFAULT_REPO:REPO,checkForUpdate}=require('./src/core/updates.cjs')
 async function checkUpdate(){
  const current=require('./package.json').version
- const res=await fetch(`https://api.github.com/repos/${REPO}/releases/latest`,{
-  headers:{'User-Agent':`PC-Use/${current}`,Accept:'application/vnd.github+json'},
-  signal:AbortSignal.timeout(8000)
- })
- if(res.status===404){
-  updateInfo={current,latest:current,available:false,releaseUrl:`https://github.com/${REPO}/releases`,checkedAt:Date.now()}
-  changed();return updateInfo
+ try{
+  updateInfo=await checkForUpdate({current,repo:REPO,platform:process.platform})
+  changed()
+  return updateInfo
+ }catch(err){
+  updateInfo={current,latest:updateInfo.latest||current,available:Boolean(updateInfo.available),releaseUrl:`https://github.com/${REPO}/releases`,downloadUrl:updateInfo.downloadUrl||`https://github.com/${REPO}/releases`,checkedAt:Date.now(),error:err.message}
+  changed()
+  throw err
  }
- if(!res.ok)throw Error('Could not reach GitHub Releases ('+res.status+').')
- const rel=await res.json()
- const latest=String(rel.tag_name||rel.name||current).replace(/^v/i,'')
- const releaseUrl=typeof rel.html_url==='string'&&rel.html_url.startsWith(`https://github.com/${REPO}/`)?rel.html_url:`https://github.com/${REPO}/releases`
- const assetUrl=pickAsset(rel.assets)
- const downloadUrl=assetUrl.startsWith(`https://github.com/${REPO}/`)?assetUrl:releaseUrl
- updateInfo={current,latest,available:newerVersion(latest,current),releaseUrl,downloadUrl,checkedAt:Date.now()}
- changed();return updateInfo
 }
 // Only public OAuth registrations persist across restarts.
 let registrationsFile
@@ -97,8 +74,42 @@ async function discover(){
  }catch{}
  return found
 }
+const panelFocus=createPanelFocusController({
+ getWin:()=>win,
+ captureFocus:()=>captureActiveWindow({ownPid:process.pid}),
+ restoreFocus:token=>restoreActiveWindow(token),
+})
+function refreshTray(){
+ if(!tray||tray.isDestroyed?.())return
+ const visible=Boolean(win&&!win.isDestroyed()&&win.isVisible()&&!win.isMinimized())
+ const pendingCount=c?c.pending().length:0
+ const captures=c?.screenCapture?.list()||[]
+ const statusLabel=c?.paused?'Sharing paused':pendingCount?`Sharing active · ${pendingCount} pending`:captures.length?'Sharing active · Screen capture active':'Sharing active'
+ tray.setToolTip(`PC Use — ${statusLabel}`)
+ tray.setContextMenu(Menu.buildFromTemplate([
+  {label:visible?'Hide PC Use panel':'Open PC Use',click:()=>{
+   if(!win||win.isDestroyed())return
+   if(visible)win.hide()
+   else{if(win.isMinimized())win.restore();win.show();win.focus()}
+   refreshTray()
+  }},
+  {type:'separator'},
+  ...(captures.length?[{label:'Stop screen capture',click:()=>{c?.stopScreenCapture();refreshTray()}}]:[]),
+  {label:c?.paused?'Resume sharing':'Pause sharing',enabled:Boolean(c&&service&&!status),click:()=>{
+   if(!c)return
+   c.pause(!c.paused)
+   refreshTray()
+  }},
+  {label:'Emergency stop',click:()=>emergencyStop()},
+  {type:'separator'},
+  {label:'Quit PC Use',click:()=>{quitting=true;app.quit()}},
+ ]))
+}
 function changed(){
- clearTimeout(timer);timer=setTimeout(()=>{if(win&&!win.isDestroyed())win.webContents.send('changed')},80)
+ clearTimeout(timer);timer=setTimeout(()=>{
+  if(win&&!win.isDestroyed())win.webContents.send('changed')
+  refreshTray()
+ },80)
 }
 function notify(){
  if(config){
@@ -106,6 +117,9 @@ function notify(){
  catch{c.paused=true;c.clear();status='Could not save settings. Sharing paused.'}
  }
  changed()
+ if(c&&!app.commandLine.hasSwitch('ephemeral-port')){
+  void panelFocus.onPendingChange(c.pending())
+ }
 }
 async function listen(){
  const old=service;service=null;status='';await old?.close()
@@ -135,7 +149,7 @@ const checks=new WeakMap()
   })
  ])
   const {skills,...settings}=c.data
-  return {...settings,runningTerminals:c.tasks.runningCount(),skillCatalog:c.skills.catalog.list(),skillGrants:c.skills.state(),relay:c.relay.state,upstreams:c.upstreams.state(),pluginCatalog:c.plugins.catalog.list(),pluginGrants:c.plugins.state(),checkpoints:checkpoints.list(),deviceReady:fs.existsSync(registryPath()),deviceGrants:[...c.deviceGrants.values()].map(({id,expiresAt,fleet})=>({id,expiresAt,devices:fleet.status})),sharedTabs:c.tabBridge?.status()||[],activeInput,emergencyCount:c.emergencyCount||0,emergencyShortcut:emergency?.label??null,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
+  return {...settings,runningTerminals:c.tasks.runningCount(),skillCatalog:c.skills.catalog.list(),skillGrants:c.skills.state(),relay:c.relay.state,upstreams:c.upstreams.state(),pluginCatalog:c.plugins.catalog.list(),pluginGrants:c.plugins.state(),checkpoints:checkpoints.list(),deviceReady:fs.existsSync(registryPath()),deviceGrants:[...c.deviceGrants.values()].map(({id,expiresAt,fleet})=>({id,expiresAt,devices:fleet.status})),sharedTabs:c.tabBridge?.status()||[],screenCaptures:c.screenCapture?.list()||[],activeInput,emergencyCount:c.emergencyCount||0,emergencyShortcut:emergency?.label??null,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
 }
 function emergencyStop(){
  try{stopSharing(c,tunnel,win,service)}
@@ -270,6 +284,7 @@ async function handle(e,cmd,p){
   if(!c.tabBridge)throw Error('Tab sharing needs local port 47664. Close any other PC Use instance and restart.')
   return c.tabBridge.issue(p.id,p.workspace)
  case 'stopTab':c.tabBridge?.clear(p);break
+ case 'stopScreenCapture':c.stopScreenCapture(p);break
  case 'emergencyStop':emergencyStop();return
  case 'pause':if(!p&&(!service||status))throw Error('Start the server before sharing.');c.pause(p);break
  case 'limits':c.setLimits(p);break
@@ -277,7 +292,14 @@ async function handle(e,cmd,p){
  case 'openUpdate':{
   const url=typeof p==='string'&&p.startsWith(`https://github.com/${REPO}/`)?p:`https://github.com/${REPO}/releases`
   return shell.openExternal(url)}
- case 'decide':return c.decide(p.key,p.yes)
+ case 'decide':{
+  const req=c.queue.get(p.key)
+  const remaining=Math.max(0,c.queue.size-(req?1:0))
+  const isolatedTest=app.commandLine.hasSwitch('ephemeral-port')
+  if(!isolatedTest)await panelFocus.beforeDecide({key:p.key,yes:p.yes,op:req?.op,remainingPending:remaining})
+  try{return await c.decide(p.key,p.yes)}
+  finally{if(!isolatedTest)await panelFocus.afterDecide({key:p.key,yes:p.yes,op:req?.op,remainingPending:c.queue.size})}
+ }
  case 'revoke':c.revoke(p);if(!c.data.clients.length)tunnel.stop();break
  case 'webStop':tunnel.stop();break
  case 'checkPermanent':return checkPermanent()
@@ -354,6 +376,7 @@ else{
  }
  const data=fs.existsSync(filename)?JSON.parse(fs.readFileSync(filename,'utf8')):undefined
   c=new Control(data,notify,process.platform==='linux'?undefined:p=>shell.trashItem(p));config=filename
+  c.onCaptureChange=changed
   c.relay=new RelayLink(changed)
   c.expire()
   try{c.tabBridge=await startTabBridge(c,app.commandLine.hasSwitch('ephemeral-port')?0:47664)}
@@ -371,9 +394,21 @@ else{
  await listen()
  win=new BrowserWindow({width:1180,height:900,minWidth:420,minHeight:460,icon:path.join(__dirname,'ui/icon.png'),backgroundColor:'#101010',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}})
  win.setMenu(null)
- // Disposable desktop tests must never take over the owner's global shortcut.
- if(!app.commandLine.hasSwitch('ephemeral-port')){
+ const isTestMode=app.commandLine.hasSwitch('ephemeral-port')
+ // Disposable desktop tests must never take over the owner's global shortcut or system tray.
+ if(!isTestMode){
   emergency=registerEmergency(globalShortcut,emergencyStop)
+  try{
+   const img=nativeImage.createFromPath(path.join(__dirname,'ui/icon.png'))
+   tray=new Tray(img.isEmpty()?path.join(__dirname,'ui/icon.png'):img.resize({width:22,height:22}))
+   tray.on('click',()=>{
+    if(!win||win.isDestroyed())return
+    if(win.isVisible()&&!win.isMinimized()&&win.isFocused())win.hide()
+    else{if(win.isMinimized())win.restore();win.show();win.focus()}
+    refreshTray()
+   })
+   refreshTray()
+  }catch{tray=null}
  }
  win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
  win.webContents.on('will-navigate',e=>e.preventDefault())
@@ -383,11 +418,22 @@ else{
  setInterval(()=>{if(!c.paused)c.upstreams.tick().catch(()=>c.pause(true))},15000).unref()
  setInterval(()=>{if(!c.paused)Promise.all([c.automations.tick(),c.workflows.tick()]).catch(()=>c.pause(true))},1000).unref()
  setInterval(()=>c.expire(),1000).unref()
- win.on('close',()=>c.pause(true))
+ win.on('close',e=>{
+  if(!quitting&&!isTestMode&&tray&&!tray.isDestroyed?.()){
+   e.preventDefault()
+   win.hide()
+   refreshTray()
+   return
+  }
+  c.pause(true)
+ })
+ win.on('show',()=>refreshTray())
+ win.on('hide',()=>refreshTray())
  win.on('unresponsive',()=>c.pause(true))
  await win.loadFile(path.join(__dirname,'ui/index.html'))
- if(!app.commandLine.hasSwitch('ephemeral-port'))setTimeout(()=>checkUpdate().catch(()=>{}),5000).unref()
+ if(!isTestMode)setTimeout(()=>checkUpdate().catch(()=>{}),5000).unref()
  }).catch(e=>{dialog.showErrorBox('PC Use could not start',e.message);app.quit()})
- app.on('window-all-closed',()=>app.quit())
- app.on('before-quit',()=>{emergency?.dispose();c?.clear();c?.tabBridge?.close();tunnel?.stop();service?.close()})
+ app.on('activate',()=>{if(win&&!win.isDestroyed()){if(win.isMinimized())win.restore();win.show();win.focus()}})
+ app.on('window-all-closed',()=>{if(quitting||!tray)app.quit()})
+ app.on('before-quit',()=>{quitting=true;c?.pause(true);emergency?.dispose();c?.clear();c?.tabBridge?.close();tunnel?.stop();service?.close();try{tray?.destroy()}catch{}})
 }

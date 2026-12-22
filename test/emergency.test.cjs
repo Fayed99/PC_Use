@@ -28,21 +28,85 @@ test('emergency always pauses first, stops the temporary tunnel and restores the
   {isDestroyed:()=>false,isMinimized:()=>true,restore:()=>events.push('restore'),show:()=>events.push('show')})
  assert.deepEqual(events,[true,'stop','restore','show'])
 })
-test('cancellation while hidden interrupts the grace period and restores the window',async()=>{
- const events=[],abort=new AbortController()
- const win={isDestroyed:()=>false,hide:()=>events.push('hide'),showInactive:()=>events.push('show')}
- const request=dispatchInput(win,{abort,args:{action:'type'}},()=>assert.fail())
- abort.abort()
- await assert.rejects(request,{name:'AbortError'})
- assert.deepEqual(events,['hide','show'])
+test('dispatchInput executes silently without hiding, showing, minimizing or focusing the panel',async()=>{
+ const events=[]
+ const win={
+  isDestroyed:()=>false,
+  hide:()=>events.push('hide'),
+  show:()=>events.push('show'),
+  showInactive:()=>events.push('showInactive'),
+  minimize:()=>events.push('minimize'),
+  focus:()=>events.push('focus'),
+ }
+ for(const action of ['move','click','scroll','drag','type','shortcut','windows','focus','close']){
+  const abort=new AbortController()
+  const res=await dispatchInput(win,{abort,args:{action}},(args,deps)=>{
+   assert.equal(deps.signal,abort.signal)
+   return {ok:true,action:args.action}
+  })
+  assert.deepEqual(res,{ok:true,action})
+ }
+ assert.deepEqual(events,[])
+ const preAborted=new AbortController()
+ preAborted.abort()
+ await assert.rejects(dispatchInput(win,{abort:preAborted,args:{action:'type'}},()=>assert.fail()),{name:'AbortError'})
+ await assert.rejects(dispatchInput(win,{abort:new AbortController(),cancelled:true,args:{action:'type'}},()=>assert.fail()),/Permissions changed/)
+ assert.deepEqual(events,[])
 })
-test('dispatch uses the owner cancellation signal and never hides the window for listing',async()=>{
- const abort=new AbortController()
- const result=await dispatchInput({}, {abort,args:{action:'windows'}},(args,deps)=>{
-  assert.equal(deps.signal,abort.signal)
-  return args.action
+
+test('panel focus controller stays silent without approvals, surfaces only on explicit approval, and restores previous focus',async()=>{
+ const {createPanelFocusController}=require('../src/core/emergency.cjs')
+ const events=[]
+ let visible=false,focused=false,minimized=false
+ const win={
+  isDestroyed:()=>false,
+  isVisible:()=>visible,
+  isFocused:()=>focused,
+  isMinimized:()=>minimized,
+  show:()=>{visible=true;events.push('show')},
+  hide:()=>{visible=false;focused=false;events.push('hide')},
+  minimize:()=>{minimized=true;focused=false;events.push('minimize')},
+  restore:()=>{minimized=false;visible=true;events.push('restore')},
+  focus:()=>{focused=true;events.push('focus')},
+  webContents:{send:ch=>events.push('ipc:'+ch)},
+ }
+ const restored=[]
+ const ctrl=createPanelFocusController({
+  getWin:()=>win,
+  captureFocus:async()=>{events.push('capture');return {backend:'hyprland',id:'0xabc'}},
+  restoreFocus:async token=>{restored.push(token);events.push('restore:'+token.id);return true},
+  delayFn:async()=>{},
  })
- assert.equal(result,'windows')
+
+ // Silent MCP requests with no pending approvals never touch the window
+ await ctrl.onPendingChange([])
+ await ctrl.onPendingChange([])
+ assert.deepEqual(events,[])
+
+ // Desktop-initiated drafts do not steal focus
+ await ctrl.onPendingChange([{key:'draft-1',desktopDraft:true,op:'workflow_create'}])
+ assert.deepEqual(events,[])
+
+ // Explicit remote approval captures previous app and surfaces hidden panel
+ await ctrl.onPendingChange([{key:'req-1',op:'input'}])
+ assert.deepEqual(events,['capture','show','focus','ipc:approvals'])
+
+ // Approving an input action hides the panel and restores previous focus BEFORE dispatch
+ events.length=0
+ await ctrl.beforeDecide({key:'req-1',yes:true,op:'input',remainingPending:0})
+ assert.deepEqual(events,['hide','restore:0xabc'])
+ assert.deepEqual(restored,[{backend:'hyprland',id:'0xabc'}])
+
+ // Non-input approval on a visible unfocused panel restores focus without hiding the user's open window
+ events.length=0;restored.length=0;visible=true;focused=false;minimized=false
+ await ctrl.onPendingChange([{key:'req-2',op:'write'}])
+ assert.deepEqual(events,['capture','show','focus','ipc:approvals'])
+ events.length=0
+ await ctrl.beforeDecide({key:'req-2',yes:true,op:'write',remainingPending:0})
+ assert.deepEqual(events,[])
+ await ctrl.afterDecide({key:'req-2',yes:true,op:'write',remainingPending:0})
+ assert.deepEqual(events,['restore:0xabc'])
+ assert.equal(visible,true)
 })
 
 test('emergency invalidates sessions and stops tunnels even if pause cleanup throws',()=>{

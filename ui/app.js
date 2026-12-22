@@ -840,10 +840,12 @@ const sharingName=()=>sharingUnavailable()?'Sharing unavailable':state.paused?'S
 const sharingButton=(cls='')=>sharingUnavailable()?button('nav','Server setup','settings-2',cls,'setup'):button('pause',state.paused?'Resume sharing':'Pause sharing',state.paused?'play':'pause',cls)
 function activityChart(){
  const now=Date.now(),hour=3600000
- const buckets=Array(24).fill(0)
- for(const {time} of state.log){
+ const buckets=Array(24).fill(0),agents=new Map()
+ for(const {time,client} of state.log){
   const age=now-time
-  if(Number.isFinite(time)&&age>=0&&age<24*hour)buckets[23-Math.floor(age/hour)]++
+  if(!Number.isFinite(time)||age<0||age>=24*hour)continue
+  buckets[23-Math.floor(age/hour)]++
+  if(client)agents.set(client,(agents.get(client)||0)+1)
  }
  const total=buckets.reduce((a,b)=>a+b,0),peak=Math.max(1,...buckets)
  return `<section class="panel activity-chart">
@@ -858,6 +860,7 @@ function activityChart(){
    }).join('')}
   </svg>
   <div class="chart-axis"><span>24h ago</span><span>12h ago</span><span>Now</span></div>
+  ${agents.size?`<div class="top-agents"><h3>Most active assistants</h3>${[...agents].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([name,count])=>`<div><span>${esc(name)}</span><strong>${count}</strong></div>`).join('')}</div>`:''}
  </section>`
 }
 function sharingGraphic(live,unavailable){
@@ -905,7 +908,10 @@ function dashboard(){
  const stats=[
    ['clipboard-check',pending,'Pending approvals','requests'],
    ['plug',state.clients.length,'Saved connections','clients'],
-   ['folder',state.folders.length,'Saved folders','folders']
+   ['folder',state.folders.length,'Saved folders','folders'],
+   ['terminal',state.runningTerminals??'—','Running terminals','tasks'],
+   ['server',state.upstreams?.length??0,'MCP servers','servers'],
+   ['hard-drive',state.checkpoints?.length??0,'Checkpoints','recovery']
  ]
  const configured=state.clients.some(hasAccess)
  const primary=unavailable||live||configured?sharingButton('primary'):add()
@@ -921,9 +927,9 @@ function dashboard(){
     ${sharingGraphic(live,unavailable)}
     <div id="emergency-pause">${button('emergencyStop','Emergency stop','shield-alert','danger small')}<small>${stopHint}</small></div>
    </section>
-   <section class="stats" aria-label="At a glance">${stats.map(([symbol,value,label,id])=>`<button type="button" class="stat" data-act="nav" data-id="${id}"><span class="item-icon">${icon(symbol)}</span><span class="stat-copy"><small>${label}</small><strong>${value}</strong></span>${icon('chevron-right')}</button>`).join('')}</section>
+   <section class="stats" aria-label="At a glance">${stats.map(([symbol,value,label,id])=>`<button type="button" class="stat" data-act="nav" data-id="${id}"><span class="item-icon">${icon(symbol)}</span><span class="stat-copy"><small>${label}</small><strong>${esc(value)}</strong></span>${icon('chevron-right')}</button>`).join('')}</section>
    <div class="dash-bottom">
-    <section class="panel activity-panel"><div class="section-heading"><h2>Recent activity</h2>${button('nav','View all','arrow-right','text small','history')}</div>${history(3)}</section>
+    <section class="panel activity-panel"><div class="section-heading"><h2>Recent activity</h2>${button('nav','View all','arrow-right','text small','history')}</div>${history(5)}</section>
     ${activityChart()}
    </div>
   </div>`
@@ -2221,6 +2227,16 @@ modal.addEventListener('close',()=>{
  if(pendingSetup?.quick&&pendingSetup.element===$('#progress')&&state.web?.phase!=='ready')api.invoke('webStop').catch(e=>notice(e.message))
  modal.replaceChildren()
 })
+// Refresh only the aggregate, without loading commands or terminal output.
+window.addEventListener('load',()=>window.setInterval(async()=>{
+ if(document.hidden)return
+ const count=$('.dashboard .stat[data-id=tasks] strong')
+ if(!count)return
+ try{
+  const value=await api.invoke('runningTerminals')
+  if(count.isConnected)count.textContent=String(value)
+ }catch{count.textContent='—'}
+},5000),{once:true})
 // Age out old events even when no new activity arrives.
 window.addEventListener("load",()=>window.setInterval(()=>{
  const chart=$('.dashboard .activity-chart')

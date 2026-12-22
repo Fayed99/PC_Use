@@ -25,6 +25,7 @@ test('approved sessions isolate output, approve stdin and stop on pause',async t
  }
  const {session}=await grant('terminal_start',{command:echoCmd,shell})
  a.ok(session)
+ a.equal(c.tasks.runningCount(),1)
  await a.rejects(call('terminal_read',{session},y.id))
  await a.rejects(call('terminal_read',{session},x.id,'web'))
  await grant('terminal_input',{session,input:'hello\n'})
@@ -34,6 +35,7 @@ test('approved sessions isolate output, approve stdin and stop on pause',async t
  const cancelled=closing(session)
  await call('terminal_cancel',{session})
  await cancelled
+ a.equal(c.tasks.runningCount(),0)
  a.equal((await call('terminal_read',{session})).status,'cancelled')
  c.startTrust({id:x.id,minutes:15,tools:[[w.id,'terminal_start']]})
  const trusted=await call('terminal_start',{command:echoCmd,shell})

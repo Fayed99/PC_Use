@@ -113,6 +113,7 @@ test('.sharing-console reflects paused, live, and offline states',async()=>{
 test('.stat links display counts and navigate to target pages',async()=>{
  const now=Date.UTC(2026,5,15,12,30,0)
  const {document,click}=await mount({
+  runningTerminals:2,upstreams:[{id:"m1",tools:[]}],checkpoints:[],
   pending:[
    {key:'p1',op:'read',client:'Claude',workspace:'Docs',path:'a.txt',expires:now+120000},
    {key:'p2',op:'write',client:'Claude',workspace:'Docs',path:'b.txt',expires:now+120000}
@@ -128,12 +129,15 @@ test('.stat links display counts and navigate to target pages',async()=>{
  },{now})
 
  const stats=document.querySelectorAll('.stat')
- a.equal(stats.length,3)
+ a.equal(stats.length,6)
 
  const expected=[
   ['requests','2'],
   ['clients','3'],
-  ['folders','1']
+  ['folders','1'],
+  ['tasks','2'],
+  ['servers','1'],
+  ['recovery','0']
  ]
  for(const [id,count] of expected){
   const stat=document.querySelector(`.stat[data-act="nav"][data-id="${id}"]`)
@@ -190,4 +194,6 @@ test('.activity-chart renders 24 hourly [data-count] buckets and ignores future 
  a.equal(counts[21],2)
  a.equal(counts[0],1)
  a.equal(counts.reduce((sum,n)=>sum+n,0),6)
+ a.equal(document.querySelector(".top-agents strong").textContent,"6")
+ a.equal(document.querySelectorAll(".activity-panel .event").length,5)
 })

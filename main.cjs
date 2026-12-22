@@ -135,7 +135,7 @@ const checks=new WeakMap()
   })
  ])
   const {skills,...settings}=c.data
-  return {...settings,skillCatalog:c.skills.catalog.list(),skillGrants:c.skills.state(),relay:c.relay.state,upstreams:c.upstreams.state(),pluginCatalog:c.plugins.catalog.list(),pluginGrants:c.plugins.state(),checkpoints:checkpoints.list(),deviceReady:fs.existsSync(registryPath()),deviceGrants:[...c.deviceGrants.values()].map(({id,expiresAt,fleet})=>({id,expiresAt,devices:fleet.status})),sharedTabs:c.tabBridge?.status()||[],activeInput,emergencyCount:c.emergencyCount||0,emergencyShortcut:emergency?.label??null,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
+  return {...settings,runningTerminals:c.tasks.runningCount(),skillCatalog:c.skills.catalog.list(),skillGrants:c.skills.state(),relay:c.relay.state,upstreams:c.upstreams.state(),pluginCatalog:c.plugins.catalog.list(),pluginGrants:c.plugins.state(),checkpoints:checkpoints.list(),deviceReady:fs.existsSync(registryPath()),deviceGrants:[...c.deviceGrants.values()].map(({id,expiresAt,fleet})=>({id,expiresAt,devices:fleet.status})),sharedTabs:c.tabBridge?.status()||[],activeInput,emergencyCount:c.emergencyCount||0,emergencyShortcut:emergency?.label??null,trust:Object.fromEntries(c.trust),backups:c.history(),limits:c.limits(),version:require('./package.json').version,update:updateInfo,paused:c.paused,pending:c.pending(),error:status,local:service?.local,volumes:volumes.map(w=>w.root),web:tunnel.state,capabilities}
 }
 function emergencyStop(){
  try{stopSharing(c,tunnel,win,service)}
@@ -195,6 +195,7 @@ async function handle(e,cmd,p){
  case 'checkpointForget':checkpoints.forget(p);changed();return
  case 'restore':return c.restore(p)
  case 'resources':return require('./system.cjs').snapshot()
+ case 'runningTerminals':return c.tasks.runningCount()
  case 'sessions':return c.tasks.list()
  case 'output':{
   const task=c.tasks.items.get(p)

@@ -15,6 +15,9 @@ function output(t,cursor=0){
 }
 class Tasks{
  items=new Map()
+ runningCount(){
+  return [...this.items.values()].filter(t=>t.status==='running').length
+ }
  list(r){
   return [...this.items.values()].filter(t=>!r||owns(t,r)).map(summary)
  }
@@ -64,7 +67,7 @@ class Tasks{
   const {cwd='.',command,shell=windows?'cmd':'sh',env={},timeoutMs=3600000,sandbox=false}=r.args
   const resolved=await helper(r.w,{op:'resolve_cwd',path:cwd})
   if(r.cancelled)throw Error('Permissions changed')
-  if(this.list().filter(t=>t.status==='running').length>=8)throw Error('Eight terminals already running')
+  if(this.runningCount()>=8)throw Error('Eight terminals already running')
   if(this.items.size>=32){
    const old=[...this.items.values()].find(t=>t.status!=='running')
    this.items.delete(old.session)
@@ -79,7 +82,7 @@ class Tasks{
    if(process.env[name]!==undefined&&!Object.hasOwn(environment,name))environment[name]=process.env[name]
   }
   if(isolated){
-   if(r.cancelled||this.list().filter(t=>t.status==='running').length>=8){
+   if(r.cancelled||this.runningCount()>=8){
     await isolated.cleanup()
     throw Error('Session cancelled or terminal limit reached.')
    }

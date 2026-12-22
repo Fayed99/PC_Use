@@ -15,7 +15,7 @@ test('access editor starts closed, presets are reversible, review precedes save'
  document.querySelector('dialog').close=function(){this.open=false}
  const ctx=vm.createContext({document,window,api,setTimeout,clearTimeout,structuredClone,console,navigator:{},Intl})
  vm.runInContext(fs.readFileSync('ui/app.js','utf8'),ctx);await tick()
- a.equal(document.querySelector('header h1').textContent,'Overview')
+ a.equal(document.querySelector('header h1').textContent,'Dashboard')
  a.equal(document.querySelector('.sharing-console h2').textContent,'Sharing paused')
  await click('.sharing-console [data-act=new]')
  a.equal(document.querySelector('[data-act=inputScopeApps]').getAttribute('aria-pressed'),'true')

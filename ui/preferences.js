@@ -141,7 +141,7 @@
       `<h2>General</h2>` +
       `<div class="panel pref-list">` +
       renderSelect('startup', 'Startup page', 'Choose which view opens when PC Use starts.', [
-        ['overview', 'Overview'],
+        ['overview', 'Dashboard'],
         ['clients', 'Connections'],
         ['monitor', 'System'],
         ['history', 'Activity'],

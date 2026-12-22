@@ -15,7 +15,7 @@ const pages={
  recovery:['hard-drive','Recovery','Restore recent text edits and manage checkpoints.'],
  settings:['cog','Settings','Customize PC Use on this computer.'],
  history:['history','Activity','Search requests, review outcomes and export a report.'],
- overview:['layout-dashboard','Overview','Control what your AI assistants can do on this PC.'],
+ overview:['layout-dashboard','Dashboard','Control what your AI assistants can do on this PC.'],
  setup:['settings-2','Server setup','Connect your assistant to this computer.']
 }
 const actions={
@@ -838,66 +838,59 @@ function history(limit=1000,query=''){
 const sharingUnavailable=()=>!state.local||state.error
 const sharingName=()=>sharingUnavailable()?'Sharing unavailable':state.paused?'Sharing paused':'Sharing enabled'
 const sharingButton=(cls='')=>sharingUnavailable()?button('nav','Server setup','settings-2',cls,'setup'):button('pause',state.paused?'Resume sharing':'Pause sharing',state.paused?'play':'pause',cls)
-function roadmap(){
- const hasFolder=state.folders.length>0||state.clients.some(c=>c.whole)
- const hasConn=state.clients.some(hasAccess)
- const firstNoAccess=state.clients.find(canQuickRead)
- const hasLink=Boolean(permanent()||state.web?.phase==='ready'||state.clients.some(c=>c.last))
- const isLive=!sharingUnavailable()&&!state.paused
- const steps=[
-  {
-   done:hasFolder,
-   title:'Choose a folder to share',
-   desc:'Pick a folder on this PC that your AI assistant can access (start with a test folder).',
-   action:hasFolder?button('nav','Manage folders','folder','text small','folders'):button('pick','Add folder','plus','primary small')
-  },
-  {
-   done:hasConn,
-   title:'Create a connection & permissions',
-   desc:'Choose Read only, Read & write, or custom permissions for your assistant.',
-   action:hasConn
-    ?button('nav','Manage connections','plug','text small','clients')
-    :(firstNoAccess
-      ?button('quickRead','Enable Read only','eye','primary small',firstNoAccess.id)+button('edit','Edit access','sliders-horizontal','small',firstNoAccess.id)
-      :button('new','Create connection','plus',hasFolder?'primary small':'small'))
-  },
-  {
-   done:hasLink,
-   title:'Connect your AI assistant',
-   desc:'Use the built-in Cloudflare link, an external provider or a local key.',
-   action:button('nav',hasLink?'Open Server setup':'Set up connection','settings-2',hasConn&&!hasLink?'primary small':'small','setup')
-  },
-  {
-   done:isLive,
-   title:'Resume sharing',
-   desc:'Turn on sharing once paired so your assistant can use its allowed file tools.',
-   action:isLive?'':sharingButton(hasConn&&hasLink?'primary small':'small')
-  }
- ]
- const doneCount=steps.filter(s=>s.done).length
- if(doneCount===steps.length)return ''
- const nextIdx=steps.findIndex(s=>!s.done)
- return `<section class="panel pad roadmap" aria-labelledby="roadmap-title">
-  <div class="bar">
-   <div><h2 id="roadmap-title">${icon('list-checks')} Get started</h2><small>Connect an assistant in four steps.</small></div>
-   <span class="tag ${doneCount?'accent':''}">${doneCount} / ${steps.length} complete</span>
-  </div>
-  <ol class="roadmap-list space">
-   ${steps.map((s,i)=>`<li class="roadmap-item ${s.done?'is-done':i===nextIdx?'is-active':''}">
-    <span class="step-num ${s.done?'is-done':i===nextIdx?'is-active':''}" aria-hidden="true">${s.done?icon('check'):i+1}</span>
-    <div class="roadmap-copy"><strong>${esc(s.title)}</strong><small>${esc(s.desc)}</small></div>
-    <div class="buttons">${s.action}</div>
-   </li>`).join('')}
-  </ol>
+function activityChart(){
+ const now=Date.now(),hour=3600000
+ const buckets=Array(24).fill(0)
+ for(const {time} of state.log){
+  const age=now-time
+  if(Number.isFinite(time)&&age>=0&&age<24*hour)buckets[23-Math.floor(age/hour)]++
+ }
+ const total=buckets.reduce((a,b)=>a+b,0),peak=Math.max(1,...buckets)
+ return `<section class="panel activity-chart">
+  <h2>Last 24 hours</h2>
+  ${state.log.length>=1000&&total===state.log.length?'<small>Showing the latest 1,000 events</small>':''}
+  <div class="volume"><strong>${total}</strong> logged event${total===1?'':'s'}</div>
+  <svg viewBox="0 0 288 88" preserveAspectRatio="none" role="img" aria-label="Hourly activity, oldest to newest. Peak of ${Math.max(...buckets)} events in one hour.">
+   <path d="M0 6H288 M0 44H288 M0 82H288" stroke="#ffffff16" stroke-dasharray="3 4"/>
+   ${buckets.map((n,i)=>{
+    const height=n?6+n/peak*72:3
+    return `<rect x="${i*12+2}" y="${86-height}" width="8" height="${height}" rx="3" data-count="${n}"><title>${24-i}–${23-i}h ago · ${n} events</title></rect>`
+   }).join('')}
+  </svg>
+  <div class="chart-axis"><span>24h ago</span><span>12h ago</span><span>Now</span></div>
  </section>`
+}
+function sharingGraphic(live,unavailable){
+ const glyph=unavailable?'M0 -13V3 M0 12v1':live?'M-14 0l10 10 19-21':'M-7 -11v22 M7 -11v22'
+ return `<svg class="sharing-art" aria-hidden="true" viewBox="0 0 380 212" fill="none">
+ <defs>
+  <linearGradient id="panel-glass" x1="0" y1="0" x2=".9" y2="1"><stop stop-color="currentColor" stop-opacity=".6"/><stop offset=".58" stop-color="currentColor" stop-opacity=".15"/><stop offset="1" stop-color="currentColor" stop-opacity=".32"/></linearGradient>
+  <linearGradient id="screen-glass" x2=".85" y2="1"><stop stop-color="currentColor" stop-opacity=".55"/><stop offset="1" stop-color="#141826"/></linearGradient>
+  <pattern id="dash-grid" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".85" fill="currentColor" opacity=".36"/></pattern>
+  <path id="plate" d="M100 143 Q92 139 100 135 L181 102 Q190 98 199 102 L280 135 Q288 139 280 143 L199 178 Q190 182 181 178Z"/>
+ </defs>
+ <rect width="380" height="212" fill="url(#dash-grid)"/>
+ <g stroke="currentColor" stroke-linejoin="round">
+  <path d="M0 91H48L91 134H175M380 68H323L270 121H221M380 176H314L290 152H241" stroke-dasharray="4 5" opacity=".65"/>
+  <g fill="currentColor"><circle cx="48" cy="91" r="3"/><circle cx="323" cy="68" r="3"/><circle cx="314" cy="176" r="3"/></g>
+  <use href="#plate" transform="translate(0 17)" fill="url(#panel-glass)" opacity=".35"/>
+  <use href="#plate" transform="translate(0 8)" fill="url(#panel-glass)" opacity=".6"/>
+  <use href="#plate" fill="url(#panel-glass)"/>
+  <path d="M159 144H221M180 120L177 143H203L200 120" fill="#192f4b" stroke-width="2"/>
+  <rect x="111" y="28" width="158" height="98" rx="13" fill="#0d1c32" stroke-width="2"/>
+  <rect x="116" y="33" width="148" height="88" rx="9" fill="url(#screen-glass)"/>
+  <path d="M117 41Q117 34 125 34H208L149 120H117Z" fill="white" opacity=".055" stroke="none"/>
+  <circle cx="190" cy="77" r="29" fill="#0c192f" stroke-opacity=".5"/>
+  <path transform="translate(190 77)" d="${glyph}" stroke-linecap="round" stroke-width="6"/>
+ </g></svg>`
 }
 function activeInputBadge(){
  const ai=state?.activeInput
  if(!ai||typeof ai!=='object')return ''
  return `<span class="status ask active-input-pill" id="active-input-indicator" role="status">${icon('monitor')}<span>${esc(ai.client||'Assistant')} controlling ${esc(ai.app||'Desktop')}</span></span>`
 }
-function overview(){
-  const unavailable=sharingUnavailable(),live=!unavailable&&!state.paused
+function dashboard(){
+ const unavailable=sharingUnavailable(),live=!unavailable&&!state.paused
  const pending=state.pending.length
  const ai=state?.activeInput&&typeof state.activeInput==='object'?state.activeInput:null
  const activeInputBanner=ai
@@ -909,24 +902,31 @@ function overview(){
   :''
  const shortcut=typeof state.emergencyShortcut==='string'&&state.emergencyShortcut.trim()?state.emergencyShortcut.trim():''
  const stopHint=shortcut?`Press <code class="inline">${esc(shortcut)}</code> or use the button to pause sharing, sign out all agents and stop the temporary link.`:'Global shortcut unavailable. Emergency stop will pause sharing, sign out all agents and stop the temporary link.'
- const emergencyRow=`<div class="route" id="emergency-pause">${icon('shield-alert')}<div><h3>Emergency stop</h3><p>${stopHint}</p></div>${button('emergencyStop','Emergency stop','','danger small')}</div>`
  const stats=[
    ['clipboard-check',pending,'Pending approvals','requests'],
    ['plug',state.clients.length,'Saved connections','clients'],
    ['folder',state.folders.length,'Saved folders','folders']
  ]
+ const configured=state.clients.some(hasAccess)
+ const primary=unavailable||live||configured?sharingButton('primary'):add()
+ const hint=unavailable?'Check your local server to reconnect.':live?'Assistants can use the tools you’ve allowed.':configured?'Your assistants can’t use tools while sharing is paused.':'Create a connection to choose what your assistant can access.'
  return `${activeInputBanner}${inputReviewBanner}
-  <section class="sharing-console panel ${unavailable?'is-offline':live?'is-live':''}" aria-labelledby="sharing-title">
-   <div class="route"><span class="signal">${icon(live?'shield-check':'shield-x')}</span><div><h2 id="sharing-title">${sharingName()}</h2>
-    <p>${unavailable?'Check the local server in Server setup.':live?'Assistants can use their approved tools.':'Tool requests are blocked until you resume sharing.'}</p></div>
-    <div class="buttons">${state.clients.some(hasAccess)||live||unavailable?sharingButton('primary'):add()}</div></div>
-   ${emergencyRow}
-  </section>
-  ${!state.clients.length?roadmap():''}
-  <h2 class="group-title">Access</h2>
-  <section class="stats panel" aria-label="At a glance">${stats.map(([symbol,value,label,id])=>`<button type="button" class="stat" data-act="nav" data-id="${id}"><span class="item-icon ${id==='requests'&&value?'ask':''}">${icon(symbol)}</span><span class="stat-copy"><small>${label}</small><strong>${value}</strong></span>${icon('chevron-right')}</button>`).join('')}</section>
-  <div class="section-heading"><h2>Recent activity</h2>${button('nav','View all','arrow-right','text small','history')}</div>
-  <section class="panel activity-panel">${history(3)}</section>`
+  <div class="dashboard">
+   <section class="sharing-console panel ${unavailable?'is-offline':live?'is-live':''}" aria-labelledby="sharing-title">
+    <div class="sharing-copy">
+     <h2 id="sharing-title"><i class="dot"></i>${sharingName()}</h2>
+     <p>${hint}</p>
+     <div class="buttons">${primary}${configured||live||unavailable?button('new','New connection','plus'):button('nav','Server setup','settings-2','','setup')}</div>
+    </div>
+    ${sharingGraphic(live,unavailable)}
+    <div id="emergency-pause">${button('emergencyStop','Emergency stop','shield-alert','danger small')}<small>${stopHint}</small></div>
+   </section>
+   <section class="stats" aria-label="At a glance">${stats.map(([symbol,value,label,id])=>`<button type="button" class="stat" data-act="nav" data-id="${id}"><span class="item-icon">${icon(symbol)}</span><span class="stat-copy"><small>${label}</small><strong>${value}</strong></span>${icon('chevron-right')}</button>`).join('')}</section>
+   <div class="dash-bottom">
+    <section class="panel activity-panel"><div class="section-heading"><h2>Recent activity</h2>${button('nav','View all','arrow-right','text small','history')}</div>${history(3)}</section>
+    ${activityChart()}
+   </div>
+  </div>`
 }
 function connectionMethods(){
  const host=localHost(),port=host.split(':')[1]
@@ -1374,7 +1374,7 @@ function chrome(){
 function draw(){
  chrome()
  const keepFocus=page==='overview'&&document.activeElement?.matches('.sharing-console [data-act=pause]')
- $('#content').innerHTML=(state.error?`<div class="warn">${esc(state.error)}</div>`:'')+(page==='folders'?broadNotice():'')+({edit:editor,clients,requests,folders,history:activity,monitor,tasks,recovery,library:pluginCatalogSection,servers:upstreamsSection,overview,setup,settings})[page]()
+ $('#content').innerHTML=(state.error?`<div class="warn">${esc(state.error)}</div>`:'')+(page==='folders'?broadNotice():'')+({edit:editor,clients,requests,folders,history:activity,monitor,tasks,recovery,library:pluginCatalogSection,servers:upstreamsSection,overview:dashboard,setup,settings})[page]()
  clearTimeout(refreshTimer)
  if(page==='monitor'||page==='tasks')refreshMonitor()
  if(keepFocus)$('.sharing-console [data-act=pause]')?.focus({preventScroll:true})
@@ -2221,5 +2221,10 @@ modal.addEventListener('close',()=>{
  if(pendingSetup?.quick&&pendingSetup.element===$('#progress')&&state.web?.phase!=='ready')api.invoke('webStop').catch(e=>notice(e.message))
  modal.replaceChildren()
 })
+// Age out old events even when no new activity arrives.
+window.addEventListener("load",()=>window.setInterval(()=>{
+ const chart=$('.dashboard .activity-chart')
+ if(chart)chart.outerHTML=activityChart()
+},60000),{once:true})
 api.onChange(()=>sync(false).catch(e=>notice(e.message)))
 sync().catch(e=>notice(e.message))

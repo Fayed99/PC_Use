@@ -119,6 +119,10 @@ test('redesigned screens fit compact windows and overview shortcuts support keyb
    if(screen==='overview'){
     await page.locator('[data-act=emergencyStop]').waitFor()
     a.equal(await page.locator('.console-map').count(),0)
+    a.equal(await page.locator('header h1').innerText(),'Dashboard')
+    a.equal(await page.locator('.activity-chart [data-count]').count(),24)
+    const positions=await page.locator('.stat').evaluateAll(els=>els.map(el=>el.getBoundingClientRect().left))
+    a.equal(new Set(positions).size,3,'Dashboard counts should stay side by side')
    }
    if(width>760){
     const sidebar=await page.evaluate(()=>{

@@ -16,7 +16,7 @@
 
 With the right permissions, your agent can do that entire job in one conversation. It can inspect the page in a separate browser, search your project, propose a file edit and run your test suite. You can review the diff in PC Use and see the result in chat.
 
-![PC Use overview showing sharing controls, access and recent activity](docs/dashboard.png)
+![PC Use Dashboard showing sharing controls, pending approvals and hourly activity](docs/dashboard.png)
 
 ### One computer, different jobs for each agent
 
@@ -169,7 +169,7 @@ Open **Settings** to choose your startup page, text size, spacing, hints and mot
 
 ### 🛑 Emergency stop
 
-Use **Overview → Emergency stop** or press **Ctrl+Shift+F12** where supported. PC Use pauses sharing, signs out all agents, cancels pending approvals and stops the built-in temporary link and relay connection. Saved permissions stay in place. Review them and pair again before resuming. Stop external tunnels separately. For a short break, **Pause sharing** keeps local sign-ins valid.
+Use **Dashboard → Emergency stop** or press **Ctrl+Shift+F12** where supported. PC Use pauses sharing, signs out all agents, cancels pending approvals and stops the built-in temporary link and relay connection. Saved permissions stay in place. Review them and pair again before resuming. Stop external tunnels separately. For a short break, **Pause sharing** keeps local sign-ins valid.
 
 Upgrading with existing mouse or keyboard access? Open **Connections** and choose **Keep off** or **Restore previous rules** for each affected connection. Desktop input stays blocked until you choose. Restoring automatic control requires an extra confirmation because input can affect any app.
 

@@ -58,6 +58,8 @@ const WHEN_OPERATORS = [
  ['not_equals', 'Does not equal']
 ]
 
+const ZOOM_LEVELS = [10, 15, 20, 25, 35, 40, 50, 65, 75, 85, 100, 115, 125, 150]
+
 let nextUid = 1
 const makeUid = () => `step_${nextUid++}`
 
@@ -65,6 +67,8 @@ let lastState = null
 let draft = createExampleDraft()
 let showErrors = false
 let dragStepId = null
+let canvasZoom = 100
+let inspectorOpen = true
 
 function esc(v) {
  return String(v ?? '')
@@ -715,38 +719,42 @@ function renderTriggerInspector(validation) {
  }
 
  return `<div class="flow-inspector-head">
-  <div>
+  <div class="flow-inspector-head-copy">
    <h3>Trigger &amp; limits</h3>
-   <small>Set the schedule and run limits.</small>
   </div>
-  <span class="flow-pill">${icon(triggerIcon(t.kind))}${esc(TRIGGER_LABELS[t.kind] || 'Trigger')}</span>
+  <div class="flow-inspector-head-actions">
+   <span class="flow-pill">${icon(triggerIcon(t.kind))}${esc(TRIGGER_LABELS[t.kind] || 'Trigger')}</span>
+   <button type="button" class="flow-icon-btn" data-flow-act="toggleInspector" aria-label="Collapse inspector" title="Collapse inspector">${icon('x')}</button>
+  </div>
  </div>
- ${showErrors && errs.length ? `<div class="flow-banner is-error" role="alert">${icon('shield-alert')}<div>${errs.map(m => `<div>${esc(m)}</div>`).join('')}</div></div>` : ''}
- <div class="flow-inspector-body">
-  <div class="flow-field">Trigger type
-   <div class="flow-seg" role="group" aria-label="Trigger type">${kindButtons}</div>
-  </div>
-  ${kindFields}
-  <div class="flow-subsection">
-   <h4 class="flow-subsection-title">Execution limits</h4>
-   <div class="flow-grid-2">
-    <label class="flow-field" for="flow-max-runs">Max runs
-     <input type="number" id="flow-max-runs" data-flow-field="maxRuns" min="1" max="100" step="1" value="${esc(draft.maxRuns)}">
-     <small>1–100</small>
+ <div class="flow-inspector-scroll">
+  ${showErrors && errs.length ? `<div class="flow-banner is-error" role="alert">${icon('shield-alert')}<div>${errs.map(m => `<div>${esc(m)}</div>`).join('')}</div></div>` : ''}
+  <div class="flow-inspector-body">
+   <div class="flow-field">Trigger type
+    <div class="flow-seg" role="group" aria-label="Trigger type">${kindButtons}</div>
+   </div>
+   ${kindFields}
+   <div class="flow-subsection">
+    <h4 class="flow-subsection-title">Execution limits</h4>
+    <div class="flow-grid-2">
+     <label class="flow-field" for="flow-max-runs">Max runs
+      <input type="number" id="flow-max-runs" data-flow-field="maxRuns" min="1" max="100" step="1" value="${esc(draft.maxRuns)}">
+      <small>1–100</small>
+     </label>
+     <label class="flow-field" for="flow-ttl">Expires after (sec)
+      <input type="number" id="flow-ttl" data-flow-field="ttlSeconds" min="60" max="604800" step="1" value="${esc(draft.ttlSeconds)}">
+      <small>60–604,800 (7d)</small>
+     </label>
+    </div>
+    <label class="flow-field" for="flow-retries">Retries on failure
+     <input type="number" id="flow-retries" data-flow-field="retries" min="0" max="3" step="1" value="${esc(draft.retries)}">
+     <small>0–3 attempts</small>
     </label>
-    <label class="flow-field" for="flow-ttl">Expires after (sec)
-     <input type="number" id="flow-ttl" data-flow-field="ttlSeconds" min="60" max="604800" step="1" value="${esc(draft.ttlSeconds)}">
-     <small>60–604,800 (7d)</small>
+    <label class="flow-check">
+     <input type="checkbox" data-flow-field="rollback"${draft.rollback ? ' checked' : ''}>
+     <span><strong>Rollback unchanged text edits on failure</strong><small>Only unchanged text file edits can be rolled back.</small></span>
     </label>
    </div>
-   <label class="flow-field" for="flow-retries">Retries on failure
-    <input type="number" id="flow-retries" data-flow-field="retries" min="0" max="3" step="1" value="${esc(draft.retries)}">
-    <small>0–3 attempts</small>
-   </label>
-   <label class="flow-check">
-    <input type="checkbox" data-flow-field="rollback"${draft.rollback ? ' checked' : ''}>
-    <span><strong>Rollback unchanged text edits on failure</strong><small>Recommended. Only unchanged text file edits can be rolled back.</small></span>
-   </label>
   </div>
  </div>`
 }
@@ -871,24 +879,28 @@ function renderStepInspector(step, index, validation) {
  }
 
  return `<div class="flow-inspector-head">
-  <div>
+  <div class="flow-inspector-head-copy">
    <h3>Step ${index + 1} · ${esc(meta.label)}</h3>
-   <small>Edit this step or change its position.</small>
   </div>
-  <span class="flow-pill">${icon(meta.icon)}Step ${index + 1}</span>
+  <div class="flow-inspector-head-actions">
+   <span class="flow-pill">${icon(meta.icon)}Step ${index + 1}</span>
+   <button type="button" class="flow-icon-btn" data-flow-act="toggleInspector" aria-label="Collapse inspector" title="Collapse inspector">${icon('x')}</button>
+  </div>
  </div>
- ${showErrors && errs.length ? `<div class="flow-banner is-error" role="alert">${icon('shield-alert')}<div>${errs.map(m => `<div>${esc(m)}</div>`).join('')}</div></div>` : ''}
- <div class="flow-inspector-body">
-  <div class="flow-field">Step type
-   <div class="flow-seg" role="group" aria-label="Step type">${opButtons}</div>
-  </div>
-  ${body}
-  <div class="flow-inspector-actions">
-   <div class="buttons">
-    <button type="button" class="small" data-flow-act="moveStep" data-node-id="${esc(step.uid)}" data-dir="-1"${index === 0 ? ' disabled' : ''}>Move earlier</button>
-    <button type="button" class="small" data-flow-act="moveStep" data-node-id="${esc(step.uid)}" data-dir="1"${index === draft.steps.length - 1 ? ' disabled' : ''}>Move later</button>
+ <div class="flow-inspector-scroll">
+  ${showErrors && errs.length ? `<div class="flow-banner is-error" role="alert">${icon('shield-alert')}<div>${errs.map(m => `<div>${esc(m)}</div>`).join('')}</div></div>` : ''}
+  <div class="flow-inspector-body">
+   <div class="flow-field">Step type
+    <div class="flow-seg" role="group" aria-label="Step type">${opButtons}</div>
    </div>
-   <button type="button" class="small danger" data-flow-act="removeStep" data-node-id="${esc(step.uid)}"${draft.steps.length <= 1 ? ' disabled' : ''}>${icon('trash-2')}Remove</button>
+   ${body}
+   <div class="flow-inspector-actions">
+    <div class="buttons">
+     <button type="button" class="small" data-flow-act="moveStep" data-node-id="${esc(step.uid)}" data-dir="-1"${index === 0 ? ' disabled' : ''}>Move earlier</button>
+     <button type="button" class="small" data-flow-act="moveStep" data-node-id="${esc(step.uid)}" data-dir="1"${index === draft.steps.length - 1 ? ' disabled' : ''}>Move later</button>
+    </div>
+    <button type="button" class="small danger" data-flow-act="removeStep" data-node-id="${esc(step.uid)}"${draft.steps.length <= 1 ? ' disabled' : ''}>${icon('trash-2')}Remove</button>
+   </div>
   </div>
  </div>`
 }
@@ -912,23 +924,12 @@ function renderInner(state) {
   : renderTriggerInspector(validation)
 
  const canAdd = draft.steps.length < MAX_STEPS
+ const zoomIdx = ZOOM_LEVELS.indexOf(canvasZoom)
+ const canZoomOut = zoomIdx > 0
+ const canZoomIn = zoomIdx < ZOOM_LEVELS.length - 1
 
  return `<div class="flow-toolbar">
-  <div class="flow-toolbar-head">
-   <div class="flow-toolbar-title">
-    <span class="flow-toolbar-badge">${icon('list-tree')}</span>
-    <div>
-     <h2>Workflow builder</h2>
-     <small>Select a node to edit it. Drag steps to change their order.</small>
-    </div>
-   </div>
-   <div class="flow-toolbar-actions">
-    <button type="button" class="small" data-flow-act="loadExample">${icon('file-text')}Load example</button>
-    <button type="button" class="small text" data-flow-act="resetDraft">Reset</button>
-    <button type="button" class="small primary" data-flow-act="reviewWorkflow"${reviewBlockReason ? ' disabled aria-describedby="flow-review-block"' : ''}>${icon('clipboard-check')}Review in Approvals</button>
-   </div>
-  </div>
-  <div class="flow-meta-grid">
+  <div class="flow-toolbar-row">
    <label class="flow-field" for="flow-name">Workflow title
     <input type="text" id="flow-name" data-flow-field="name" maxlength="80" value="${esc(draft.name)}" placeholder="e.g. Summarize status notes">
    </label>
@@ -936,50 +937,57 @@ function renderInner(state) {
     <select id="flow-client" data-flow-field="clientId"${clients.length ? '' : ' disabled'}>
      ${clients.length
       ? clients.map(c => `<option value="${esc(c.id)}"${c.id === draft.clientId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')
-      : '<option value="">No connections yet</option>'}
+      : '<option value="">No connections</option>'}
     </select>
    </label>
    <label class="flow-field" for="flow-workspace">Workspace
     <select id="flow-workspace" data-flow-field="workspace"${workspaces.length ? '' : ' disabled'}>
      ${workspaces.length
       ? workspaces.map(w => `<option value="${esc(w.id)}"${w.id === draft.workspace ? ' selected' : ''}>${esc(w.name)}${w.available === false ? ' · unavailable' : ''}</option>`).join('')
-      : '<option value="">No workspace assigned</option>'}
+      : '<option value="">No workspace</option>'}
     </select>
    </label>
+   <div class="flow-toolbar-actions">
+    <button type="button" class="small" data-flow-act="loadExample">${icon('file-text')}Example</button>
+    <button type="button" class="small text" data-flow-act="resetDraft">Reset</button>
+    <button type="button" class="small primary" data-flow-act="reviewWorkflow"${reviewBlockReason ? ' disabled aria-describedby="flow-review-block"' : ''}>${icon('clipboard-check')}Review</button>
+   </div>
   </div>
   ${reviewBlockReason ? `<div id="flow-review-block" class="flow-banner is-warn" role="status">${icon('shield-alert')}<div>${esc(reviewBlockReason)}</div></div>` : ''}
   ${showErrors && validation.errors.length ? `<div class="flow-banner is-error" role="alert">${icon('shield-alert')}<div><strong>Fix ${validation.errors.length} issue${validation.errors.length === 1 ? '' : 's'} before review:</strong><ul class="flow-error-list">${validation.errors.slice(0, 6).map(e => `<li>${esc(e.message)}</li>`).join('')}</ul></div></div>` : ''}
  </div>
 
- <div class="flow-workspace">
+ <div class="flow-workspace${inspectorOpen ? '' : ' is-inspector-collapsed'}">
   <div class="flow-canvas-shell">
    <div class="flow-canvas-bar">
-    <div class="flow-canvas-meta">
+    <div class="flow-canvas-left">
      <span class="flow-pill">${draft.steps.length} / ${MAX_STEPS} steps</span>
-     <span>Add a step</span>
+     <div class="flow-palette" role="group" aria-label="Add workflow step">
+      <button type="button" class="flow-add-btn" data-flow-act="addStep" data-add-op="read"${canAdd ? '' : ' disabled'}>${icon('plus')}Read</button>
+      <button type="button" class="flow-add-btn" data-flow-act="addStep" data-add-op="create"${canAdd ? '' : ' disabled'}>${icon('plus')}Create</button>
+      <button type="button" class="flow-add-btn" data-flow-act="addStep" data-add-op="browser"${canAdd ? '' : ' disabled'}>${icon('plus')}Browser</button>
+      <button type="button" class="flow-add-btn" data-flow-act="addStep" data-add-op="execute_command"${canAdd ? '' : ' disabled'}>${icon('plus')}Command</button>
+     </div>
     </div>
-    <div class="flow-palette" role="group" aria-label="Add workflow step">
-     <button type="button" class="flow-add-btn" data-flow-act="addStep" data-add-op="read"${canAdd ? '' : ' disabled'}>${icon('plus')}Read</button>
-     <button type="button" class="flow-add-btn" data-flow-act="addStep" data-add-op="create"${canAdd ? '' : ' disabled'}>${icon('plus')}Create</button>
-     <button type="button" class="flow-add-btn" data-flow-act="addStep" data-add-op="browser"${canAdd ? '' : ' disabled'}>${icon('plus')}Browser</button>
-     <button type="button" class="flow-add-btn" data-flow-act="addStep" data-add-op="execute_command"${canAdd ? '' : ' disabled'}>${icon('plus')}Command</button>
+    <div class="flow-canvas-right">
+     <div class="flow-zoom-group" role="group" aria-label="Canvas zoom">
+      <button type="button" class="flow-zoom-btn" data-flow-act="zoomOut" aria-label="Zoom out" title="Zoom out"${canZoomOut ? '' : ' disabled'}>−</button>
+      <button type="button" class="flow-zoom-btn" data-flow-act="zoomReset" aria-label="Reset zoom to 100%" title="Reset zoom">${canvasZoom}%</button>
+      <button type="button" class="flow-zoom-btn" data-flow-act="zoomIn" aria-label="Zoom in" title="Zoom in"${canZoomIn ? '' : ' disabled'}>+</button>
+      <button type="button" class="flow-zoom-btn" data-flow-act="zoomFit" aria-label="Fit workflow to canvas" title="Fit to canvas">Fit</button>
+     </div>
+     <button type="button" class="flow-inspector-toggle" data-flow-act="toggleInspector" aria-expanded="${inspectorOpen}">${icon('sliders-horizontal')}${inspectorOpen ? 'Hide inspector' : 'Inspector'}</button>
     </div>
    </div>
-   <div class="flow-canvas">
+   <div class="flow-canvas" data-zoom="${canvasZoom}">
     <div class="flow-track" role="group" aria-label="Workflow nodes">
      ${renderTriggerNode(validation)}
      ${draft.steps.map((s, i) => renderStepNode(s, i, draft.steps.length, validation)).join('')}
 
     </div>
    </div>
-   <div class="flow-canvas-foot">
-    <span>Drafts last until you close PC Use.</span>
-    <span>Nothing runs until you approve the plan.</span>
-   </div>
   </div>
-  <section class="flow-inspector" aria-label="Selected node inspector">
-   ${inspectorHtml}
-  </section>
+  ${inspectorOpen ? `<section class="flow-inspector" aria-label="Selected node inspector">${inspectorHtml}</section>` : ''}
  </div>`
 }
 
@@ -992,14 +1000,19 @@ function rerender(focusSelector = '') {
  const root = document.querySelector('.flow-editor')
  if (!root) return
  const offset = root.querySelector('.flow-canvas')?.scrollLeft || 0
+ const inspOffset = root.querySelector('.flow-node.is-selected')?.dataset.nodeId===draft.selected ? root.querySelector('.flow-inspector-scroll')?.scrollTop || 0 : 0
  root.innerHTML = renderInner(lastState || { clients: [], folders: [] })
  const canvas = root.querySelector('.flow-canvas')
- canvas.scrollLeft = offset
- const active = root.querySelector('.flow-node.is-selected')
- if(active && canvas.scrollWidth>canvas.clientWidth){
-  const item=active.getBoundingClientRect(), bounds=canvas.getBoundingClientRect()
-  if(item.right>bounds.right||item.left<bounds.left)canvas.scrollLeft+=item.left-bounds.left-20
+ if (canvas) {
+  canvas.scrollLeft = offset
+  const active = root.querySelector('.flow-node.is-selected')
+  if (active && canvas.scrollWidth > canvas.clientWidth) {
+   const item = active.getBoundingClientRect(), bounds = canvas.getBoundingClientRect()
+   if (item.right > bounds.right || item.left < bounds.left) canvas.scrollLeft += item.left - bounds.left - 20
+  }
  }
+ const inspScroll = root.querySelector('.flow-inspector-scroll')
+ if (inspScroll) inspScroll.scrollTop = inspOffset
  if (focusSelector) {
   root.querySelector(focusSelector)?.focus({ preventScroll: true })
  }
@@ -1122,9 +1135,57 @@ document.addEventListener('click', e => {
  switch (act) {
   case 'selectNode': {
    draft.selected = nodeId || 'trigger'
+   inspectorOpen = true
    rerender('.flow-node.is-selected .flow-node-select')
    const inspector = root.querySelector('.flow-inspector')
    if (inspector && inspector.getBoundingClientRect().top > window.innerHeight - 220) inspector.scrollIntoView({block:'start'})
+   return
+  }
+
+  case 'toggleInspector':
+   inspectorOpen = !inspectorOpen
+   rerender('button[data-flow-act="toggleInspector"]')
+   return
+
+  case 'zoomIn': {
+   const idx = ZOOM_LEVELS.indexOf(canvasZoom)
+   if (idx >= 0 && idx < ZOOM_LEVELS.length - 1) {
+    canvasZoom = ZOOM_LEVELS[idx + 1]
+    rerender('button[data-flow-act="zoomIn"]')
+   }
+   return
+  }
+
+  case 'zoomOut': {
+   const idx = ZOOM_LEVELS.indexOf(canvasZoom)
+   if (idx > 0) {
+    canvasZoom = ZOOM_LEVELS[idx - 1]
+    rerender('button[data-flow-act="zoomOut"]')
+   }
+   return
+  }
+
+  case 'zoomReset': {
+   canvasZoom = 100
+   rerender('button[data-flow-act="zoomReset"]')
+   const canvas = document.querySelector('.flow-editor .flow-canvas')
+   if (canvas) { canvas.scrollLeft = 0; canvas.scrollTop = 0 }
+   return
+  }
+
+  case 'zoomFit': {
+   const canvas = root.querySelector('.flow-canvas')
+   const items = Array.from(canvas.querySelectorAll('.flow-item'))
+   const width = items.reduce((sum,item)=>sum+item.offsetWidth,8)
+   const ratioPct = (canvas.clientWidth - 50) / width * 100
+   let best = ZOOM_LEVELS[0]
+   for (const level of ZOOM_LEVELS) {
+    if (level <= 100 && level <= ratioPct) best = level
+   }
+   canvasZoom = best
+   rerender('button[data-flow-act="zoomFit"]')
+   const updatedCanvas = document.querySelector('.flow-editor .flow-canvas')
+   if (updatedCanvas) { updatedCanvas.scrollLeft = 0; updatedCanvas.scrollTop = 0 }
    return
   }
 
@@ -1141,6 +1202,7 @@ document.addEventListener('click', e => {
    }
    draft.steps.push(newStep)
    draft.selected = newStep.uid
+   inspectorOpen = true
    rerender('.flow-node.is-selected .flow-node-select')
    const inspector = root.querySelector('.flow-inspector')
    if (inspector && inspector.getBoundingClientRect().top > window.innerHeight - 220) inspector.scrollIntoView({block:'start'})
@@ -1253,6 +1315,7 @@ document.addEventListener('click', e => {
    const result = buildPlanAndValidate(currentState)
    if (result.errors.length) {
     showErrors = true
+    inspectorOpen = true
     const firstNode = result.errors[0].nodeId
     if (firstNode && firstNode !== 'meta') draft.selected = firstNode
     rerender()

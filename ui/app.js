@@ -809,15 +809,70 @@ function monitor(){
   <section id="readings" class="panel pad">Reading system resources…</section>
   ${capabilitiesReport()}</div>`
 }
+let flowView='builder',workflowQuery='',workflowFilter='all'
 function automationSection(){
- return window.pcAutomation.render(state)+`<section class="saved-flows"><div class="section-heading"><h2>Saved workflows</h2>${button('nav','Approvals','clipboard-check','text small','requests')}</div><div class="panel" id="saved-workflows">${savedWorkflows()}</div></section>`
+ const saved=flowView==='saved'
+ return `<div class="flow-hub">
+  <div class="flow-switcher" role="group" aria-label="Automation views">
+   <button type="button" data-flow-view="builder" aria-pressed="${!saved}">${icon('list-tree')}Builder</button>
+   <button type="button" data-flow-view="saved" aria-pressed="${saved}">${icon('folders')}My automations <b id="flow-count">${state.workflows?.length||0}</b></button>
+  </div>
+  <div id="flow-builder-view" ${saved?'hidden':''}>${window.pcAutomation.render(state)}</div>
+  <section id="flow-library" ${saved?'':'hidden'}>
+   <div class="flow-filters">
+    <input type="search" id="workflow-search" placeholder="Search by name, connection or folder" aria-label="Search automations" value="${esc(workflowQuery)}">
+    <select aria-label="Filter automations by status" id="workflow-status">${[['all','All statuses'],['active','Active'],['paused','Paused'],['complete','Complete'],['attention','Failed or interrupted'],['expired','Expired']].map(([key,label])=>`<option value="${key}" ${workflowFilter===key?'selected':''}>${label}</option>`).join('')}</select>
+    ${button('nav','Approvals','clipboard-check','small','requests')}
+   </div>
+   <div id="saved-workflows">${savedWorkflows()}</div>
+  </section>
+ </div>`
 }
 function savedWorkflows(){
- return workflowRows()||'<p class="pad">Approved workflows appear here. Drafts stay in this window until you close it.</p>'
+ const jobs=state.workflows||[]
+ if(!jobs.length)return '<p class="panel pad">No saved automations yet. Build a workflow and authorize it in Approvals to see it here.</p>'
+ const list=jobs.slice().reverse().map(j=>{
+  const owner=state.clients.find(c=>c.id===j.id)
+  const folder=(owner?.whole?owner.volumes:state.folders)?.find(w=>w.id===j.workspace)
+  const group=['waiting','running'].includes(j.state)?'active':['failed','interrupted'].includes(j.state)?'attention':j.state
+  if(workflowFilter!=='all'&&workflowFilter!==group)return ''
+  if(![j.plan.name,owner?.name,folder?.name,j.state].join(' ').toLowerCase().includes(workflowQuery.trim().toLowerCase()))return ''
+  const t=j.plan.trigger, steps=j.plan.steps
+  const label=t.kind==='delay'?'After '+t.seconds+'s':t.kind==='interval'?'Every '+t.seconds+'s':t.kind==='calendar'?t.time+' UTC':t.kind==='event'?t.event.replaceAll('_',' '):'Webhook'
+  return `<article class="workflow-card panel">
+   <div class="bar"><h3>${esc(j.plan.name)}</h3><span class="tag ${group==='active'?'outcome':group==='attention'?'denied':'muted'}">${esc(j.state)}</span></div>
+   <small>${esc(owner?.name||'Unavailable connection')} · ${esc(folder?.name||folder?.root||'Unavailable folder')}</small>
+   <div class="mini-flow">${icon('clock-3')} ${esc(label)}${steps.slice(0,4).map(s=>`<span title="${esc(actions[s.op]?.[1]||s.op)}">${icon('chevron-right')}${icon(actions[s.op]?.[0]||'activity')}</span>`).join('')}${steps.length>4?' +'+(steps.length-4):''}</div>
+   <small>${steps.length} step${steps.length===1?'':'s'} · ${esc(j.runs)} of ${esc(j.plan.maxRuns)} runs</small>
+   <small>${j.next&&j.state==='waiting'?'Next run '+stamp(j.next):'Expires '+stamp(j.expiresAt)}</small>
+   <div class="buttons">${button('reviewWorkflow','Details & history','history','small',j.key)}${button('confirmFlowRemoval','Remove','trash-2','text small danger',j.key)}</div>
+  </article>`
+ }).join('')
+ return list||'<p class="panel pad">No matching automations. Try another name or status.</p>'
 }
+function refreshWorkflowList(){
+ const list=$('#saved-workflows')
+ if(list)list.innerHTML=savedWorkflows()
+ const count=$('#flow-count')
+ if(count)count.textContent=String(state.workflows?.length||0)
+}
+document.addEventListener('input',e=>{
+ if(e.target.id==='workflow-search'){workflowQuery=e.target.value;refreshWorkflowList()}
+})
+document.addEventListener('change',e=>{
+ if(e.target.id==='workflow-status'){workflowFilter=e.target.value;refreshWorkflowList()}
+})
+document.addEventListener('click',e=>{
+ const tab=e.target.closest('[data-flow-view]')
+ if(!tab)return
+ flowView=tab.dataset.flowView
+ $('#flow-builder-view').hidden=flowView!=='builder'
+ $('#flow-library').hidden=flowView!=='saved'
+ for(const el of document.querySelectorAll('[data-flow-view]'))el.setAttribute('aria-pressed',String(el===tab))
+})
 let proposingWorkflow=false,submittedFlow=null
 document.addEventListener('pc-workflow-review',async event=>{
- if(page!=='automation'||modal.open||proposingWorkflow)return
+ if(page!=='automation'||flowView!=='builder'||modal.open||proposingWorkflow)return
  if(state.paused||sharingUnavailable())return notice('Resume sharing before submitting a workflow for approval.')
  proposingWorkflow=true
  try{
@@ -1391,6 +1446,35 @@ function settings(){
 
  return window.pcPrefs.render(state)+limitsCard()+updateSection
 }
+const sidebarToggle=$('#sidebar-toggle')
+const narrowWindow=window.matchMedia?.('(max-width:760px)')
+let folded=false
+try{folded=window.localStorage?.getItem('pc-use.sidebar')==='compact'}catch{}
+function layoutSidebar(open=false){
+ if(!sidebarToggle)return
+ const compact=narrowWindow?.matches?!open:folded
+ document.body.dataset.rail=compact?'compact':'expanded'
+ sidebarToggle.title=compact?'Expand sidebar':'Collapse sidebar'
+ sidebarToggle.setAttribute('aria-label',sidebarToggle.title)
+ sidebarToggle.setAttribute('aria-expanded',String(!compact))
+}
+layoutSidebar()
+narrowWindow?.addEventListener?.('change',()=>layoutSidebar())
+sidebarToggle?.addEventListener('click',()=>{
+ if(narrowWindow?.matches)return layoutSidebar(document.body.dataset.rail==='compact')
+ folded=!folded
+ layoutSidebar()
+ try{window.localStorage?.setItem('pc-use.sidebar',document.body.dataset.rail)}catch{}
+})
+document.addEventListener('click',e=>{
+ if(narrowWindow?.matches&&document.body.dataset.rail==='expanded'&&!e.target.closest('#sidebar-toggle'))layoutSidebar()
+})
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&narrowWindow?.matches&&document.body.dataset.rail==='expanded'){
+  layoutSidebar()
+  sidebarToggle.focus()
+ }
+})
 const visited=[],future=[]
 let displayed
 function chrome(){
@@ -1493,8 +1577,7 @@ async function sync(full=true){
  else if(page==='automation'&&oldPaused!==state.paused)draw()
  else if(page==='automation'){
   chrome()
-  const list=$('#saved-workflows')
-  if(list)list.innerHTML=savedWorkflows()
+  refreshWorkflowList()
  }else if(page==='setup'){
   chrome()
   const nextKey=setupRenderKey()
@@ -1839,6 +1922,11 @@ document.addEventListener('click',async e=>{
   await invoke('reviewInput',{id,restore:true});modal.close();await sync();notice('Previous desktop input rules restored.');return}
  case 'duration':return show('Limit access time','<p>At expiry, PC Use stops active sessions and turns off every permission for this connection.</p><label class="field">Duration<select id="duration"><option value="15">15 minutes</option><option value="60">1 hour</option><option value="480">8 hours</option><option value="0">No time limit</option></select></label>','Apply','setDuration',id)
  case 'setDuration':await invoke('limitAccess',{id,minutes:Number($('#duration').value)});modal.close();await sync();return
+ case 'confirmFlowRemoval':{
+  const job=state.workflows.find(j=>j.key===id)
+  if(job)return show('Remove automation?',`<p>Stop ${esc(job.plan.name)} and remove its saved plan and run history?</p>`,'Remove','workflowCancel',id)
+  return
+ }
  case 'reviewWorkflow':{
   const job=state.workflows.find(j=>j.key===id)
   const client=state.clients.find(c=>c.id===job.id)
@@ -2258,6 +2346,7 @@ document.addEventListener('click',async e=>{
  case 'approve':case 'deny':{
   const result=await invoke('decide',{key:id,yes:act==='approve'})
   if(submittedFlow?.key===id){
+   if(act==='approve'&&!result.error){flowView='saved';workflowQuery='';workflowFilter='all'}
    if(act==='approve'&&!result.error)document.dispatchEvent(new window.CustomEvent('pc-workflow-created',{detail:submittedFlow.detail}))
    submittedFlow=null
   }

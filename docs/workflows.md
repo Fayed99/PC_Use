@@ -7,7 +7,11 @@ PC Use runs a sequence of up to 16 approved steps while the desktop app is open 
 1. In **Connections**, allow **Scheduled requests** and the tools you need for one workspace. **Ask every time** is enough.
 2. Open **Automations**. Choose the connection and workspace, then select a trigger and configure each step on the canvas. Steps run in order. A condition applies only to the step that contains it.
 3. Resume sharing when you are ready to submit the plan. Review the exact paths, commands, data, run count and expiry in **Approvals**. Select **Authorize workflow** only if every step is safe to run unattended. Keep secrets out of plans because PC Use stores approved definitions in plain text.
-4. Open **Automations → Saved workflows** for status, history and removal. A draft is temporary until submitted. A pending request expires after two minutes.
+4. Open **Automations → My automations** to search by workflow, connection or folder and filter by status. Each card shows the trigger, steps and run count. Select **Details & history** to inspect runs. Switching tabs keeps your draft until you close PC Use. A pending request expires after two minutes.
+
+For a larger canvas, fold the sidebar using the button beside **PC Use**, choose **Hide inspector**, then select **Fit**. Select a step to reopen its settings. PC Use remembers your sidebar preference on wide windows.
+
+[See the workflow library](my-automations.png)
 
 Desktop proposals use the selected connection’s permissions and a separate local channel. They do not grant the assistant access to the job. To automate file events, ask your assistant to propose the workflow from the MCP sign-in that will make the changes.
 

@@ -100,6 +100,8 @@ Ask your agent to open a report, download its CSV and summarize it while you wor
 
 ![Automations canvas with a delay, a file read and a conditional file creation](docs/automations.png)
 
+Track approved workflows in [My automations](docs/my-automations.png). Search by name, connection or folder, filter by status and inspect each run.
+
 > “In one minute, open my local dashboard in an isolated browser, read the status panel and save it to a new report.txt. Run once.”
 
 Enable **Scheduled requests**, **Browser automation** and **Create** for the same workspace. You can leave them on **Ask every time**. Build the steps in **Automations** or ask your assistant to propose a `workflow_create` plan. Review the exact steps in **Approvals**, then choose **Authorize workflow**. That approval covers the listed steps for the approved number of runs. Other requests still follow your normal rules.

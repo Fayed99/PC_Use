@@ -181,3 +181,33 @@ test('workflow review queues a separate approval and escapes all plan text',asyn
  await tick()
  a.equal(calls.filter(c=>c.cmd==='proposeWorkflow').length,1)
 })
+
+test('folding the sidebar preserves the current page and exposes an expand control',async()=>{
+ const {document,click}=await mount()
+ await click('aside [data-id=clients]')
+ await click('#sidebar-toggle')
+ a.equal(document.body.dataset.rail,'compact')
+ a.equal(document.querySelector('#sidebar-toggle').getAttribute('aria-label'),'Expand sidebar')
+ a.equal(document.querySelector('header h1').textContent,'Connections')
+ await click('#sidebar-toggle')
+ a.equal(document.body.dataset.rail,'expanded')
+})
+
+test('My automations shows multiple approved workflows, filters them and preserves the builder',async()=>{
+ const job=(name,key,state)=>({key,id:'a',workspace:'w',history:[],runs:1,state,expiresAt:Date.now()+180000,
+  plan:{name,trigger:{kind:'interval',seconds:300},maxRuns:4,steps:[{op:'read',path:'readme.md'}]}})
+ const {document,window,click}=await mount({workflows:[job('Morning <img>','one','waiting'),job('Weekly export','two','paused')]})
+ window.pcAutomation={render:()=>'<div class="flow-editor"><input id="draft-name"></div>'}
+ await click('aside [data-id=automation]')
+ document.querySelector('#draft-name').value='Unfinished work'
+ await click('[data-flow-view=saved]')
+ a.equal(document.querySelectorAll('.workflow-card').length,2)
+ a.equal(document.querySelector('.workflow-card img'),null)
+ const input=document.querySelector('#workflow-search')
+ input.value='weekly'
+ input.dispatchEvent(new window.Event('input',{bubbles:true}))
+ a.equal(document.querySelectorAll('.workflow-card').length,1)
+ a.equal(document.querySelector('.workflow-card h3').textContent,'Weekly export')
+ await click('[data-flow-view=builder]')
+ a.equal(document.querySelector('#draft-name').value,'Unfinished work')
+})

@@ -79,37 +79,23 @@ Download the [latest release](https://github.com/Fayed99/PC_Use/releases/latest)
 <a id="features"></a>
 ## ⚡ Features
 
-### File & Workspace Operations
-- **Rooted file access**: Browse folders, read/write/create/modify UTF-8 text, read images & binary chunks, copy, move, rename, and send to native OS Trash.
-- **Search & analysis**: Filter files by name/extension/size/date (`find_files`), local semantic/content search (`semantic_search`), duplicate detection by content (`duplicates`), metadata inspection (`metadata`), and folder change snapshots (`snapshot`).
-- **Documents & archives**: Extract readable text from PDF, DOCX, ODT, XLSX, PPTX, HTML, and RTF files (`extract_document`), plus safe ZIP compression and extraction (`compress_zip`, `extract_zip`).
-- **Batch edits & recovery**: Review up to 32 file operations in one approval (`bulk_files`), preview unified text diffs before approving, restore recent edits, and capture/restore text checkpoints in **Recovery**.
-
-### Terminal, Developer Tools & Sandboxes
-- **Commands & interactive terminals**: Run one-off shell commands (`execute_command`) or persistent background shells (`sh`, `bash`, `zsh`, `cmd`, `powershell`) with live output streaming, stdin input, and owner cancellation (`terminal_start`, `terminal_read`, `terminal_input`, `terminal_cancel`).
-- **Developer presets**: Fixed, reviewable commands for Git, GitHub CLI, npm, Go, Docker/Podman, Compose logs, PostgreSQL/MySQL databases, processes, services, listening ports, network interfaces, installed apps, hardware, GPU telemetry, and system logs.
-- **Sandboxed command environments**: Run commands natively or isolated in **Restricted** (no network, temporary copy), **Development** (networked temporary copy), or **Disposable** (empty workspace) modes using Linux Bubblewrap or Docker/Podman containers.
-- **Verified Linux desktop env inheritance**: Native Linux commands safely inherit verified local Wayland/X11 session variables (`DISPLAY`, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`, `XAUTHORITY`) while stripping host secrets and credentials.
-
-### Desktop, Browser & Screen Automation
-- **Isolated & shared browser**: Dedicated Chromium browser window (`browser`) for navigation, DOM inspection, clicking, filling forms, submitting, console/network logs, and screenshots—plus optional signed-in tab sharing via the Chrome/Firefox browser extension with file upload/download support.
-- **Screen capture, clipboard & OCR**: Capture monitors and screenshots, read/write the clipboard, and run local Tesseract OCR (`desktop`). On Linux Wayland, persistent user-authorized **PipeWire** sessions reuse a single portal authorization until sharing pauses, stops, or is revoked.
-- **Selected running apps control**: Target specific owner-approved app instances via native accessibility APIs (Linux AT-SPI, Windows UI Automation, macOS Accessibility) without enabling global pointer/keyboard access.
-- **Linux desktop input & app launcher**: System-wide pointer, keyboard, window listing/focus/close (X11 `xdotool`, Wayland `ydotool`/`wtype`, Hyprland legacy & Lua `hyprctl`, Sway `swaymsg`), plus allowlisted app and HTTP(S) URL launching (`input`).
-- **Silent background operation**: MCP requests execute silently in the background without stealing focus or popping up the panel; PC Use runs in the system tray independently of panel visibility, surfaces **Approvals** only when explicit approval is needed, and restores focus to the previous app afterward on Linux, Windows, and macOS.
-
-### Automations, Extensions & Multi-Device
-- **Visual automations & schedules**: Build and authorize multi-step workflows on an interactive canvas with delay, interval, calendar (UTC), file-event, and signed webhook triggers, conditional steps, retries, and rollback (`workflow_create`, `schedule`).
-- **External MCP servers & Registry**: Search the official MCP Registry, check existing assistant JSON configs offline, connect local or remote HTTPS MCP servers, and gate every external tool call behind approval.
-- **Local plugins & skills**: Share read-only project tool shortcuts via local JSON plugin manifests and review/share `SKILL.md` files per connection.
-- **Multi-device coordinator**: Coordinate multiple machines over OpenSSH with per-worker folder rules, health checks, parallel jobs, and workflows (`devices.cjs`).
-- **Headless stdio mode**: Expose read-only file and insight tools over MCP stdio on servers without a desktop UI (`headless.cjs`).
-
-### Connectivity, Security & Controls
-- **Flexible connections**: Local loopback Streamable HTTP (`127.0.0.1:47663`), one-click temporary Cloudflare Quick Tunnel, self-hosted WSS relay, or permanent HTTPS via Tailscale Funnel, Cloudflare Named Tunnel, Caddy, ngrok, Pinggy, or localhost.run—with OAuth 2.1 + PKCE pairing.
-- **Per-connection & per-folder permissions**: Independent **Off / Ask every time / Allow** rules per tool and folder, temporary **Trusted sessions**, automatic access time limits, and one-click revocation.
-- **Emergency stop & auditability**: Instant **Emergency stop** button and global `Ctrl+Shift+F12` shortcut to pause sharing, sign out agents, stop tunnels/relays, and release screen capture; searchable 1,000-event Activity log with credential redaction and JSON audit export.
-- **System monitor & built-in updates**: Live CPU, memory, disk, battery, and feature compatibility report, customizable UI preferences, and rate-limit-resilient GitHub Releases update checks for Linux, Windows, and macOS.
+| Feature | What it includes | Platforms |
+| --- | --- | --- |
+| 📁 **File & folder access** | Rooted browse, read, write, create, modify, copy, move, rename, native OS Trash, image & binary chunk reads, and unified diff previews. | Linux · Windows · macOS · Headless |
+| 🔍 **Search, documents & archives** | Metadata & date filtering (`find_files`), local semantic/content search, duplicate detection, folder snapshots, document extraction (PDF, DOCX, ODT, XLSX, PPTX, HTML, RTF), and safe ZIP compress/extract. | Linux · Windows · macOS · Headless |
+| ↩️ **Batch edits & recovery** | Review up to 32 file operations in one approval (`bulk_files`), undo recent edits, and capture or restore text checkpoints in **Recovery**. | Linux · Windows · macOS |
+| 💻 **Terminals & developer tools** | One-off commands (`execute_command`), interactive background shells (`sh`, `bash`, `zsh`, `cmd`, `powershell`), and fixed presets for Git, GitHub CLI, npm, Go, Docker/Podman, Postgres/MySQL, services, ports, hardware, GPU, and logs. | Linux · Windows · macOS |
+| 📦 **Sandboxed environments** | Run commands in **Restricted** (offline copy), **Development** (networked copy), or **Disposable** (empty) modes via Bubblewrap or Docker/Podman containers, plus verified Linux desktop session inheritance for native GUI launches. | Linux (Bubblewrap / Containers) · Windows & macOS (Containers) |
+| 🌐 **Isolated & shared browser** | Dedicated Chromium browser (`browser`) for navigation, DOM inspect, click, fill, submit, console/network logs, and screenshots—plus optional signed-in tab sharing with uploads/downloads via the Chrome/Firefox extension. | Linux · Windows · macOS |
+| 📸 **Screen, clipboard & OCR** | Monitor listing, screenshots, clipboard read/write, and local Tesseract OCR (`desktop`), with persistent user-authorized **PipeWire** sessions on Linux Wayland so the source picker appears only once. | Linux (X11 & Wayland) · Windows · macOS |
+| 🎯 **Selected running apps** | Inspect controls, click buttons, and type into owner-approved app instances via native accessibility APIs without granting global mouse/keyboard access. | Linux (AT-SPI) · Windows (UIA) · macOS (Accessibility) |
+| 🖱️ **Desktop input & app launcher** | System-wide pointer, keyboard, window focus/close (`xdotool`, `ydotool`, `wtype`, Hyprland Lua & legacy `hyprctl`, Sway `swaymsg`), and allowlisted app / HTTP(S) URL launching (`input`). | Linux (X11 & Wayland) |
+| 🔕 **Silent background mode** | Runs in the system tray independently of panel visibility, processes allowed MCP requests silently without stealing focus, surfaces **Approvals** only when required, and restores focus to the previous app afterward. | Linux · Windows · macOS |
+| ⏱️ **Visual automations & schedules** | Interactive workflow canvas with delay, interval, calendar (UTC), file-event, and signed webhook triggers, conditional steps, retries, and rollback (`workflow_create`, `schedule`). | Linux · Windows · macOS |
+| 🔌 **MCP servers, plugins & skills** | Browse the official MCP Registry, check assistant JSON configs offline, connect local/HTTPS MCP servers with per-call approval, enable local read-only JSON plugins, and share reviewed `SKILL.md` files. | Linux · Windows · macOS |
+| 🖥️ **Multi-device coordinator** | Coordinate multiple SSH-reachable machines with per-worker folder rules, health checks, parallel named jobs, and workflows (`devices.cjs`). | Linux · Windows · macOS · Headless |
+| 🌍 **Remote & local connectivity** | Loopback Streamable HTTP (`127.0.0.1:47663`), one-click Cloudflare Quick Tunnel, self-hosted WSS relay, or permanent HTTPS (Tailscale Funnel, Cloudflare, Caddy, ngrok, Pinggy, localhost.run) with OAuth 2.1 + PKCE, plus headless stdio mode. | Linux · Windows · macOS · Headless |
+| 🛡️ **Permissions, audit & updates** | Per-connection and per-folder **Off / Ask / Allow** rules, temporary **Trusted sessions**, access time limits, **Emergency stop** (`Ctrl+Shift+F12`), searchable 1,000-event Activity log with JSON export, system telemetry, and GitHub Releases update checks. | Linux · Windows · macOS |
 
 ## ⚡ What 42 tools let you do together
 

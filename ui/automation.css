@@ -153,7 +153,7 @@
 /* Large immersive split workspace: canvas stretches to match inspector/viewport height */
 .flow-workspace{
  display:grid;
- grid-template-columns:minmax(0,1fr) minmax(19.5rem,23rem);
+ grid-template-columns:minmax(0,1fr) clamp(16rem,21cqi,18rem);
  gap:10px;
  align-items:stretch;
  height:calc(100dvh - 14.5rem);
@@ -303,6 +303,7 @@
  border-color:transparent;
 }
 
+.flow-expand,
 .flow-inspector-toggle{
  min-height:29px;
  padding:4px 9px;
@@ -437,30 +438,15 @@
  min-height:8rem;
  padding:13px 14px 11px;
  border-radius:14px;
- background:linear-gradient(180deg,#1f232d,#161921);
- border:1px solid #343948;
- box-shadow:0 10px 26px rgb(0 0 0 / .38),inset 0 1px 0 rgb(255 255 255 / .06);
- transition:transform .14s ease,border-color .14s ease,box-shadow .14s ease;
-}
-
-.flow-node::before{
- content:"";
- position:absolute;
- inset-block:0;
- inset-inline-start:0;
- width:4px;
- border-radius:14px 0 0 14px;
- background:var(--node-tone);
+ background:#20242d;
+ border:0;
+ box-shadow:0 8px 22px rgb(0 0 0 / .28);
+ transition:transform .14s ease,background-color .14s ease;
 }
 
 .flow-node[data-kind="trigger"]{
  --node-tone:var(--flow-trigger);
  --node-tint:rgb(245 184 85 / .17);
- border-radius:22px 14px 14px 22px;
-}
-
-.flow-node[data-kind="trigger"]::before{
- border-radius:22px 0 0 22px;
 }
 
 .flow-node[data-kind="read"]{
@@ -501,17 +487,16 @@
 .flow-port.is-out{right:-6px}
 
 .flow-node:hover{
- border-color:color-mix(in srgb,var(--node-tone) 70%,#4e5466);
+ background:#292e39;
  transform:translateY(-1px);
 }
 
 .flow-node.is-selected{
- border-color:var(--node-tone);
- box-shadow:0 0 0 2px color-mix(in srgb,var(--node-tone) 75%,transparent),0 14px 32px rgb(0 0 0 / .48);
+ background:linear-gradient(125deg,var(--node-tint),transparent 95%),#242832;
 }
 
-.flow-node.is-invalid{
- border-color:var(--red,#ff9397);
+.flow-node.is-invalid .flow-node-kicker{
+ color:var(--red,#ff9397);
 }
 
 .flow-node.is-dragging{
@@ -520,8 +505,7 @@
 }
 
 .flow-node.is-drop-target{
- border-color:var(--accent,#84bcff);
- box-shadow:0 0 0 2px var(--accent,#84bcff),0 0 24px rgb(132 188 255 / .3);
+ background:#293e55;
 }
 
 .flow-node-select{
@@ -876,7 +860,7 @@
   min-height:0;
  }
  .flow-canvas-shell{
-  height:clamp(22rem,55dvh,42rem);
+  height:max(24rem,72dvh);
  }
  .flow-inspector{
   height:auto;
@@ -946,4 +930,28 @@
  .flow-inspector-scroll{
   padding:11px;
  }
+}
+
+/* Keep sharing controls available while the canvas takes over the editor. */
+body[data-rail]:has(.flow-editor.is-expanded){
+ grid-template-columns:minmax(0,1fr);
+ padding:0;
+}
+body:has(.flow-editor.is-expanded) aside,
+.flow-hub:has(.flow-editor.is-expanded) .flow-switcher,
+.flow-editor.is-expanded .flow-toolbar{display:none}
+body[data-rail] main:has(.flow-editor.is-expanded){
+ grid-column:1;
+ padding-inline:10px;
+}
+.flow-editor.is-expanded{
+ grid-template-rows:auto;
+ margin:0;
+}
+.flow-editor.is-expanded .flow-canvas-shell{height:calc(100dvh - 5rem)}
+@container (width > 56rem){
+ .flow-editor.is-expanded .flow-workspace{height:calc(100dvh - 5rem)}
+}
+@container (max-width:34rem){
+ .flow-editor.is-expanded .flow-canvas-shell{height:auto;min-height:75dvh}
 }

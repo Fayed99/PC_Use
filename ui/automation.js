@@ -68,7 +68,7 @@ let draft = createExampleDraft()
 let showErrors = false
 let dragStepId = null
 let canvasZoom = 100
-let inspectorOpen = true
+let inspectorOpen = false
 
 function esc(v) {
  return String(v ?? '')
@@ -976,6 +976,7 @@ function renderInner(state) {
       <button type="button" class="flow-zoom-btn" data-flow-act="zoomIn" aria-label="Zoom in" title="Zoom in"${canZoomIn ? '' : ' disabled'}>+</button>
       <button type="button" class="flow-zoom-btn" data-flow-act="zoomFit" aria-label="Fit workflow to canvas" title="Fit to canvas">Fit</button>
      </div>
+     <button type="button" class="flow-expand" data-flow-act="expandCanvas" aria-pressed="false" title="Expand canvas">Expand</button>
      <button type="button" class="flow-inspector-toggle" data-flow-act="toggleInspector" aria-expanded="${inspectorOpen}">${icon('sliders-horizontal')}${inspectorOpen ? 'Hide inspector' : 'Inspector'}</button>
     </div>
    </div>
@@ -996,12 +997,21 @@ function render(state) {
  return `<section class="flow-editor" aria-label="Visual workflow editor">${renderInner(lastState)}</section>`
 }
 
+function syncExpandButton(root) {
+ const button = root.querySelector('[data-flow-act="expandCanvas"]')
+ const expanded = root.classList.contains('is-expanded')
+ button.setAttribute('aria-pressed', String(expanded))
+ button.textContent = expanded ? 'Exit (Esc)' : 'Expand'
+ button.title = expanded ? 'Exit expanded canvas' : 'Expand canvas'
+}
+
 function rerender(focusSelector = '') {
  const root = document.querySelector('.flow-editor')
  if (!root) return
  const offset = root.querySelector('.flow-canvas')?.scrollLeft || 0
  const inspOffset = root.querySelector('.flow-node.is-selected')?.dataset.nodeId===draft.selected ? root.querySelector('.flow-inspector-scroll')?.scrollTop || 0 : 0
  root.innerHTML = renderInner(lastState || { clients: [], folders: [] })
+ syncExpandButton(root)
  const canvas = root.querySelector('.flow-canvas')
  if (canvas) {
   canvas.scrollLeft = offset
@@ -1141,6 +1151,12 @@ document.addEventListener('click', e => {
    if (inspector && inspector.getBoundingClientRect().top > window.innerHeight - 220) inspector.scrollIntoView({block:'start'})
    return
   }
+
+  case 'expandCanvas':
+   root.classList.toggle('is-expanded')
+   syncExpandButton(root)
+   btn.scrollIntoView({block:'nearest'})
+   return
 
   case 'toggleInspector':
    inspectorOpen = !inspectorOpen
@@ -1332,6 +1348,10 @@ document.addEventListener('click', e => {
 
 // Keyboard reordering when focused inside a step node (Alt+ArrowLeft / Alt+ArrowRight)
 document.addEventListener('keydown', e => {
+ if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open]')) {
+  document.querySelector('.flow-editor.is-expanded [data-flow-act="expandCanvas"]')?.click()
+  return
+ }
  if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
  const node = e.target?.closest?.('.flow-editor .flow-node[data-step-index]')
  if (!node) return

@@ -9,7 +9,7 @@ PC Use runs a sequence of up to 16 approved steps while the desktop app is open 
 3. Resume sharing when you are ready to submit the plan. Review the exact paths, commands, data, run count and expiry in **Approvals**. Select **Authorize workflow** only if every step is safe to run unattended. Keep secrets out of plans because PC Use stores approved definitions in plain text.
 4. Open **Automations → My automations** to search by workflow, connection or folder and filter by status. Each card shows the trigger, steps and run count. Select **Details & history** to inspect runs. Switching tabs keeps your draft until you close PC Use. A pending request expires after two minutes.
 
-For a larger canvas, fold the sidebar using the button beside **PC Use**, choose **Hide inspector**, then select **Fit**. Select a step to reopen its settings. PC Use remembers your sidebar preference on wide windows.
+The canvas opens with the inspector closed. Select a step to edit its settings. Choose **Hide inspector** to reclaim the space. **Expand** hides the sidebar and setup fields while keeping sharing controls visible. Press **Esc** to return. Use **Fit** to see the full sequence. PC Use remembers your sidebar preference on wide windows.
 
 [See the workflow library](my-automations.png)
 

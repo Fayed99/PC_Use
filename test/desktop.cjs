@@ -121,12 +121,15 @@ test('redesigned screens fit compact windows and overview shortcuts support keyb
     a.equal(await page.locator('.console-map').count(),0)
     a.equal(await page.locator('header h1').innerText(),'Dashboard')
     a.equal(await page.locator('.activity-chart [data-count]').count(),24)
+    const colors=await page.locator('.stat').evaluateAll(cards=>cards.map(card=>getComputedStyle(card).backgroundColor))
+    a.equal(new Set(colors).size,6,'Each dashboard card has a distinct background')
     const labels=await page.locator('.stat-copy small,.chart-axis,.event-result small,#emergency-pause small').evaluateAll(nodes=>nodes.map(node=>{
      const css=getComputedStyle(node)
-     // Compare against the brightest background behind these labels (#20252e).
+     const card=node.closest('.stat')
+     const background=card?getComputedStyle(card).backgroundColor.match(/\d+/g).slice(0,3):[32,37,46]
      const lum=rgb=>rgb.map(c=>c/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4)
       .reduce((sum,c,i)=>sum+c*[.2126,.7152,.0722][i],0)
-     const contrast=(lum(css.color.match(/\d+/g).slice(0,3))+.05)/(lum([32,37,46])+.05)
+     const contrast=(lum(css.color.match(/\d+/g).slice(0,3))+.05)/(lum(background)+.05)
      return [parseFloat(css.fontSize),Number(css.fontWeight),contrast]
     }))
     for(const [size,weight,contrast] of labels){

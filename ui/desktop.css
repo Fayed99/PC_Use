@@ -174,22 +174,22 @@ body:has(.dashboard) aside button{font-weight:590;color:#f5f6fa}
 #emergency-pause button{flex:none}
 #emergency-pause small{font-size:.875rem;font-weight:520;color:#d3dbe9}
 .stats,.dash-bottom{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--gap)}
-.stat{--tone:#e5b267;display:grid;position:relative;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;text-align:left;min-width:0;padding:14px 16px;border:0;border-radius:14px;background:var(--surface)}
-.stat[data-id=clients]{--tone:#bda3ff}
-.stat[data-id=folders]{--tone:#81caff}
-.stat[data-id=tasks]{--tone:#75e5c2}
-.stat[data-id=servers]{--tone:#ffab99}
-.stat[data-id=recovery]{--tone:#c6d2ff}
+.stat{--tone:#ffca6a;--card:#483315;display:grid;position:relative;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;text-align:left;min-width:0;padding:14px 16px;border:0;border-radius:14px;background:var(--card)}
+.stat[data-id=clients]{--tone:#ccb0ff;--card:#362557}
+.stat[data-id=folders]{--tone:#91ceff;--card:#153654}
+.stat[data-id=tasks]{--tone:#76efd0;--card:#103e35}
+.stat[data-id=servers]{--tone:#ffa485;--card:#50271e}
+.stat[data-id=recovery]{--tone:#ffa8da;--card:#48233d}
 .top-agents{border-top:1px solid var(--line);margin-top:18px;padding-top:14px}
 .top-agents>div{display:flex;justify-content:space-between;gap:10px;margin-top:8px;color:var(--muted);font-weight:560}
 .top-agents strong{color:var(--ink)}
-.stat:hover{background:#242425}
+.stat:is(:hover,:focus-visible){background:color-mix(in srgb,var(--card),var(--tone) 7%)}
 .stat .item-icon{width:42px;height:42px;border-radius:13px;background:color-mix(in srgb,var(--tone) 13%,transparent);color:var(--tone)}
 .stat .item-icon svg{width:22px;height:22px}
 .stat-copy{display:flex;flex-direction:column-reverse;gap:4px}
-.stat-copy small{font-size:.925rem;font-weight:610;color:#e2e5ed}
+.stat-copy small{font-size:.925rem;font-weight:610;color:#f7f7fb}
 .stat-copy strong,.volume strong{font:680 1.9rem/1.15 var(--display);letter-spacing:-.04em;color:var(--ink)}
-.stat>svg{color:#c7cad3;width:16px}
+.stat>svg{color:var(--tone);width:16px}
 .dash-bottom{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);align-items:start}
 .activity-panel .section-heading{margin:0;padding:12px var(--pad) 8px}
 .activity-panel .row{padding-block:13px;border-top:1px solid var(--line)}

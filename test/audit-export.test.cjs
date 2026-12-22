@@ -7,7 +7,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const { auditReport, writeAudit, _internal } = require('../audit-export.cjs')
+const { auditReport, writeAudit, _internal } = require('../src/core/audit-export.cjs')
 
 test('auditReport whitelists fields, redacts credentials, omits paths/raw/arbitrary fields, and caps at 1000 events', () => {
   const eventId = crypto.randomUUID()

@@ -1,7 +1,7 @@
 'use strict'
 const { test } = require('node:test')
 const a = require('node:assert/strict')
-const { SearchCache } = require('../search-cache.cjs')
+const { SearchCache } = require('../src/files/search-cache.cjs')
 
 const makeReq = (id = 'c1', channel = 'ch1', workspace = 'w1', identity = 'id1') => ({
   id,

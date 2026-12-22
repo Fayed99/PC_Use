@@ -6,7 +6,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const { containerSpec } = require('../sandbox-container.cjs')
+const { containerSpec } = require('../src/execution/sandbox-container.cjs')
 
 function makeMockRuntime({
   osType = 'linux',

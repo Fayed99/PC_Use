@@ -3,8 +3,8 @@ const {test}=require('node:test'),a=require('node:assert/strict')
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),http=require('node:http')
 const {once}=require('node:events')
 const {chromium}=require('playwright-core')
-const {Control}=require('../control.cjs')
-const {startTabBridge}=require('../tab-bridge.cjs')
+const {Control}=require('../src/core/control.cjs')
+const {startTabBridge}=require('../src/desktop/tab-bridge.cjs')
 test('share a signed-in fixture through activeTab and revoke on navigation',{timeout:35000},async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tab-profile-'))
  const server=http.createServer((req,res)=>{

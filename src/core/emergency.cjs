@@ -33,7 +33,7 @@ function stopSharing(control,tunnel,win,service){
  if(failure)throw failure
 }
 
-async function dispatchInput(win,request,send=require('./input.cjs').input){
+async function dispatchInput(win,request,send=require('../desktop/input.cjs').input){
  const {args,abort:{signal}}=request
  const direct=['move','click','scroll','drag','type','shortcut'].includes(args.action)
  signal.throwIfAborted()

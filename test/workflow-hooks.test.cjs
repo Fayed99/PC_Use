@@ -6,7 +6,7 @@ const crypto = require('node:crypto')
 const http = require('node:http')
 const express = require('express')
 
-const { WorkflowHooks } = require('../workflow-hooks.cjs')
+const { WorkflowHooks } = require('../src/automation/workflow-hooks.cjs')
 
 function sign(key, secret, time, nonce) {
   return crypto

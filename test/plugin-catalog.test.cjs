@@ -1,7 +1,7 @@
 const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),Module=require('node:module')
 
 // Use real plugin-sdk.cjs when present; provide a strict contract stub only if t12 has not landed it yet.
-const sdkPath=path.join(__dirname,'..','plugin-sdk.cjs')
+const sdkPath=path.join(__dirname,'..','src','integrations','plugin-sdk.cjs')
 let restoreResolve=null
 if(!fs.existsSync(sdkPath)){
  const IDENT=/^[a-z][a-z0-9_]{0,31}$/
@@ -30,7 +30,7 @@ if(!fs.existsSync(sdkPath)){
  }
  const origLoad=Module._load
  Module._load=function(request,parent,isMain){
-  if(request==='./plugin-sdk.cjs'&&parent?.filename===path.join(__dirname,'..','plugin-catalog.cjs')){
+  if(request==='./plugin-sdk.cjs'&&parent?.filename===path.join(__dirname,'..','src','integrations','plugin-catalog.cjs')){
    return stubSdk
   }
   return origLoad.apply(this,arguments)
@@ -38,7 +38,7 @@ if(!fs.existsSync(sdkPath)){
  restoreResolve=()=>{Module._load=origLoad}
 }
 
-const {PluginCatalog,bundledPlugins}=require('../plugin-catalog.cjs')
+const {PluginCatalog,bundledPlugins}=require('../src/integrations/plugin-catalog.cjs')
 
 function makePlugin(id,overrides={}){
  return {

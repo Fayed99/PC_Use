@@ -3,7 +3,7 @@
 const { test } = require('node:test')
 const a = require('node:assert/strict')
 
-const { SkillAccess } = require('../skill-access.cjs')
+const { SkillAccess } = require('../src/integrations/skill-access.cjs')
 
 function makeControl() {
   const logs = []

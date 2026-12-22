@@ -1,8 +1,8 @@
 'use strict'
 const {test}=require('node:test'),a=require('node:assert/strict')
-const {Control}=require('../control.cjs')
-const {Automations}=require('../automation.cjs')
-const {RegistryCatalog}=require('../registry-catalog.cjs')
+const {Control}=require('../src/core/control.cjs')
+const {Automations}=require('../src/automation/automation.cjs')
+const {RegistryCatalog}=require('../src/integrations/registry-catalog.cjs')
 const {randomUUID}=require('node:crypto')
 const secret='OPENAI_API_KEY=fake-private-phrase'
 const assertClean=value=>a.doesNotMatch(JSON.stringify(value),/fake-private-phrase/)

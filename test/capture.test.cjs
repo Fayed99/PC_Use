@@ -2,7 +2,7 @@
 
 const { test } = require('node:test')
 const a = require('node:assert/strict')
-const { desktop, _internal } = require('../desktop.cjs')
+const { desktop, _internal } = require('../src/desktop/desktop.cjs')
 
 const SAMPLE_PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])
 

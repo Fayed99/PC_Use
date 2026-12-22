@@ -1,5 +1,5 @@
 const {test}=require('node:test'),a=require('node:assert/strict')
-const {workflowSchema,parseWorkflow}=require('../workflow-schema.cjs')
+const {workflowSchema,parseWorkflow}=require('../src/automation/workflow-schema.cjs')
 
 const WS='11111111-1111-4111-8111-111111111111'
 const VER='a'.repeat(64)

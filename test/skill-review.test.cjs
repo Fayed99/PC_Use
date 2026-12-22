@@ -1,7 +1,7 @@
 'use strict'
 const {test}=require('node:test'),a=require('node:assert/strict')
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
-const {SkillReview}=require('../skill-review.cjs')
+const {SkillReview}=require('../src/integrations/skill-review.cjs')
 function fixture(t){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pc-skill-review-'))
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))

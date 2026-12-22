@@ -1,6 +1,6 @@
 const crypto=require('node:crypto'),fs=require('node:fs'),path=require('node:path'),express=require('express'),http=require('node:http'),z=require('zod')
 const {McpServer}=require('@modelcontextprotocol/sdk/server/mcp.js')
-const appIcon=(()=>{try{return fs.readFileSync(path.join(__dirname,'ui/icon.png'))}catch{return null}})()
+const appIcon=(()=>{try{return fs.readFileSync(path.join(__dirname,'../../ui/icon.png'))}catch{return null}})()
 const {StreamableHTTPServerTransport}=require('@modelcontextprotocol/sdk/server/streamableHttp.js')
 const {mcpAuthRouter,createOAuthMetadata,getOAuthProtectedResourceMetadataUrl}=require('@modelcontextprotocol/sdk/server/auth/router.js')
 const {requireBearerAuth}=require('@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js')
@@ -10,7 +10,7 @@ const short=z.string().min(1).max(4096),text=z.string().max(67108864)
 const file={workspace:z.string().uuid(),path:short.describe('Relative path using / separators. Use . for the workspace root.')}
 const page={...file,offset:z.number().int().min(0).max(9999).optional()}
 const version=z.string().length(64)
-const {commands}=require('./developer.cjs')
+const {commands}=require('../execution/developer.cjs')
 const scope={workspace:z.string().uuid()}
 const session={...scope,session:z.string().uuid()}
 const filters={...file,offset:z.number().int().min(0).max(3000).optional(),limit:z.number().int().min(1).max(100).optional(),extension:short.optional(),minBytes:z.number().int().nonnegative().optional(),maxBytes:z.number().int().nonnegative().optional(),modifiedSince:z.string().datetime().optional()}
@@ -19,7 +19,7 @@ const tools={
  semantic_search:['Rank local filenames and related terms. Requires Read. Searches up to 512 candidates per page, first 32 KiB per UTF-8 file up to 256 KiB. Pass nextOffset as offset to continue. Limit defaults to 20 results per page. Narrow the folder if partial.',{...filters,query:short}],
  snapshot:['Poll a folder for changes. First call establishes an in-memory baseline. Repeat with the same path.',file],
  input:['Request a desktop action. In selected apps mode call windows to get approved app IDs, inspect with appId for element IDs, then click or type with appId and elementId. Type replaces field text. No coordinates or shortcuts in that mode.',{...scope,appId:version.optional(),elementId:version.optional(),action:z.enum(['inspect','move','click','scroll','drag','type','shortcut','windows','focus','close','launch']),x:z.number().int().optional(),y:z.number().int().optional(),toX:z.number().int().optional(),toY:z.number().int().optional(),button:short.optional(),delta:z.number().int().optional(),text:short.optional(),keys:z.array(short).max(8).optional(),windowId:short.optional(),app:short.optional()}],
- workflow_create:['Propose a persistent workflow for explicit owner approval. Every step must already be permitted. Calendar days use ISO 1 (Monday) to 7 (Sunday) and UTC HH:MM. Event filters match resulting paths from this sign-in. Optional when on create/write/modify compares an earlier complete read (1-based) to a fixed case-sensitive string. Use fixed non-secret arguments. A create step can take text {fromStep: 1} from an earlier read, command stdout or browser inspection (1-based). Isolated browser only. Retries apply only to reads. Rollback covers unchanged text edits during the same run.',require('./workflow-schema.cjs').workflowSchema.shape],
+ workflow_create:['Propose a persistent workflow for explicit owner approval. Every step must already be permitted. Calendar days use ISO 1 (Monday) to 7 (Sunday) and UTC HH:MM. Event filters match resulting paths from this sign-in. Optional when on create/write/modify compares an earlier complete read (1-based) to a fixed case-sensitive string. Use fixed non-secret arguments. A create step can take text {fromStep: 1} from an earlier read, command stdout or browser inspection (1-based). Isolated browser only. Retries apply only to reads. Rollback covers unchanged text edits during the same run.',require('../automation/workflow-schema.cjs').workflowSchema.shape],
  workflow_resume:['Request local owner review to resume a paused workflow on this sign-in. Requires the original workflow key and workspace.',{...scope,key:z.string().uuid()}],
  workflow_list:['View your workflows and recent step outcomes in this workspace.',scope],
  workflow_cancel:['Stop and remove one of your workflows.',{...scope,key:z.string().uuid()}],
@@ -66,7 +66,7 @@ function formatToolResult(name,out){
 function protocol(c,id,channel,origin,allowed,valid=()=>true){
  function requireSession(){if(!valid())throw Error('Session ended. Reconnect to PC Use.')}
  const icons=appIcon&&origin?[{src:origin+'/icon.png',mimeType:'image/png',sizes:['512x512']}]:undefined
- const server=new McpServer({name:'PC Use',version:require('./package.json').version,icons})
+ const server=new McpServer({name:'PC Use',version:require('../../package.json').version,icons})
  function register(name,description,inputSchema,fn){
  if(allowed&&!allowed.has(name))return
  server.registerTool(name,{description,inputSchema,annotations:{readOnlyHint:!writeOps.includes(name),destructiveHint:destructiveOps.includes(name),openWorldHint:['upstream_run','workflow_create','workflow_resume','input','developer','desktop','browser','execute_command','terminal_start','terminal_input'].includes(name)}},async args=>{
@@ -99,7 +99,7 @@ function protocol(c,id,channel,origin,allowed,valid=()=>true){
    args=>c.upstreams.request(id,channel,args))
  }
  const devices=c.deviceGrants?.get(id)
- if(!allowed&&devices&&(!devices.channel||devices.channel===channel))require('./devices.cjs').registerFleet(server,async(name,args,signal)=>{
+ if(!allowed&&devices&&(!devices.channel||devices.channel===channel))require('../../devices.cjs').registerFleet(server,async(name,args,signal)=>{
   requireSession()
   const out=await c.deviceCall(id,channel,name,args,signal)
   requireSession()

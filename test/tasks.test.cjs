@@ -1,5 +1,5 @@
 const test=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path')
-const {Control}=require('../control.cjs')
+const {Control}=require('../src/core/control.cjs')
 test('approved sessions isolate output, approve stdin and stop on pause',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pc-tasks-')),c=new Control()
  t.after(async()=>{

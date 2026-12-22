@@ -3,7 +3,7 @@
 const { test } = require('node:test')
 const a = require('node:assert/strict')
 
-const { DeviceLink } = require('../device-link.cjs')
+const { DeviceLink } = require('../src/connectivity/device-link.cjs')
 
 function makeMockTransport(handler, { connectDelayMs = 0, failConnect = false } = {}) {
   let closed = false

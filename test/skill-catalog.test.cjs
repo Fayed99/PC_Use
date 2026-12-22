@@ -1,5 +1,5 @@
 const {test}=require('node:test'),a=require('node:assert/strict')
-const {SkillCatalog}=require('../skill-catalog.cjs')
+const {SkillCatalog}=require('../src/integrations/skill-catalog.cjs')
 
 function makeSnapshot(name='demo-skill',overrides={}){
  return {

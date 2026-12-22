@@ -18,11 +18,19 @@ Apply this checklist to every change, including fixes to existing features. Revi
 
 ## Code map
 
-- `main.cjs`, `preload.cjs`, `ui/`: Electron lifecycle, native picker, IPC and desktop controls.
-- `control.cjs`: grants, approvals, cancellation and activity.
-- `server.cjs`, `tunnel.cjs`: MCP, OAuth, public discovery and Quick Tunnel lifecycle.
-- `files.cjs`, `helper/`: rooted filesystem access, version checks and Trash.
-- `prepare-tunnel.cjs`, `build.cjs`, `test/package.cjs`: pinned downloads, Go builds and package checks.
+The desktop starts in [main.cjs](main.cjs). [preload.cjs](preload.cjs) connects it to the [interface](ui/). The standalone commands stay at the repository root so existing launch configurations keep working.
+
+| Folder | What lives here |
+| --- | --- |
+| [Core](src/core/) | Permissions, approvals, credential handling and emergency stop |
+| [Connectivity](src/connectivity/) | MCP server, OAuth, tunnels, relay and device connections |
+| [Desktop](src/desktop/) | Browser, keyboard, mouse, window access and system readings |
+| [Files](src/files/) | File operations and search using the [Go helper](helper/) |
+| [Execution](src/execution/) | Terminal sessions, developer commands, sandboxing and checkpoints |
+| [Automation](src/automation/) | Schedules, triggers and workflows |
+| [Integrations](src/integrations/) | External MCP servers, plugins, registry and skills |
+| [Tools](tools/) | Builds, pinned downloads and developer utilities |
+| [Tests](test/) | Unit, integration, desktop and package checks |
 
 ## Checks
 

@@ -1,7 +1,7 @@
 const {test}=require('node:test'),a=require('node:assert/strict')
 const {randomUUID}=require('node:crypto')
-const {Control}=require('../control.cjs')
-const {protocol}=require('../server.cjs')
+const {Control}=require('../src/core/control.cjs')
+const {protocol}=require('../src/connectivity/server.cjs')
 const {Client}=require('@modelcontextprotocol/sdk/client/index.js')
 const {InMemoryTransport}=require('@modelcontextprotocol/sdk/inMemory.js')
 

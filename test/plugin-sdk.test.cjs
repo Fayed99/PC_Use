@@ -3,7 +3,7 @@
 const { test } = require('node:test')
 const a = require('node:assert/strict')
 
-const { definePlugin, resolveTool, parsePluginJSON } = require('../plugin-sdk.cjs')
+const { definePlugin, resolveTool, parsePluginJSON } = require('../src/integrations/plugin-sdk.cjs')
 
 function makeValidPlugin(overrides = {}) {
   return {

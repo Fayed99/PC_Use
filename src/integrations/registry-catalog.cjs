@@ -1,5 +1,5 @@
 'use strict'
-const {requireClean}=require('./credential-guard.cjs')
+const {requireClean}=require('../core/credential-guard.cjs')
 const z=require('zod')
 const fs=require('node:fs')
 const {randomUUID}=require('node:crypto')

@@ -62,7 +62,7 @@ jobs:
       - run: go test -count=1 ./...
       - run: npm test
       - name: Prepare the tunnel client
-        run: node prepare-tunnel.cjs ${{ matrix.node-platform }}
+        run: node tools/prepare-tunnel.cjs ${{ matrix.node-platform }}
       - name: Build installers
         run: npx --no-install electron-builder ${{ matrix.builder-args }} --publish never
       - name: Verify packaged files

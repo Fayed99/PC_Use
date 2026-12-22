@@ -2,7 +2,7 @@
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
 const tls=require('node:tls'),https=require('node:https'),http=require('node:http')
 const {execFileSync}=require('node:child_process')
-const {start}=require('../server.cjs')
+const {start}=require('../src/connectivity/server.cjs')
 module.exports=async(c,t)=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fp-tls-'))
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))

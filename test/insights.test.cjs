@@ -1,5 +1,5 @@
 const {test}=require('node:test'),a=require('node:assert/strict'),crypto=require('node:crypto'),fs=require('node:fs'),os=require('node:os'),path=require('node:path')
-const {helper,workspace}=require('../files.cjs')
+const {helper,workspace}=require('../src/files/files.cjs')
 
 const sha256=buf=>crypto.createHash('sha256').update(buf).digest('hex')
 

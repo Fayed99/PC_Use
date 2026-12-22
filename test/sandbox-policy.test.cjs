@@ -2,7 +2,7 @@
 
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { normalizeSandbox, validateInvocation } = require('../sandbox-policy.cjs')
+const { normalizeSandbox, validateInvocation } = require('../src/execution/sandbox-policy.cjs')
 
 test('normalizeSandbox defaults undefined to native and rejects malformed/unknown fields', () => {
   assert.deepEqual(normalizeSandbox(undefined), { mode: 'native' })

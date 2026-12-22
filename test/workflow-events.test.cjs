@@ -1,7 +1,7 @@
 'use strict'
 const { test } = require('node:test')
 const a = require('node:assert/strict')
-const { matchesEvent } = require('../workflow-events.cjs')
+const { matchesEvent } = require('../src/automation/workflow-events.cjs')
 
 test('unfiltered legacy event trigger matches with undefined or valid relative path and rejects unsafe paths', () => {
   const trigger = { kind: 'event', event: 'file_updated' }

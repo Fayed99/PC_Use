@@ -3,7 +3,7 @@
 const { test } = require('node:test')
 const a = require('node:assert/strict')
 
-const { nextCalendar } = require('../workflow-calendar.cjs')
+const { nextCalendar } = require('../src/automation/workflow-calendar.cjs')
 
 const utc = iso => Date.parse(iso)
 

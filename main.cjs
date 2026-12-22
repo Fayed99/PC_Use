@@ -1,21 +1,21 @@
 const {app,BrowserWindow,ipcMain,dialog,shell,globalShortcut}=require('electron')
 const fs=require('node:fs'),path=require('node:path'),exec=require('node:util').promisify(require('node:child_process').execFile)
-const {Control}=require('./control.cjs'),{workspace,available,block}=require('./files.cjs'),{start}=require('./server.cjs')
-const {RelayLink,parseBundle}=require('./relay-link.cjs')
+const {Control}=require('./src/core/control.cjs'),{workspace,available,block}=require('./src/files/files.cjs'),{start}=require('./src/connectivity/server.cjs')
+const {RelayLink,parseBundle}=require('./src/connectivity/relay-link.cjs')
 let changingEndpoint=false,registryCatalog
-const skillReview=new (require('./skill-review.cjs').SkillReview)()
-const {QuickTunnel,verify}=require('./tunnel.cjs')
-const {detectCapabilities,refreshCapabilities}=require('./capabilities.cjs')
-const {registerEmergency,stopSharing,dispatchInput}=require('./emergency.cjs')
-const {createAppAccess,routeInput}=require('./app-access.cjs')
+const skillReview=new (require('./src/integrations/skill-review.cjs').SkillReview)()
+const {QuickTunnel,verify}=require('./src/connectivity/tunnel.cjs')
+const {detectCapabilities,refreshCapabilities}=require('./src/core/capabilities.cjs')
+const {registerEmergency,stopSharing,dispatchInput}=require('./src/core/emergency.cjs')
+const {createAppAccess,routeInput}=require('./src/desktop/app-access.cjs')
 let appAccess,activeInput=null,emergency
-const checkpoints=new (require('./sandbox-checkpoints.cjs').Checkpoints)()
+const checkpoints=new (require('./src/execution/sandbox-checkpoints.cjs').Checkpoints)()
 const {Fleet,loadRegistry}=require('./devices.cjs')
 function registryPath(){
  const isolated=app.commandLine.hasSwitch('user-data-dir')&&app.commandLine.hasSwitch('ephemeral-port')
  return path.join(app.getPath(isolated?'userData':'home'),'.ssh','pc-use','registry.json')
 }
-const {startTabBridge}=require('./tab-bridge.cjs')
+const {startTabBridge}=require('./src/desktop/tab-bridge.cjs')
 let win,c,service,config,status='',volumes=[],timer,tunnel,updateInfo={current:require('./package.json').version,available:false}
 function binDir(){
  const platform=({darwin:'mac',win32:'win'})[process.platform]||process.platform
@@ -151,7 +151,7 @@ async function handle(e,cmd,p){
  case 'exportAudit':{
   const picker=await dialog.showSaveDialog(win,{title:'Save activity report to a private folder',defaultPath:'pc-use-activity-'+Date.now()+'.json',filters:[{name:'JSON report',extensions:['json']}]})
   if(picker.canceled||!picker.filePath)return false
-  await require('./audit-export.cjs').writeAudit(picker.filePath,c.data.log)
+  await require('./src/core/audit-export.cjs').writeAudit(picker.filePath,c.data.log)
   c.ownerEvent('Activity exported')
   notify()
   return true
@@ -194,13 +194,13 @@ async function handle(e,cmd,p){
  }
  case 'checkpointForget':checkpoints.forget(p);changed();return
  case 'restore':return c.restore(p)
- case 'resources':return require('./system.cjs').snapshot()
+ case 'resources':return require('./src/desktop/system.cjs').snapshot()
  case 'runningTerminals':return c.tasks.runningCount()
  case 'sessions':return c.tasks.list()
  case 'output':{
   const task=c.tasks.items.get(p)
   if(!task)throw Error('Terminal no longer available')
-  return require('./tasks.cjs').output(task)
+  return require('./src/execution/tasks.cjs').output(task)
  }
  case 'stopSession':{
   const task=c.tasks.items.get(p)
@@ -238,7 +238,7 @@ async function handle(e,cmd,p){
  case 'pick':{
  const picker=await dialog.showOpenDialog(win,{properties:['openDirectory'],title:'Select a folder to share'})
  if(!picker.canceled)return c.add(picker.filePaths[0]);return null}
- case 'rename':{const w=c.data.folders.find(w=>w.id===p.id);if(w&&p.name.trim()&&p.name.length<=64){require('./credential-guard.cjs').requireClean(p.name);w.name=p.name.trim();notify()}break}
+ case 'rename':{const w=c.data.folders.find(w=>w.id===p.id);if(w&&p.name.trim()&&p.name.length<=64){require('./src/core/credential-guard.cjs').requireClean(p.name);w.name=p.name.trim();notify()}break}
  case 'remove':checkpoints.removeWorkspace(p);c.remove(p);break
  case 'restrict':c.restrict(p);if(status)throw Error(status);return
  case 'save':{
@@ -345,7 +345,7 @@ else{
  const dir=app.getPath('userData');fs.mkdirSync(dir,{recursive:true,mode:0o700})
  const previous=path.join(app.getPath('appData'),'FolderPort')
  block.push(dir,previous,process.resourcesPath,path.dirname(process.execPath))
- registryCatalog=new (require('./registry-catalog.cjs').RegistryCatalog)(path.join(dir,'mcp-registry-cache.json'))
+ registryCatalog=new (require('./src/integrations/registry-catalog.cjs').RegistryCatalog)(path.join(dir,'mcp-registry-cache.json'))
  const filename=path.join(dir,'access.json')
  const legacy=path.join(previous,'access.json')
  if(!app.commandLine.hasSwitch('user-data-dir')&&!fs.existsSync(filename)&&fs.existsSync(legacy)){

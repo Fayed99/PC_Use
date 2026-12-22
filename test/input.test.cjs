@@ -2,7 +2,7 @@
 
 const { test } = require('node:test')
 const a = require('node:assert/strict')
-const { input, _internal } = require('../input.cjs')
+const { input, _internal } = require('../src/desktop/input.cjs')
 
 const X11_ENV = { DISPLAY: ':0' }
 const WAYLAND_ENV = { XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: 'wayland-0' }
@@ -206,7 +206,7 @@ test('launch only allows fixed app aliases and falls through missing candidates'
 })
 
 test('agent input summaries distinguish pointer actions and shortcuts without copying secrets',()=>{
- const {auditInput}=require('../input.cjs')
+ const {auditInput}=require('../src/desktop/input.cjs')
  const detail=args=>auditInput('input',args)
  a.equal(detail({action:'click',x:0,y:-8,button:'right'}),'Right click at (0, -8)')
  a.equal(detail({action:'click'}),'Left click at current pointer')

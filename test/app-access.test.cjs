@@ -1,7 +1,7 @@
 const {test}=require('node:test')
 const a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os')
-const {Control}=require('../control.cjs')
-const {input,auditInput}=require('../input.cjs')
+const {Control}=require('../src/core/control.cjs')
+const {input,auditInput}=require('../src/desktop/input.cjs')
 const appId='a'.repeat(64),elementId='d'.repeat(64),other='b'.repeat(64)
 const app={id:appId,name:'Editor'}
 async function setup(t){
@@ -58,7 +58,7 @@ test('system-wide helpers block OS shortcuts before issuing any commands',async(
 })
 test('agent discovery hides other apps, installed names, process IDs and unexpected fields',async t=>{
  const {c,call}=await setup(t)
- const {createAppAccess}=require('../app-access.cjs')
+ const {createAppAccess}=require('../src/desktop/app-access.cjs')
  const api=createAppAccess('',async({action})=>action==='list'?{
   apps:[{...app,pid:101},{name:'Private',id:other,pid:102}],installed:['Other']
  }:{elements:[{id:elementId,role:'button',name:'Submit',clickable:true,password:'secret'}]})
@@ -68,9 +68,9 @@ test('agent discovery hides other apps, installed names, process IDs and unexpec
 })
 test('a stale or unavailable helper cannot fall back to the global keyboard',async t=>{
  const {c,call}=await setup(t)
- const {createAppAccess}=require('../app-access.cjs')
+ const {createAppAccess}=require('../src/desktop/app-access.cjs')
  const api=createAppAccess('',async()=>{throw Error('stale app')})
- const {routeInput}=require('../app-access.cjs')
+ const {routeInput}=require('../src/desktop/app-access.cjs')
  c.desktopInput=r=>routeInput(r,api,()=>a.fail('global input'))
  await a.rejects(call('type',{appId,elementId,text:'secret'}),/stale app/)
 })

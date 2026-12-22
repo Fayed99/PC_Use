@@ -1,6 +1,6 @@
 const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path')
-const {workspace}=require('../files.cjs')
-const {Checkpoints}=require('../sandbox-checkpoints.cjs')
+const {workspace}=require('../src/files/files.cjs')
+const {Checkpoints}=require('../src/execution/sandbox-checkpoints.cjs')
 
 test('Checkpoints captures UTF-8 text via helper, skips binary/large/sensitive, reviews only changed existing files, and restores with version check',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fp-cp-'))

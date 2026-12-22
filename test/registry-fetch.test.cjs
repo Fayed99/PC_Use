@@ -1,5 +1,5 @@
 const {test}=require('node:test'),a=require('node:assert/strict')
-const {fetchPage}=require('../registry-fetch.cjs')
+const {fetchPage}=require('../src/integrations/registry-fetch.cjs')
 
 function streamOf(chunks){
  let i=0

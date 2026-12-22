@@ -4,7 +4,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
 const {_electron}=require('playwright-core')
 const {Client}=require('@modelcontextprotocol/sdk/client/index.js')
 const {StreamableHTTPClientTransport}=require('@modelcontextprotocol/sdk/client/streamableHttp.js')
-const {Control}=require('../control.cjs')
+const {Control}=require('../src/core/control.cjs')
 
 test('one-click public setup, discovery, OAuth, scoped read, stop and local continuity',{timeout:210000},async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pc-web-')),profile=path.join(dir,'profile'),root=path.join(dir,'Example')

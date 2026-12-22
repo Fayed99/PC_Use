@@ -5,8 +5,8 @@ const a = require('node:assert/strict')
 const http = require('node:http')
 const { Duplex, PassThrough } = require('node:stream')
 
-const { Control } = require('../control.cjs')
-const { createService } = require('../server.cjs')
+const { Control } = require('../src/core/control.cjs')
+const { createService } = require('../src/connectivity/server.cjs')
 
 function makeInMemoryRequester(app) {
   return function openRequest(url, { method = 'POST', headers = {}, body = null, keepOpen = false } = {}) {
@@ -209,7 +209,7 @@ test('an authenticated request still receiving its body cannot survive emergency
   })
   t.after(() => h.abort())
   await new Promise(resolve => setImmediate(resolve))
-  require('../emergency.cjs').stopSharing(c, { stop() {} }, { isDestroyed: () => true }, svc)
+  require('../src/core/emergency.cjs').stopSharing(c, { stop() {} }, { isDestroyed: () => true }, svc)
   c.pause(false)
   h.finish(body.slice(-1))
   a.equal((await h.response).status, 401)

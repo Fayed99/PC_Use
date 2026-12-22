@@ -1,6 +1,6 @@
 const {test}=require('node:test')
 const a=require('node:assert/strict')
-const {Control}=require('../control.cjs')
+const {Control}=require('../src/core/control.cjs')
 const uuid=/^[a-f0-9-]{36}$/
 test('activity links decisions without exposing approval keys or channel identifiers',async()=>{
  const c=new Control()

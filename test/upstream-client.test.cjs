@@ -1,5 +1,5 @@
 const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path')
-const {openUpstream}=require('../upstream-client.cjs')
+const {openUpstream}=require('../src/integrations/upstream-client.cjs')
 
 function createStdioFixture(dir){
  const file=path.join(dir,'fixture-mcp.cjs')

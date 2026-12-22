@@ -1,5 +1,5 @@
 const {test}=require('node:test'),a=require('node:assert/strict')
-const {prepare,rankPrepared}=require('../search-rank.cjs')
+const {prepare,rankPrepared}=require('../src/files/search-rank.cjs')
 
 test('prepare returns compact object without original text, caps 512 unique terms and 32 KiB content, handles Unicode/Bengali and code identifiers',()=>{
  const raw='parseWorkflowJSON user_auth_token বাংলা ভাষা কাজ করে'

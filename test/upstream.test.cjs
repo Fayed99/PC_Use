@@ -1,5 +1,5 @@
 const {test}=require('node:test'),a=require('node:assert/strict')
-const {Control}=require('../control.cjs')
+const {Control}=require('../src/core/control.cjs')
 const privateArg='pc-use-arg-'+require('node:crypto').randomUUID()
 const tool={name:'lookup',description:'INJECT',inputSchema:{type:'object',properties:{key:{type:'string',description:'INJECT'}},required:['key']}}
 const config={id:'docs',type:'https',url:'https://example.org/mcp',token:'credential'}
@@ -104,7 +104,7 @@ test('invalid configurations, duplicate tools and unsafe schemas fail closed',as
 })
 test('MCP discovery and routing isolate servers with the same tool name',async t=>{
  const {c,g,id,grant,args}=await setup(t)
- const {start}=require('../server.cjs')
+ const {start}=require('../src/connectivity/server.cjs')
  const {Client}=require('@modelcontextprotocol/sdk/client/index.js')
  const {StreamableHTTPClientTransport}=require('@modelcontextprotocol/sdk/client/streamableHttp.js')
  const service=await start(c,0),client=new Client({name:'fixture',version:'1'})

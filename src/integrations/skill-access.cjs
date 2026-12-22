@@ -1,5 +1,5 @@
 'use strict'
-const {requireClean}=require('./credential-guard.cjs')
+const {requireClean}=require('../core/credential-guard.cjs')
 
 const { SkillCatalog } = require('./skill-catalog.cjs')
 

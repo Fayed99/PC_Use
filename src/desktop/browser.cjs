@@ -1,5 +1,5 @@
 'use strict'
-const {hasCredential}=require('./credential-guard.cjs')
+const {hasCredential}=require('../core/credential-guard.cjs')
 const crypto = require('node:crypto')
 
 const ACTIONS = new Set([

@@ -5,7 +5,7 @@ const a = require('node:assert/strict')
 const { EventEmitter } = require('node:events')
 const { PassThrough } = require('node:stream')
 
-const { safeFetch, validateEndpoint, createSafeFetch, _internal } = require('../upstream-http.cjs')
+const { safeFetch, validateEndpoint, createSafeFetch, _internal } = require('../src/integrations/upstream-http.cjs')
 
 function makeMockHttps(handler) {
   const requests = []

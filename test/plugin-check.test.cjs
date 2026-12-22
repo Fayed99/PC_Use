@@ -10,7 +10,7 @@ const ROOT = path.join(__dirname, '..')
 const CHECK_PATH = path.join(ROOT, 'tools', 'plugin-check.cjs')
 const EXAMPLE_PATH = path.join(ROOT, 'examples', 'plugins', 'project_notes.json')
 const DOC_PATH = path.join(ROOT, 'docs', 'plugins.md')
-const SDK_PATH = path.join(ROOT, 'plugin-sdk.cjs')
+const SDK_PATH = path.join(ROOT, 'src', 'integrations', 'plugin-sdk.cjs')
 
 const ID_RE = /^[a-z][a-z0-9_]{0,31}$/
 const ALLOWED_OPS = new Set(['browse', 'read', 'metadata', 'duplicates', 'snapshot', 'search', 'find_files', 'semantic_search'])

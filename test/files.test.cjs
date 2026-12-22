@@ -1,5 +1,5 @@
 const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path')
-const {helper,runCommand,workspace}=require('../files.cjs')
+const {helper,runCommand,workspace}=require('../src/files/files.cjs')
 test('file contracts, version conflicts and rooted access',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fp-'))
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))

@@ -1,6 +1,6 @@
 const {test}=require('node:test'),a=require('node:assert/strict')
 const {EventEmitter,once}=require('node:events'),{PassThrough}=require('node:stream')
-const {Control}=require('../control.cjs'),{QuickTunnel,verify}=require('../tunnel.cjs')
+const {Control}=require('../src/core/control.cjs'),{QuickTunnel,verify}=require('../src/connectivity/tunnel.cjs')
 
 function fixture(t){
  const control=new Control()

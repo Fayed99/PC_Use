@@ -3,7 +3,7 @@
 const { test } = require('node:test')
 const a = require('node:assert/strict')
 
-const { normalizeEntry, entrySchema } = require('../registry-entry.cjs')
+const { normalizeEntry, entrySchema } = require('../src/integrations/registry-entry.cjs')
 
 function makeRow(serverOverrides = {}, metaOverrides = {}) {
   return {

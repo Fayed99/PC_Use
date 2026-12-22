@@ -1,7 +1,7 @@
 const {spawn,execFile}=require('node:child_process')
 const {randomUUID}=require('node:crypto')
-const {helper}=require('./files.cjs')
-const {redact}=require('./credential-guard.cjs')
+const {helper}=require('../files/files.cjs')
+const {redact}=require('../core/credential-guard.cjs')
 const windows=process.platform==='win32'
 const capacity=262144
 const owns=(t,r)=>t.id===r.id&&t.channel===r.channel&&t.workspace===r.args.workspace

@@ -1,5 +1,5 @@
 'use strict'
-const {requireClean}=require('./credential-guard.cjs')
+const {requireClean}=require('../core/credential-guard.cjs')
 const crypto = require('node:crypto')
 const { definePlugin, parsePluginJSON } = require('./plugin-sdk.cjs')
 

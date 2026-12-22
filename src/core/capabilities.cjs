@@ -2,7 +2,7 @@
 
 const fs = require('node:fs')
 const path = require('node:path')
-const { _internal: inputInternal } = require('./input.cjs')
+const { _internal: inputInternal } = require('../desktop/input.cjs')
 const APP_ALIASES = inputInternal.APP_ALIASES
 
 const CACHE_TTL_MS = 60_000
@@ -47,7 +47,7 @@ function getElectron(deps = {}) {
   return null
 }
 
-function defaultBinDir(platform, arch, resourcesPath, baseDir = __dirname) {
+function defaultBinDir(platform, arch, resourcesPath, baseDir = path.resolve(__dirname, '../..')) {
   const dirPlatform = ({ darwin: 'mac', win32: 'win' })[platform] || platform
   if (resourcesPath && String(baseDir).endsWith('app.asar')) {
     return path.join(resourcesPath, 'bin')
@@ -615,7 +615,7 @@ async function probeAll(deps = {}) {
       'tunnels',
       'Remote access & tunnels',
       'limited',
-      'Local connections and custom HTTPS relays work, but bundled cloudflared is missing. Run "node prepare-tunnel.cjs" or use a permanent HTTPS tunnel.'
+      'Local connections and custom HTTPS relays work, but bundled cloudflared is missing. Run "node tools/prepare-tunnel.cjs" or use a permanent HTTPS tunnel.'
     )
 
   // 12. Updates (main.cjs checkUpdate + shell.openExternal)

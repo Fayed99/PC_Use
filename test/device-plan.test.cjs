@@ -1,5 +1,5 @@
 const {test}=require('node:test'),a=require('node:assert/strict')
-const {parseRegistry,runPlan}=require('../device-plan.cjs')
+const {parseRegistry,runPlan}=require('../src/connectivity/device-plan.cjs')
 
 function baseRegistry(overrides={}){
  return {

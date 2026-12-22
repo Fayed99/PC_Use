@@ -6,7 +6,7 @@ const crypto = require('node:crypto')
 const http = require('node:http')
 const WebSocket = require('ws')
 
-const { createRelay } = require('../relay-server.cjs')
+const { createRelay } = require('../src/connectivity/relay-server.cjs')
 
 const ORIGIN = 'https://relay.example.test'
 const HOST = 'relay.example.test'

@@ -1,7 +1,7 @@
 const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path')
 const {spawnSync}=require('node:child_process')
-const {Control}=require('../control.cjs')
-const {workspace,findBwrap}=require('../files.cjs')
+const {Control}=require('../src/core/control.cjs')
+const {workspace,findBwrap}=require('../src/files/files.cjs')
 
 const POLICY={mode:'restricted',backend:'bubblewrap',limits:{storageMB:32}}
 

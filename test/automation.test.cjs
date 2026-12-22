@@ -1,7 +1,7 @@
 'use strict'
 const { test } = require('node:test')
 const a = require('node:assert/strict')
-const { Automations } = require('../automation.cjs')
+const { Automations } = require('../src/automation/automation.cjs')
 
 test('validates constructor, scope, command, and trigger constraints', () => {
   a.throws(() => new Automations(), /request/)

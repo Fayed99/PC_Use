@@ -1,5 +1,5 @@
 'use strict'
-const {hasCredential}=require('./credential-guard.cjs')
+const {hasCredential}=require('../core/credential-guard.cjs')
 const {randomUUID}=require('node:crypto')
 const path=require('node:path')
 const z=require('zod')

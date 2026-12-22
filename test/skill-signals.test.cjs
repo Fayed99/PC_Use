@@ -3,7 +3,7 @@
 const { test } = require('node:test')
 const a = require('node:assert/strict')
 
-const { scanSkill } = require('../skill-signals.cjs')
+const { scanSkill } = require('../src/integrations/skill-signals.cjs')
 
 test('returns empty array for benign plain text', () => {
   a.deepEqual(scanSkill(''), [])

@@ -2,8 +2,8 @@
 
 const { test } = require('node:test')
 const a = require('node:assert/strict')
-const { detectCapabilities, refreshCapabilities, clearCache } = require('../capabilities.cjs')
-const { operations } = require('../control.cjs')
+const { detectCapabilities, refreshCapabilities, clearCache } = require('../src/core/capabilities.cjs')
+const { operations } = require('../src/core/control.cjs')
 
 const VALID_STATUS = new Set(['available', 'limited', 'unavailable'])
 const VALID_OPS = new Set(operations)

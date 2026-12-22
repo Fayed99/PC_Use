@@ -5,7 +5,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { workspace, runCommand } = require('../files.cjs')
+const { workspace, runCommand } = require('../src/files/files.cjs')
 
 test('runCommand default mode executes in workspace, honors timeout and cancellation', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pc-wf-default-'))

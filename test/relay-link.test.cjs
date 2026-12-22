@@ -2,7 +2,7 @@ const {test}=require('node:test'),a=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
 const {randomBytes}=require('node:crypto')
 const {EventEmitter}=require('node:events')
-const {RelayLink,parseBundle,publicLookup}=require('../relay-link.cjs')
+const {RelayLink,parseBundle,publicLookup}=require('../src/connectivity/relay-link.cjs')
 const {init,load}=require('../relay-cli.cjs')
 const origin='https://mcp.example.org',token=randomBytes(32).toString('base64url')
 test('relay bundle is exclusive, private and validates a dedicated HTTPS origin',t=>{

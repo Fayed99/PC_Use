@@ -4,7 +4,7 @@ const a = require('node:assert/strict')
 const { EventEmitter } = require('node:events')
 const vm = require('node:vm')
 const { parseHTML } = require('linkedom')
-const { Browser } = require('../browser.cjs')
+const { Browser } = require('../src/desktop/browser.cjs')
 
 function createMockElectron(pages = {}) {
   let nextWcId = 100

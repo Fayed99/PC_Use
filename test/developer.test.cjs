@@ -2,7 +2,7 @@
 
 const { test } = require('node:test')
 const a = require('node:assert/strict')
-const { commands, buildCommands, createCommandLookup } = require('../developer.cjs')
+const { commands, buildCommands, createCommandLookup } = require('../src/execution/developer.cjs')
 
 const EXPECTED_KEYS = [
   'compose_logs',

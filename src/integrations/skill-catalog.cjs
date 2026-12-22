@@ -1,5 +1,5 @@
 'use strict'
-const {requireClean}=require('./credential-guard.cjs')
+const {requireClean}=require('../core/credential-guard.cjs')
 const {createHash}=require('node:crypto')
 const z=require('zod')
 const safeText=z.string().refine(v=>v.trim().length>0&&!/[\p{Cf}\x00-\x08\x0b-\x1f\x7f-\x9f]/u.test(v))

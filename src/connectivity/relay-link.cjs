@@ -3,7 +3,7 @@ const dns=require('node:dns').promises
 const http=require('node:http')
 const net=require('node:net')
 const WebSocket=require('ws')
-const {validateEndpoint,_internal:{isPublicIp}}=require('./upstream-http.cjs')
+const {validateEndpoint,_internal:{isPublicIp}}=require('../integrations/upstream-http.cjs')
 const {parseRequest,parseResponse,MAX_FRAME}=require('./relay-protocol.cjs')
 
 function parseBundle(raw){

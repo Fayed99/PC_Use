@@ -1,8 +1,8 @@
 'use strict'
 const path = require('node:path')
 const yaml = require('js-yaml')
-const {readSkillFile} = require('./integration-file.cjs')
-const {scanSkill} = require('./skill-signals.cjs')
+const {readSkillFile} = require('./src/integrations/integration-file.cjs')
+const {scanSkill} = require('./src/integrations/skill-signals.cjs')
 
 const fields = new Set(['name','description','compatibility','license','metadata','allowed-tools'])
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value)

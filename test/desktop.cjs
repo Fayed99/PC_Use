@@ -4,8 +4,8 @@ const {execFileSync}=require('node:child_process')
 const {_electron}=require('playwright-core')
 const {Client}=require('@modelcontextprotocol/sdk/client/index.js')
 const {StreamableHTTPClientTransport}=require('@modelcontextprotocol/sdk/client/streamableHttp.js')
-const {Control}=require('../control.cjs')
-const {workspace}=require('../files.cjs')
+const {Control}=require('../src/core/control.cjs')
+const {workspace}=require('../src/files/files.cjs')
 // Virtual displays can throttle animation frames when a resized window is occluded.
 // Keep Playwright's real visibility, stability and actionability checks enabled.
 const displayArgs=process.env.CI?['--disable-backgrounding-occluded-windows','--disable-renderer-backgrounding','--disable-background-timer-throttling']:[]

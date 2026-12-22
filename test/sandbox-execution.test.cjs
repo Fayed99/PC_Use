@@ -1,6 +1,6 @@
 const {test}=require('node:test'),a=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
-const {Control}=require('../control.cjs')
+const {Control}=require('../src/core/control.cjs')
 const offline={mode:'restricted',backend:'bubblewrap',limits:{storageMB:32}}
 const missing={mode:'restricted',backend:'docker',image:'pc-use-no-such-image:fixture',limits:{cpus:1,memoryMB:256,pids:32,storageMB:32}}
 async function setup(t,sandbox){

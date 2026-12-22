@@ -1,6 +1,6 @@
 const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path')
-const {workspace}=require('../files.cjs')
-const {stageSource}=require('../sandbox-source.cjs')
+const {workspace}=require('../src/files/files.cjs')
+const {stageSource}=require('../src/execution/sandbox-source.cjs')
 
 test('stageSource stages files recursively via Go helper, respects exclusions, sets uid-65532-readable perms, and cleans up',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fp-stage-'))

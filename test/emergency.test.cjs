@@ -1,6 +1,6 @@
 const {test}=require('node:test')
 const assert=require('node:assert/strict')
-const {registerEmergency,stopSharing,dispatchInput}=require('../emergency.cjs')
+const {registerEmergency,stopSharing,dispatchInput}=require('../src/core/emergency.cjs')
 
 test('only advertise an acquired global shortcut and release only that shortcut',()=>{
  const calls=[]

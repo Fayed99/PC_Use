@@ -1,7 +1,7 @@
 const {test}=require('node:test'),a=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
 const {StdioClientTransport}=require('@modelcontextprotocol/sdk/client/stdio.js')
-const {DeviceLink}=require('../device-link.cjs')
+const {DeviceLink}=require('../src/connectivity/device-link.cjs')
 const {Fleet,setStopped}=require('../devices.cjs')
 function fixture(t){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pc-fleet-'))
@@ -66,7 +66,7 @@ test('mismatched device identity fails closed and oversized exports leave no des
  await a.rejects(fleet.call('device_job',{device:'build',job:'check'}))
 })
 test('desktop sharing is explicit, scoped to one sign-in and stops on pause, expiry or revocation',async t=>{
- const {Control}=require('../control.cjs')
+ const {Control}=require('../src/core/control.cjs')
  const {dir,registry,make}=fixture(t)
  const c=new Control(),w=await c.add(path.join(dir,'build'))
  const {id}=await c.save({name:'Alice',rules:{[w.id]:{read:'allow'}}})
@@ -104,7 +104,7 @@ test('disconnect one device immediately and prevent reconnect until a fresh gran
  a.ok(devices[0].disconnected)
 })
 test('MCP discovery is limited to the approved connection, and pause removes the tools',async t=>{
- const {Control}=require('../control.cjs'),{start}=require('../server.cjs')
+ const {Control}=require('../src/core/control.cjs'),{start}=require('../src/connectivity/server.cjs')
  const {Client}=require('@modelcontextprotocol/sdk/client/index.js')
  const {StreamableHTTPClientTransport}=require('@modelcontextprotocol/sdk/client/streamableHttp.js')
  const {dir,fleet}=fixture(t)

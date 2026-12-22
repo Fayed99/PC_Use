@@ -1,7 +1,7 @@
 'use strict'
 // Explicit integration test only. Never contact listed servers or fetch packages.
 const {test}=require('node:test'),a=require('node:assert/strict')
-const {RegistryCatalog}=require('../registry-catalog.cjs')
+const {RegistryCatalog}=require('../src/integrations/registry-catalog.cjs')
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
 test('official registry discovery, pagination, offline reload and online search',{timeout:45000},async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pc-registry-live-'))

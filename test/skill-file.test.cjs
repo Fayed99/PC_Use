@@ -1,5 +1,5 @@
 const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path')
-const {readSkillFile,readIntegrationFile,_internal}=require('../integration-file.cjs')
+const {readSkillFile,readIntegrationFile,_internal}=require('../src/integrations/integration-file.cjs')
 
 test('readSkillFile reads valid absolute local SKILL.md and preserves readIntegrationFile unchanged',t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fp-skill-'))

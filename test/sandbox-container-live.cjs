@@ -7,7 +7,7 @@ const os = require('node:os')
 const path = require('node:path')
 const { spawn } = require('node:child_process')
 
-const { containerSpec } = require('../sandbox-container.cjs')
+const { containerSpec } = require('../src/execution/sandbox-container.cjs')
 
 const IMAGE = 'node:24-bookworm-slim'
 
@@ -85,7 +85,7 @@ test('live local Docker node:24-bookworm-slim runs isolated non-root /work with 
 })
 
 test('desktop policy applies to a real Docker command without modifying its source',async t=>{
- const {Control}=require('../control.cjs')
+ const {Control}=require('../src/core/control.cjs')
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pc-policy-live-'))
  const c=new Control()
  t.after(()=>{c.pause(true);fs.rmSync(dir,{recursive:true,force:true})})

@@ -31,7 +31,7 @@ Run the validator from the repository root before importing a plugin.
 node tools/plugin-check.cjs examples/plugins/project_notes.json
 ```
 
-The checker requires a regular, non-symlink file of at most 32 KiB, validates it through [plugin-sdk.cjs](../plugin-sdk.cjs), prints a summary of its tools, and sanitizes validation errors without printing raw file contents.
+The checker requires a regular, non-symlink file of at most 32 KiB, validates it through [plugin-sdk.cjs](../src/integrations/plugin-sdk.cjs), prints a summary of its tools, and sanitizes validation errors without printing raw file contents.
 
 ## Use the SDK
 
@@ -39,7 +39,7 @@ Use `definePlugin(object)` for an in-memory definition or `parsePluginJSON(text)
 
 ```js
 const { readFileSync } = require('node:fs')
-const { parsePluginJSON, resolveTool } = require('./plugin-sdk.cjs')
+const { parsePluginJSON, resolveTool } = require('./src/integrations/plugin-sdk.cjs')
 const plugin = parsePluginJSON(readFileSync('examples/plugins/project_notes.json', 'utf8'))
 console.log(resolveTool(plugin, 'search_notes', { query: 'installation' }))
 ```

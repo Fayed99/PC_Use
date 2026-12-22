@@ -78,7 +78,7 @@ function readBoundedRegularFile(filePath) {
 
 function checkPluginFile(filePath, opts = {}) {
   const text = readBoundedRegularFile(filePath)
-  const parse = opts.parsePluginJSON || (raw => require('../plugin-sdk.cjs').parsePluginJSON(raw))
+  const parse = opts.parsePluginJSON || (raw => require('../src/integrations/plugin-sdk.cjs').parsePluginJSON(raw))
   try {
     return parse(text)
   } catch (err) {

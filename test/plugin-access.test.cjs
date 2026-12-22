@@ -1,6 +1,6 @@
 const {test}=require('node:test'),a=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
-const {Control}=require('../control.cjs')
+const {Control}=require('../src/core/control.cjs')
 const manifest={id:'notes',version:'1.0.0',name:'Notes',description:'Read project notes',tools:[
  {name:'open',description:'Read notes',op:'read',args:{path:'note.txt'}},
  {name:'scan',description:'Search content',op:'search',args:{path:'.',query:'$query',content:true}}
@@ -66,7 +66,7 @@ test('permission dependencies, revoked approvals, uncollected results, uninstall
 })
 test('MCP exposes shortcuts only during the grant and retains approval checks',async t=>{
  const {c,w,id,grant}=await fixture(t)
- const {start}=require('../server.cjs')
+ const {start}=require('../src/connectivity/server.cjs')
  const {Client}=require('@modelcontextprotocol/sdk/client/index.js')
  const {StreamableHTTPClientTransport}=require('@modelcontextprotocol/sdk/client/streamableHttp.js')
  const service=await start(c,0),client=new Client({name:'fixture',version:'1'})

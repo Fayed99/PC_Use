@@ -3,7 +3,7 @@
 const { test } = require('node:test')
 const a = require('node:assert/strict')
 
-const { hasCredential, redact } = require('../credential-guard.cjs')
+const { hasCredential, redact } = require('../src/core/credential-guard.cjs')
 
 const FAKE_JWT =
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.' +

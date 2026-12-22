@@ -24,7 +24,7 @@ This document records the honest platform support, runtime limitations, and CI c
 | **Linux — Fedora (RPM / glibc x64)** | Container smoke (`--network=none`): static Go helper, `platform`, `capabilities`, `files`, `tasks`, `system` tests | — |
 | **Linux — Arch Linux (pacman / glibc x64)** | Container smoke (`--network=none`): static Go helper, `platform`, `capabilities`, `files`, `tasks`, `system` tests | — |
 | **Linux — openSUSE / NixOS / ARM64** | Unverified | Unverified |
-| **Linux — Native Wayland session** | Simulated (`desktop.cjs`, `input.cjs`) | Unverified (CI desktop run uses Xvfb X11) |
+| **Linux — Native Wayland session** | Simulated (`src/desktop/desktop.cjs`, `src/desktop/input.cjs`) | Unverified (CI desktop run uses Xvfb X11) |
 | **Windows — x64 (`windows-latest`)** | `go vet`, `go test`, `npm test`, `test/tunnel.cjs` | Same + NSIS `.exe` build, `test/package.cjs`, packaged `test/desktop.cjs` |
 | **macOS — Apple Silicon (`macos-latest`)** | `go vet`, `go test`, `npm test`, `npm run test:live` | Same + `.dmg` / `.zip` build, `test/package.cjs`, packaged `test/desktop.cjs` |
 | **macOS — Intel x64 / Windows ARM64** | Unverified | Unverified |
@@ -35,21 +35,21 @@ This document records the honest platform support, runtime limitations, and CI c
 
 | Feature / Module | Linux X11 | Linux Wayland | Windows x64 | macOS arm64 | Headless (stdio) | Mobile |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Rooted file ops, search, archives, insights** (`files.cjs`, `helper/`) | CI Native + CI Container | CI Native + CI Container | CI Native | CI Native | CI Native + CI Container (read-only subset) | Unsupported |
+| **Rooted file ops, search, archives, insights** (`src/files/files.cjs`, `helper/`) | CI Native + CI Container | CI Native + CI Container | CI Native | CI Native | CI Native + CI Container (read-only subset) | Unsupported |
 | **Native Trash (`delete`)** | CI Native (XDG Trash on Ubuntu/containers; Electron `trashItem` in GUI) | Unverified GUI / CI Native XDG | CI Native (Electron `trashItem` / fallback) | CI Native (Electron `trashItem`) | Not exposed (read-only) | Unsupported |
-| **MCP HTTP + OAuth + Quick Tunnel** (`server.cjs`, `tunnel.cjs`) | CI Native (`test:live`) | Same as X11 | CI Native (unit + `tunnel.cjs`) | CI Native (`test:live`) | Not used (stdio only; no HTTP listener) | Remote MCP client only |
+| **MCP HTTP + OAuth + Quick Tunnel** (`src/connectivity/server.cjs`, `src/connectivity/tunnel.cjs`) | CI Native (`test:live`) | Same as X11 | CI Native (unit + `src/connectivity/tunnel.cjs`) | CI Native (`test:live`) | Not used (stdio only; no HTTP listener) | Remote MCP client only |
 | **Electron Desktop UI & Approvals** (`main.cjs`, `ui/`) | CI Native (Xvfb in `release.yml`, `linkedom` in `checks.yml`) | Unverified live compositor | CI Native (`release.yml`) | CI Native (`release.yml`) | Unsupported (no GUI) | Unsupported |
-| **Terminal sessions** (`tasks.cjs`) | CI Native + CI Container (`sh`/`bash`/`zsh`) | Same as X11 | CI Native (`cmd`/`powershell`) | CI Native (`sh`/`bash`/`zsh`) | Not exposed | Unsupported |
-| **Process sandbox (`sandbox: true`)** (`tasks.cjs`) | Requires `/usr/bin/bwrap` (Bubblewrap); blocks cleanly if missing | Same as X11 | Unsupported (blocks cleanly; no fallback) | Unsupported (blocks cleanly; no fallback) | Not exposed | Unsupported |
-| **Developer fixed commands** (`developer.cjs`) | CI Native (tool-dependent: `git`, `ss`, `ip`, `systemctl`, `dpkg`/`rpm`/`pacman`) | Same as X11 | CI Native (`tasklist`, `sc.exe`, `netstat`, `ipconfig`, `winget`, `wevtutil`) | CI Native (`launchctl`, `lsof`, `ifconfig`, `system_profiler`, `log`) | Not exposed | Unsupported |
-| **Scheduled & event automations** (`automation.cjs`) | CI Native (in-memory) | CI Native (in-memory) | CI Native (in-memory) | CI Native (in-memory) | Not exposed | Unsupported |
-| **Isolated visible browser** (`browser.cjs`) | Simulated (`checks.yml`); requires Electron GUI | Simulated; requires Electron GUI | Simulated; requires Electron GUI | Simulated; requires Electron GUI | Unsupported (blocks cleanly without Electron) | Unsupported |
-| **Desktop capture & clipboard** (`desktop.cjs`) | Simulated (`checks.yml`); requires Electron GUI | Simulated; subject to XDG Desktop Portal consent | Simulated; requires Electron GUI | Simulated; requires macOS Screen Recording permission | Unsupported (blocks cleanly without Electron) | Unsupported |
-| **OCR (`desktop.cjs`)** | Simulated; requires `tesseract` on `PATH` | Same as X11 | Simulated; requires `tesseract` on `PATH` | Simulated; requires `tesseract` on `PATH` | Unsupported | Unsupported |
+| **Terminal sessions** (`src/execution/tasks.cjs`) | CI Native + CI Container (`sh`/`bash`/`zsh`) | Same as X11 | CI Native (`cmd`/`powershell`) | CI Native (`sh`/`bash`/`zsh`) | Not exposed | Unsupported |
+| **Process sandbox (`sandbox: true`)** (`src/execution/tasks.cjs`) | Requires `/usr/bin/bwrap` (Bubblewrap); blocks cleanly if missing | Same as X11 | Unsupported (blocks cleanly; no fallback) | Unsupported (blocks cleanly; no fallback) | Not exposed | Unsupported |
+| **Developer fixed commands** (`src/execution/developer.cjs`) | CI Native (tool-dependent: `git`, `ss`, `ip`, `systemctl`, `dpkg`/`rpm`/`pacman`) | Same as X11 | CI Native (`tasklist`, `sc.exe`, `netstat`, `ipconfig`, `winget`, `wevtutil`) | CI Native (`launchctl`, `lsof`, `ifconfig`, `system_profiler`, `log`) | Not exposed | Unsupported |
+| **Scheduled & event automations** (`src/automation/automation.cjs`) | CI Native (in-memory) | CI Native (in-memory) | CI Native (in-memory) | CI Native (in-memory) | Not exposed | Unsupported |
+| **Isolated visible browser** (`src/desktop/browser.cjs`) | Simulated (`checks.yml`); requires Electron GUI | Simulated; requires Electron GUI | Simulated; requires Electron GUI | Simulated; requires Electron GUI | Unsupported (blocks cleanly without Electron) | Unsupported |
+| **Desktop capture & clipboard** (`src/desktop/desktop.cjs`) | Simulated (`checks.yml`); requires Electron GUI | Simulated; subject to XDG Desktop Portal consent | Simulated; requires Electron GUI | Simulated; requires macOS Screen Recording permission | Unsupported (blocks cleanly without Electron) | Unsupported |
+| **OCR (`src/desktop/desktop.cjs`)** | Simulated; requires `tesseract` on `PATH` | Same as X11 | Simulated; requires `tesseract` on `PATH` | Simulated; requires `tesseract` on `PATH` | Unsupported | Unsupported |
 | **Emergency stop shortcut** | Electron global shortcut, tested on virtual X11 | Depends on desktop shortcut support, unverified | Registration unverified | Registration unverified | Unsupported | Unsupported |
 | **Selected app control** | GTK test under Xvfb with AT-SPI | AT-SPI, unverified live | UI Automation, native verification pending | Accessibility, native verification pending | Unsupported | Unsupported |
-| **System-wide input & window control** (`input.cjs`) | Simulated (`xdotool` required) | Simulated (`wtype` / `ydotool` + `hyprctl` / `swaymsg` for supported compositors) | Unsupported (blocks cleanly) | Unsupported (blocks cleanly) | Unsupported (blocks cleanly without display) | Unsupported |
-| **System telemetry** (`system.cjs`) | CI Native + CI Container (`/proc`, sysfs, `nvidia-smi`/`lspci`) | Same as X11 | CI Native (PowerShell / WMI / `os`) | CI Native (`pmset`, `system_profiler`, `os`) | CI Native + CI Container (unavailable fields return `null`) | Unsupported |
+| **System-wide input & window control** (`src/desktop/input.cjs`) | Simulated (`xdotool` required) | Simulated (`wtype` / `ydotool` + `hyprctl` / `swaymsg` for supported compositors) | Unsupported (blocks cleanly) | Unsupported (blocks cleanly) | Unsupported (blocks cleanly without display) | Unsupported |
+| **System telemetry** (`src/desktop/system.cjs`) | CI Native + CI Container (`/proc`, sysfs, `nvidia-smi`/`lspci`) | Same as X11 | CI Native (PowerShell / WMI / `os`) | CI Native (`pmset`, `system_profiler`, `os`) | CI Native + CI Container (unavailable fields return `null`) | Unsupported |
 
 ## Known limitations and boundaries
 
@@ -58,13 +58,13 @@ This document records the honest platform support, runtime limitations, and CI c
    - Screen capture on Wayland depends on `xdg-desktop-portal` user consent; denial fails cleanly without fallback.
    - Desktop input on Wayland relies on external utilities (`wtype`, `ydotool` with `ydotoold` permissions, and `hyprctl` or `swaymsg` for window listing/focus/close). Compositors without those interfaces (such as GNOME/KDE without compatible helpers) report an explicit error.
 2. **Windows and macOS**:
-   - Global input in `input.cjs` is Linux-only. The separate selected-app adapters use AT-SPI, Windows UI Automation or macOS Accessibility. See [requirements](feature-preview.md#selected-running-apps).
-   - `sandbox: true` in `tasks.cjs` uses Linux Bubblewrap (`/usr/bin/bwrap`) and explicitly blocks on Windows and macOS (never silently falling back to unsandboxed execution).
+   - Global input in `src/desktop/input.cjs` is Linux-only. The separate selected-app adapters use AT-SPI, Windows UI Automation or macOS Accessibility. See [requirements](feature-preview.md#selected-running-apps).
+   - `sandbox: true` in `src/execution/tasks.cjs` uses Linux Bubblewrap (`/usr/bin/bwrap`) and explicitly blocks on Windows and macOS (never silently falling back to unsandboxed execution).
    - macOS screen capture requires Screen Recording permission in **System Settings → Privacy & Security**.
    - Routine Windows CI skips `npm run test:live` (which shells out to `openssl` for a local TLS fixture) and runs `test/tunnel.cjs` instead; full packaged desktop verification runs in `release.yml`.
 3. **Headless / server environments**:
    - `node headless.cjs /absolute/path/to/shared-folder` exposes **read-only** file and insight tools over MCP stdio, opens no HTTP port, and has no interactive desktop approval UI. Authentication relies on the OS user or SSH session.
-   - GUI-dependent modules (`browser.cjs`, `desktop.cjs`, `input.cjs`) require an Electron/graphical session and fail cleanly with descriptive errors when invoked headless.
+   - GUI-dependent modules (`src/desktop/browser.cjs`, `src/desktop/desktop.cjs`, `src/desktop/input.cjs`) require an Electron/graphical session and fail cleanly with descriptive errors when invoked headless.
    - Containerized non-Ubuntu Linux checks (`alpine`, `fedora`, `archlinux`) verify the static Go helper, POSIX shell execution, headless MCP stdio, and telemetry fallbacks, not graphical desktop packages or installers.
 4. **Mobile (iOS / Android)**:
    - There is no native PC Use app for iOS or Android. Mobile AI apps can connect as remote MCP clients only when a desktop PC Use host is running and exposed over HTTPS (Quick Tunnel or owner-managed permanent HTTPS origin).

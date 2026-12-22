@@ -1,9 +1,9 @@
 'use strict'
-const {requireClean}=require('./credential-guard.cjs')
+const {requireClean}=require('../core/credential-guard.cjs')
 const {randomUUID}=require('node:crypto')
 const path=require('node:path')
 const {readSkillFile}=require('./integration-file.cjs')
-const {inspectSkill}=require('./skill-check.cjs')
+const {inspectSkill}=require('../../skill-check.cjs')
 
 class SkillReview{
  clear(token){

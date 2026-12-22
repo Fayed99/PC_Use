@@ -2,7 +2,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict')
 const {randomUUID,randomBytes,createHash}=require('node:crypto')
 const {chromium}=require('playwright-core')
-const {Control}=require('../control.cjs'),{start}=require('../server.cjs')
+const {Control}=require('../src/core/control.cjs'),{start}=require('../src/connectivity/server.cjs')
 
 test('browser pairing: accept the same-origin form and reject opaque origins',async t=>{
  const id=randomUUID(),control=new Control()

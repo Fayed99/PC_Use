@@ -1,7 +1,7 @@
 'use strict'
 const {test}=require('node:test'),a=require('node:assert/strict')
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
-const {Control}=require('../control.cjs')
+const {Control}=require('../src/core/control.cjs')
 async function fixture(t,read='allow'){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pc-index-'))
  const c=new Control()

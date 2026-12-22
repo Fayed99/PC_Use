@@ -1,6 +1,6 @@
 const {test}=require('node:test'),a=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
-const {Control}=require('../control.cjs')
+const {Control}=require('../src/core/control.cjs')
 async function fixture(t){
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'pc-workflow-'))
  t.after(()=>fs.rmSync(root,{recursive:true,force:true}))

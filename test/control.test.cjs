@@ -1,5 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path')
-const {Control}=require('../control.cjs')
+const {Control}=require('../src/core/control.cjs')
 test('independent grants, approval binding, pause and removal',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fpc-'))
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))

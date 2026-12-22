@@ -1,5 +1,5 @@
 'use strict'
-const {requireClean}=require('./credential-guard.cjs')
+const {requireClean}=require('../core/credential-guard.cjs')
 const {randomUUID}=require('node:crypto')
 const {setTimeout:delay}=require('node:timers/promises')
 const {parseWorkflow}=require('./workflow-schema.cjs')
@@ -46,7 +46,7 @@ class Workflows{
   const client=this.c.client(id)
   const rule=client.rules[w.id]
   for(const step of plan.steps)if(step.op==='execute_command'){
-   const policy=require('./sandbox-policy.cjs')
+   const policy=require('../execution/sandbox-policy.cjs')
    policy.validateInvocation(client.sandbox,step,w)
    if(step.sandbox===undefined&&policy.normalizeSandbox(client.sandbox).mode==='native')throw Error('Choose sandbox true or false for native workflow commands.')
   }

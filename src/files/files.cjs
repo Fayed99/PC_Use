@@ -1,10 +1,11 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
 const {execFile,spawn}=require('node:child_process')
 const platform=({darwin:'mac',win32:'win'})[process.platform]||process.platform
-const bin=process.resourcesPath&&__dirname.endsWith('app.asar')?path.join(process.resourcesPath,'bin'):path.join(__dirname,'bin',platform+'-'+process.arch)
+const appRoot=path.resolve(__dirname,'../..')
+const bin=process.resourcesPath&&appRoot.endsWith('app.asar')?path.join(process.resourcesPath,'bin'):path.join(appRoot,'bin',platform+'-'+process.arch)
 const binary=path.join(bin,process.platform==='win32'?'files.exe':'files')
 const key=crypto.randomBytes(32).toString('hex')
-const block=[__dirname]
+const block=[appRoot]
 function unpack(out){
  if(!out)throw Error('File helper unavailable')
  const result=JSON.parse(out)
@@ -46,7 +47,7 @@ function findBwrap(){
  return null
 }
 async function runCommand(w,args,signal,opts={}){
- const isolated=opts.policy&&await require('./sandbox.cjs').prepare(w,args,opts.policy,signal)
+ const isolated=opts.policy&&await require('../execution/sandbox.cjs').prepare(w,args,opts.policy,signal)
  try{
   const out=await launch(w,args,signal,opts,isolated)
   if(isolated)Object.assign(out,{environment:opts.policy.mode,skipped:isolated.skipped})

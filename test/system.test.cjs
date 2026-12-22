@@ -5,7 +5,7 @@ const a = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { snapshot, _internal } = require('../system.cjs')
+const { snapshot, _internal } = require('../src/desktop/system.cjs')
 
 const EXPECTED_KEYS = [
   'batteryPercent',

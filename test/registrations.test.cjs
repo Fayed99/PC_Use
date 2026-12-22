@@ -1,5 +1,5 @@
 const {test}=require('node:test'),a=require('node:assert/strict')
-const {Control}=require('../control.cjs'),{createService}=require('../server.cjs')
+const {Control}=require('../src/core/control.cjs'),{createService}=require('../src/connectivity/server.cjs')
 
 test('only public OAuth registrations survive restart; prior confidential records are removed',async t=>{
  const base='http://127.0.0.1:47663'

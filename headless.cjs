@@ -1,6 +1,6 @@
 // One workspace per process. Local OS account or SSH authenticates the caller.
-const {Control}=require('./control.cjs')
-const {protocol}=require('./server.cjs')
+const {Control}=require('./src/core/control.cjs')
+const {protocol}=require('./src/connectivity/server.cjs')
 const {StdioServerTransport}=require('@modelcontextprotocol/sdk/server/stdio.js')
 const {randomUUID}=require('node:crypto')
 const path=require('node:path')

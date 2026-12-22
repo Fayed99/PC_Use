@@ -1,12 +1,12 @@
 const {redact,requireClean}=require('./credential-guard.cjs')
-const {workspace,helper,runCommand,available}=require('./files.cjs')
+const {workspace,helper,runCommand,available}=require('../files/files.cjs')
 const {randomUUID}=require('node:crypto')
 const path=require('node:path')
 const {createTwoFilesPatch}=require('diff')
-const {normalizeSandbox,validateInvocation}=require('./sandbox-policy.cjs')
-const {Tasks}=require('./tasks.cjs')
-const {normalizeApps,authorizeInput}=require('./app-access.cjs')
-const {auditInput}=require('./input.cjs')
+const {normalizeSandbox,validateInvocation}=require('../execution/sandbox-policy.cjs')
+const {Tasks}=require('../execution/tasks.cjs')
+const {normalizeApps,authorizeInput}=require('../desktop/app-access.cjs')
+const {auditInput}=require('../desktop/input.cjs')
 const terminalOps=['terminal_start','terminal_input','terminal_read','terminal_list','terminal_cancel']
 const scopeOf=r=>({id:r.id,channel:r.channel,workspace:r.args.workspace})
 const operations=['find_files','semantic_search','snapshot','input','schedule','compress_zip','extract_zip','upload_binary','desktop','metadata','duplicates','terminal_start','browser','browse','search','read','read_image','read_binary','extract_document','create','write','modify','copy_file','move_file','rename_file','delete','execute_command']
@@ -84,15 +84,15 @@ class Control{
   if(entry.outcome==='Started')entry.outcome='Outcome unknown'
   if(entry.outcome==='Pending')entry.outcome='Cancelled'
  }
- this.upstreams=new (require('./upstreams.cjs').Upstreams)(this)
- this.skills=new (require('./skill-access.cjs').SkillAccess)(this)
- this.plugins=new (require('./plugin-access.cjs').PluginAccess)(this)
+ this.upstreams=new (require('../integrations/upstreams.cjs').Upstreams)(this)
+ this.skills=new (require('../integrations/skill-access.cjs').SkillAccess)(this)
+ this.plugins=new (require('../integrations/plugin-access.cjs').PluginAccess)(this)
  this.trust=new Map()
  this.deviceGrants=new Map()
- this.searchCache=new (require('./search-cache.cjs').SearchCache)()
+ this.searchCache=new (require('../files/search-cache.cjs').SearchCache)()
  this.snapshots=new Map()
- this.automations=new (require('./automation.cjs').Automations)({request:(scope,command,cwd)=>this.call(scope.id,'execute_command',{workspace:scope.workspace,command,cwd},scope.channel,true)})
- this.workflows=new (require('./workflows.cjs').Workflows)(this)
+ this.automations=new (require('../automation/automation.cjs').Automations)({request:(scope,command,cwd)=>this.call(scope.id,'execute_command',{workspace:scope.workspace,command,cwd},scope.channel,true)})
+ this.workflows=new (require('../automation/workflows.cjs').Workflows)(this)
  this.backups=[];this.tasks=new Tasks();this.tail=Promise.resolve();this.active=new Map();this.epoch=0
  }
  async add(root,name){
@@ -499,7 +499,7 @@ class Control{
  async browseWeb(r){
   if(r.args.target==='shared')return this.tabBridge.run(r)
   if(!this.browser){
-   this.browser=new (require('./browser.cjs').Browser)()
+   this.browser=new (require('../desktop/browser.cjs').Browser)()
    this.browserOwners=new Map()
   }
   const owner=JSON.stringify([r.id,r.channel,r.w.id])
@@ -518,7 +518,7 @@ class Control{
   if(r.cancelled||this.paused)throw Error('Sharing paused before input')
  }
  if(['input','terminal_start'].includes(r.op))r.abort=new AbortController()
- const out=['find_files','semantic_search'].includes(r.op)?await require('./search.cjs').search(r,this.limits(),this.searchCache,()=>{
+ const out=['find_files','semantic_search'].includes(r.op)?await require('../files/search.cjs').search(r,this.limits(),this.searchCache,()=>{
     if(this.check(r)&&!r.approved)throw Error('Search requires approval.')
    })
   :r.op==='snapshot'?await this.snapshot(r)
@@ -532,7 +532,7 @@ class Control{
   :r.op==='input'?await this.desktopInput(r)
   :['write','modify'].includes(r.op)?await this.edit(r)
   :r.op==='bulk_files'?await this.bulk(r,false)
-  :r.op==='desktop'?await require('./desktop.cjs').desktop(r.args)
+  :r.op==='desktop'?await require('../desktop/desktop.cjs').desktop(r.args)
   :terminalOps.includes(r.op)?await this.tasks.run(r)
   :r.op==='browser'?await this.browseWeb(r)
   :r.op==='execute_command'

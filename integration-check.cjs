@@ -1,8 +1,8 @@
 'use strict'
 const path=require('node:path')
-const {parseConfig,discover}=require('./upstreams.cjs')
-const {parsePluginJSON}=require('./plugin-sdk.cjs')
-const {readIntegrationFile}=require('./integration-file.cjs')
+const {parseConfig,discover}=require('./src/integrations/upstreams.cjs')
+const {parsePluginJSON}=require('./src/integrations/plugin-sdk.cjs')
+const {readIntegrationFile}=require('./src/integrations/integration-file.cjs')
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)
 const entry=(kind,status,...reasons)=>({kind,status,reasons})
 const unsupported=(kind,reason)=>entry(kind,'unsupported',reason)

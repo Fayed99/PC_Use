@@ -1,7 +1,7 @@
 'use strict'
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
 const {normalizeSandbox,validateInvocation}=require('./sandbox-policy.cjs')
-const {findBwrap,helper}=require('./files.cjs')
+const {findBwrap,helper}=require('../files/files.cjs')
 const {stageSource}=require('./sandbox-source.cjs')
 const {containerSpec}=require('./sandbox-container.cjs')
 

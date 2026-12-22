@@ -3,10 +3,10 @@ const http=require('node:http'),{once}=require('node:events')
 const WebSocket=require('ws')
 const fs=require('node:fs'),tls=require('node:tls'),path=require('node:path'),os=require('node:os')
 const {randomBytes}=require('node:crypto')
-const {createRelay}=require('../relay-server.cjs')
-const {RelayLink}=require('../relay-link.cjs')
-const {start}=require('../server.cjs')
-const {verify}=require('../tunnel.cjs')
+const {createRelay}=require('../src/connectivity/relay-server.cjs')
+const {RelayLink}=require('../src/connectivity/relay-link.cjs')
+const {start}=require('../src/connectivity/server.cjs')
+const {verify}=require('../src/connectivity/tunnel.cjs')
 
 // Local sockets stand in for the public TLS terminator. Keep production DNS and TLS checks intact.
 module.exports=async function fixture(c,t){

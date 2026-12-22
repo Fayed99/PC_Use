@@ -1,7 +1,7 @@
 const {test}=require('node:test')
 const assert=require('node:assert/strict')
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
-const {Control}=require('../control.cjs')
+const {Control}=require('../src/core/control.cjs')
 
 async function fixture(t){
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'pc-permissions-'))

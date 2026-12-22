@@ -1,7 +1,7 @@
 'use strict'
 const {test}=require('node:test'),a=require('node:assert/strict')
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
-const {RegistryCatalog}=require('../registry-catalog.cjs')
+const {RegistryCatalog}=require('../src/integrations/registry-catalog.cjs')
 const entry=(name='docs',version='1')=>({
  server:{name:'org.example/'+name,version,description:'Local notes',remotes:[{type:'streamable-http',url:'https://example.org/mcp'}],secret:'SECRET'},
  _meta:{'io.modelcontextprotocol.registry/official':{status:'active',isLatest:true}}

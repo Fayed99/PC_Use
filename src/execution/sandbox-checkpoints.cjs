@@ -1,6 +1,6 @@
 'use strict'
 const crypto = require('node:crypto')
-const defaultFiles = require('./files.cjs')
+const defaultFiles = require('../files/files.cjs')
 
 const MAX_CHECKPOINTS = 8
 const MAX_CHECKPOINT_BYTES = 2 * 1024 * 1024

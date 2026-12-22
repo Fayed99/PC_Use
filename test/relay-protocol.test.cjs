@@ -1,5 +1,5 @@
 const {test}=require('node:test'),a=require('node:assert/strict'),crypto=require('node:crypto')
-const {parseRequest,parseResponse,allowedRoute,MAX_FRAME}=require('../relay-protocol.cjs')
+const {parseRequest,parseResponse,allowedRoute,MAX_FRAME}=require('../src/connectivity/relay-protocol.cjs')
 
 const ID=crypto.randomUUID()
 const HOOK_ID=crypto.randomUUID()

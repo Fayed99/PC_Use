@@ -1,6 +1,6 @@
 const {test}=require('node:test')
 const a=require('node:assert/strict')
-const {Control}=require('../control.cjs')
+const {Control}=require('../src/core/control.cjs')
 function setup(){
  const c=new Control()
  c.data.folders.push({id:'w',name:'Fixture'})

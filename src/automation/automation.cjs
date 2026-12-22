@@ -1,5 +1,5 @@
 'use strict'
-const {redact}=require('./credential-guard.cjs')
+const {redact}=require('../core/credential-guard.cjs')
 const crypto = require('node:crypto')
 
 const EVENTS = new Set(['file_created', 'file_updated', 'file_moved'])

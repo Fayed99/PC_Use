@@ -1,7 +1,7 @@
 'use strict'
 const fs=require('node:fs')
 const {randomBytes}=require('node:crypto')
-const {parseBundle}=require('./relay-link.cjs')
+const {parseBundle}=require('./src/connectivity/relay-link.cjs')
 function init(origin,file){
  const config=parseBundle({origin,token:randomBytes(32).toString('base64url')})
  fs.writeFileSync(file,JSON.stringify(config)+'\n',{flag:'wx',mode:0o600})
@@ -21,7 +21,7 @@ if(require.main===module){
   }else if(cmd==='serve'){
    const port=Number(value??8787)
    if(!Number.isInteger(port)||port<1||port>65535)throw Error()
-   const server=require('./relay-server.cjs').createRelay(load(arg))
+   const server=require('./src/connectivity/relay-server.cjs').createRelay(load(arg))
    server.on('error',()=>{console.error('Relay listener unavailable.');process.exitCode=1})
    server.listen(port,'127.0.0.1',()=>console.log('PC Use relay listening on 127.0.0.1:'+port))
   }else throw Error()

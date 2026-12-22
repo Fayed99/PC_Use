@@ -1,6 +1,6 @@
 const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path')
-const {workspace}=require('../files.cjs')
-const {Tasks,output}=require('../tasks.cjs')
+const {workspace}=require('../src/files/files.cjs')
+const {Tasks,output}=require('../src/execution/tasks.cjs')
 
 test('Tasks redacts sensitive command and display labels in start/list/read/output and does not retain plaintext command, while preserving execution and stdout/stderr',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fp-task-priv-'))

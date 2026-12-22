@@ -1,5 +1,5 @@
 const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path')
-const {helper,workspace}=require('../files.cjs')
+const {helper,workspace}=require('../src/files/files.cjs')
 
 function crc32(buf){
  let c=0xffffffff

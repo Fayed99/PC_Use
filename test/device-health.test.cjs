@@ -3,7 +3,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const os = require('node:os')
-const { health, parsePolicy } = require('../device-health.cjs')
+const { health, parsePolicy } = require('../src/connectivity/device-health.cjs')
 
 const EXPECTED_HEALTH_KEYS = [
   'arch',

@@ -1,5 +1,5 @@
 const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto')
-const {Control}=require('../control.cjs'),{createService,start}=require('../server.cjs')
+const {Control}=require('../src/core/control.cjs'),{createService,start}=require('../src/connectivity/server.cjs')
 const {Client}=require('@modelcontextprotocol/sdk/client/index.js')
 const {StreamableHTTPClientTransport}=require('@modelcontextprotocol/sdk/client/streamableHttp.js')
 const live=process.env.FOLDERPORT_LIVE==='1'
@@ -252,7 +252,7 @@ if(!live)test('emergency stop retires credentials and pending pairings while pre
  c.pause(true)
  c.pause(false)
  a.equal(await ping(desktop),200)
- require('../emergency.cjs').stopSharing(c,{stop(){}},{isDestroyed:()=>true},s)
+ require('../src/core/emergency.cjs').stopSharing(c,{stop(){}},{isDestroyed:()=>true},s)
  a.equal(c.paused,true)
  a.equal(c.data.clients.length,1)
  a.equal(c.data.log[0].outcome,'Emergency stop')

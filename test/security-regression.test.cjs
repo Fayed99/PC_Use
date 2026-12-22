@@ -6,8 +6,8 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const { Control } = require('../control.cjs')
-const { auditReport } = require('../audit-export.cjs')
+const { Control } = require('../src/core/control.cjs')
+const { auditReport } = require('../src/core/audit-export.cjs')
 
 test('cross-phase isolation: two connections, trust scoping, revoke/pause with pending and uncollected outputs, and clean auditReport', async t => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'pcuse-secreg-'))

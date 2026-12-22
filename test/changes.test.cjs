@@ -1,5 +1,5 @@
 const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path')
-const {helper,workspace}=require('../files.cjs')
+const {helper,workspace}=require('../src/files/files.cjs')
 
 test('snapshot returns workspace-relative entries with high-precision mtime, tracks changes, and supports preview',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fp-snap-'))

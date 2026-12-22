@@ -6,7 +6,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const { readIntegrationFile, _internal } = require('../integration-file.cjs')
+const { readIntegrationFile, _internal } = require('../src/integrations/integration-file.cjs')
 
 test('reads valid local regular .json file up to 256 KiB as UTF-8 string', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pcuse-ifile-'))

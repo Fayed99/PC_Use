@@ -27,7 +27,7 @@ for(const [platform,location] of Object.entries(platforms)){
  const archive=path.join(dir,'app.asar')
  assert.equal(JSON.parse(asar.extractFile(archive,'package.json')).version,pkg.version,platform+' version mismatch')
  for(const source of sources){
-  assert.ok(asar.extractFile(archive,source).equals(fs.readFileSync(source)),platform+' differs: '+source)
+  assert.ok(asar.extractFile(archive,path.normalize(source)).equals(fs.readFileSync(source)),platform+' differs: '+source)
  }
  console.log(platform+' sources and native helper match')
 }

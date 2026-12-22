@@ -1,6 +1,6 @@
 {
   "name": "pc-use",
-  "version": "0.5.47",
+  "version": "0.5.48",
   "private": true,
   "description": "Control AI access to local files",
   "author": "PC Use",
@@ -64,6 +64,8 @@
         "src/desktop/browser.cjs",
         "src/desktop/desktop.cjs",
         "src/desktop/input.cjs",
+        "src/desktop/launch.cjs",
+        "src/desktop/linux-session.cjs",
         "src/desktop/system.cjs",
         "src/desktop/tab-bridge.cjs",
         "src/execution/developer.cjs",

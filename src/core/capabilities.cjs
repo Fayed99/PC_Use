@@ -506,11 +506,16 @@ async function probeAll(deps = {}) {
       ['input']
     )
   } else if (session === 'headless') {
+    // Only the dedicated launcher can recover a desktop from the user manager.
+    let recovered
+    if (deps.linuxSession || !deps.env) {
+      try { recovered = await (deps.linuxSession || require('../desktop/linux-session.cjs').linuxSession)(env) } catch {}
+    }
     inputCap = makeEntry(
       'input',
       'System-wide input & windows',
-      'unavailable',
-      'No graphical display session (X11 or Wayland) was detected.',
+      recovered ? 'limited' : 'unavailable',
+      recovered ? 'A local desktop is available for app and URL launches only.' : 'No graphical display session (X11 or Wayland) was detected.',
       ['input']
     )
   } else {

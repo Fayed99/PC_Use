@@ -185,7 +185,7 @@ test('launch only allows fixed app aliases and falls through missing candidates'
     return { pid: 4321 }
   }
 
-  const res = await input({ action: 'launch', app: 'browser' }, { platform: 'linux', env: X11_ENV, spawnApp })
+  const res = await input({ action: 'launch', app: 'browser' }, { platform: 'linux', env: X11_ENV, session:async()=>X11_ENV, spawnApp })
   a.deepEqual(res, { ok: true, action: 'launch', app: 'browser', binary: 'chromium' })
   a.deepEqual(attempted, ['firefox', 'chromium'])
 
@@ -196,7 +196,7 @@ test('launch only allows fixed app aliases and falls through missing candidates'
       {
         platform: 'linux',
         env: X11_ENV,
-        spawnApp: async () => {
+        session:async()=>X11_ENV, spawnApp: async () => {
           throw Object.assign(Error('ENOENT'), { code: 'ENOENT' })
         },
       }
@@ -243,7 +243,7 @@ test('pre-aborted signal rejects immediately before invoking any helper or launc
   await a.rejects(
     input(
       { action: 'launch', app: 'browser' },
-      { platform: 'linux', env: X11_ENV, spawnApp: async () => { spawned = true }, signal: ac.signal }
+      { platform: 'linux', env: X11_ENV, session:async()=>X11_ENV, spawnApp: async () => { spawned = true }, signal: ac.signal }
     ),
     /aborted/i
   )
@@ -333,7 +333,7 @@ test('abort stops multi-step X11, Wayland, and launch actions and forwards signa
         platform: 'linux',
         env: X11_ENV,
         signal: ac4.signal,
-        spawnApp: async (bin, opts) => {
+        session:async()=>X11_ENV, spawnApp: async (bin, opts) => {
           launchAttempts.push({ bin, signal: opts?.signal })
           ac4.abort()
           throw Object.assign(Error('ENOENT'), { code: 'ENOENT' })

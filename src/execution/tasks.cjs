@@ -63,6 +63,19 @@ class Tasks{
   }
   return output(t,a.cursor)
  }
+ completedLaunch(r,output){
+  // Keep a readable receipt, never a cancellable handle to the user's GUI.
+  if(this.items.size>=32){
+   const old=[...this.items.values()].find(t=>t.status!=='running')
+   this.items.delete(old.session)
+  }
+  const t={session:randomUUID(),id:r.id,channel:r.channel,workspace:r.w.id,
+   client:redact(r.client),folder:redact(r.workspace),command:r.inputDetail,
+   status:'exited',exitCode:0,started:Date.now(),ended:Date.now(),
+   output,cursor:output.length,child:{pid:null}}
+  this.items.set(t.session,t)
+  return summary(t)
+ }
  async start(r){
   const {cwd='.',command,shell=windows?'cmd':'sh',env={},timeoutMs=3600000,sandbox=false}=r.args
   const resolved=await helper(r.w,{op:'resolve_cwd',path:cwd})

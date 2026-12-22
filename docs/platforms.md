@@ -70,3 +70,19 @@ This document records the honest platform support, runtime limitations, and CI c
    - There is no native PC Use app for iOS or Android. Mobile AI apps can connect as remote MCP clients only when a desktop PC Use host is running and exposed over HTTPS (Quick Tunnel or owner-managed permanent HTTPS origin).
 5. **No live remote access or publishing in routine CI**:
    - `checks.yml` runs with `permissions: contents: read`, skips Electron binary downloads (`npm ci --ignore-scripts`), never downloads `cloudflared`, never starts a public tunnel (`test:web`), and never publishes artifacts or releases.
+
+## Linux desktop launches
+
+Use the MCP `input` tool with your workspace ID and `action: "launch"`. For example, to open a web page in the desktop browser, send
+
+```json
+{"workspace":"<workspace ID>","action":"launch","app":"browser","url":"https://example.org/"}
+```
+
+- Use `firefox` to request Firefox specifically. Only `browser` and `firefox` accept HTTP or HTTPS URLs without embedded credentials. The browser can use your signed-in profile. Keep sensitive URLs out of requests.
+- Use `files`, `editor` or `media` for a supported installed app. The launcher also accepts `terminal`, `calculator` and `settings`. It takes no arbitrary command-line options or file paths.
+- **Permissions** — Launching requires system-wide **Mouse, keyboard and apps** access and a native command environment. Use **Ask every time**. Selected running apps cannot launch new applications. A launch can outlive the request and remain open after sharing stops.
+- **Terminal shortcuts** — Standalone commands such as `firefox`, `thunar`, `code`, `mpv` and `xdg-open 'https://example.org/'` also require their original command or terminal permission. A terminal launch returns a completed receipt. Custom environments, compound shell scripts, interactive shell input, workflows and sandboxed commands do not get automatic desktop access.
+- **Troubleshooting** — Sign in to one local graphical desktop as the user running PC Use. The launcher verifies the session with logind where available and checks the display sockets. Without logind, start PC Use from the desktop so it inherits the session. For web links it tries xdg-open, GIO and installed browsers. Check Activity for the request outcome and the app log for `[desktop launch]` messages. A successful dispatch does not guarantee that an application rendered a window.
+
+Local verification on Arch-based Omarchy covered Firefox, Thunar, VS Code and mpv on X11 (Xvfb) and Wayland (Sway), plus mpv on Hyprland. GNOME, KDE Plasma, Xfce and Cinnamon session environments are simulated in unit tests.

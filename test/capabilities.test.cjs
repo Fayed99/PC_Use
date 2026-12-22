@@ -291,3 +291,11 @@ test('selected app compatibility does not depend on global mouse tools',async()=
  a.equal(report.selectedApps.status,'limited')
  a.match(report.selectedApps.detail,/AT-SPI/)
 })
+
+test('a recovered graphical session enables only the launcher in a headless process',async()=>{
+ const caps=byId(await detectCapabilities({platform:'linux',env:{},...makeFs(['/usr/bin/firefox']),
+  linuxSession:async()=>({DISPLAY:':2'})}))
+ a.equal(caps.input.status,'limited')
+ a.match(caps.input.detail,/launches only/)
+ a.equal(caps.desktop.status,'unavailable')
+})

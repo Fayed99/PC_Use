@@ -167,6 +167,10 @@ Choose **Connections → Edit access → Command environment**. Restricted mode 
 
 The agent can inspect accessible controls, press buttons and replace text in supported fields. It cannot send raw desktop clicks or shortcuts in this mode. An app can still open other apps or change files. Keep shell, terminal, clipboard and screen permissions off if the assistant only needs one app. [Platform requirements and limitations](docs/feature-preview.md#selected-running-apps).
 
+### 🐧 Open an app on your Linux desktop
+
+Ask your agent to use `input` with `action: "launch"` and `app: "firefox"`, or choose `app: "browser"` with an HTTP or HTTPS `url` for the default browser. This opens a real desktop application that can stay open after the command ends. It requires system-wide desktop access and a native command environment. Keep **Ask every time** enabled and review the destination. [Supported apps, terminal shortcuts and troubleshooting](docs/platforms.md#linux-desktop-launches)
+
 ### ⚙️ Make PC Use fit your screen
 
 Open **Settings** to choose your startup page, text size, spacing, hints and motion preferences. File size limits and update checks live there too. The sidebar switches to icons in narrow windows. Hover over an icon for its label. Use **Back** and **Forward** to revisit sections without losing your access draft. Hover over either button to see where it leads. [Desktop preview](docs/settings.png) · [Dropdown preview](docs/dropdown.png) · [Compact preview](docs/settings-compact.png)

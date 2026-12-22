@@ -6,6 +6,7 @@ const {createTwoFilesPatch}=require('diff')
 const {normalizeSandbox,validateInvocation}=require('../execution/sandbox-policy.cjs')
 const {Tasks}=require('../execution/tasks.cjs')
 const {normalizeApps,authorizeInput}=require('../desktop/app-access.cjs')
+const {desktopCommand}=require('../desktop/launch.cjs')
 const {auditInput}=require('../desktop/input.cjs')
 const terminalOps=['terminal_start','terminal_input','terminal_read','terminal_list','terminal_cancel']
 const scopeOf=r=>({id:r.id,channel:r.channel,workspace:r.args.workspace})
@@ -377,7 +378,22 @@ class Control{
   r.policy=normalizeSandbox(client.sandbox)
   validateInvocation(r.policy,r.args,w)
  }
- if(r.op==='input')authorizeInput(client,r)
+ if(r.op==='input'){
+  authorizeInput(client,r)
+  if(r.args.action==='launch'&&normalizeSandbox(client.sandbox).mode!=='native')throw Error('Desktop launch unavailable under a command sandbox.')
+ }
+ // A shell shortcut never substitutes a command grant for desktop access.
+ if(['terminal_start','execute_command'].includes(r.op)&&!r.scheduled&&!r.workflow&&!r.plugin&&r.policy.mode==='native'){
+  const launch=desktopCommand(r.args)
+  if(launch){
+   const access=permission('input')
+   if(!['ask','allow'].includes(access))throw Error('Desktop launch permission denied.')
+   authorizeInput(client,{args:launch})
+   permissions.push(access)
+   r.launch={...launch,workspace:w.id}
+   r.inputDetail=auditInput('input',launch)
+  }
+ }
  r.w=w
  if(r.op==="browser"&&r.args.target!=="shared"&&(["upload","download"].includes(r.args.action)||r.args.data!==undefined||r.args.filename!==undefined))throw Error("File transfers require a shared tab.")
  if(r.op==='browser'&&r.args.target==='shared'){
@@ -511,6 +527,17 @@ class Control{
   this.browserOwners.set(owner,{id:r.id,channel:r.channel})
   return this.browser.run(owner,r.args)
  }
+ async launchDesktop(r){
+  await helper(r.w,{op:'resolve_cwd',path:r.args.cwd||'.'})
+  this.expire()
+  if(r.cancelled||this.paused||r.abort.signal.aborted||Date.now()>=r.expires)throw Error('Desktop request cancelled.')
+  if(this.check(r)&&!r.approved)throw Error('Approval required.')
+  const result=await this.desktopInput({...r,args:r.launch})
+  if(r.cancelled||r.abort.signal.aborted)throw Error('Desktop request cancelled.')
+  const stdout='Dispatched '+result.binary+' to the desktop.\n'
+  if(r.op==='terminal_start')return this.tasks.completedLaunch(r,stdout)
+  return {exitCode:0,stdout,stderr:'',timedOut:false,truncated:false,cwd:r.args.cwd||'.'}
+ }
  async run(r){
  const mutation=['input','compress_zip','extract_zip','upload_binary','bulk_files',...changes,'create','copy_file','move_file','rename_file','execute_command'].includes(r.op)
  const execute=async()=>{
@@ -522,8 +549,9 @@ class Control{
   this.log(r,'Started')
   if(r.cancelled||this.paused)throw Error('Sharing paused before input')
  }
- if(['input','terminal_start'].includes(r.op))r.abort=new AbortController()
- const out=['find_files','semantic_search'].includes(r.op)?await require('../files/search.cjs').search(r,this.limits(),this.searchCache,()=>{
+ if(r.launch||['input','terminal_start'].includes(r.op))r.abort=new AbortController()
+ const out=r.launch?await this.launchDesktop(r)
+  :['find_files','semantic_search'].includes(r.op)?await require('../files/search.cjs').search(r,this.limits(),this.searchCache,()=>{
     if(this.check(r)&&!r.approved)throw Error('Search requires approval.')
    })
   :r.op==='snapshot'?await this.snapshot(r)
@@ -601,6 +629,6 @@ class Control{
  if(!entry||entry.id!==id||entry.channel!==channel)throw Error('Unknown or expired request')
  this.done.delete(key);return entry.result
  }
- pending(){return [...this.queue].map(([key,r])=>({key,...(r.op==='workflow_create'&&r.channel?.startsWith('desktop:')?{desktopDraft:true}:{}),client:r.client,plugin:r.plugin,inputTarget:r.inputTarget?.name,workspace:r.workspace,destWorkspace:r.destWorkspace,op:r.op,environment:r.policy,path:r.args.path||r.args.cwd||'.',destination:r.args.destination,newName:r.args.newName,command:r.args.command,details:r.details||r.upload||(['input','schedule','workflow_create','desktop','bulk_files','terminal_start','terminal_input','browser'].includes(r.op)?r.args:undefined),cwd:r.args.cwd,query:r.args.query,content:r.args.content,folder:r.args.folder,forOperation:r.args.forOperation,diff:r.diff,expires:r.expires}))}
+ pending(){return [...this.queue].map(([key,r])=>({key,...(r.op==='workflow_create'&&r.channel?.startsWith('desktop:')?{desktopDraft:true}:{}),client:r.client,plugin:r.plugin,inputTarget:r.inputTarget?.name,desktopLaunch:r.launch?.app,workspace:r.workspace,destWorkspace:r.destWorkspace,op:r.op,environment:r.policy,path:r.args.path||r.args.cwd||'.',destination:r.args.destination,newName:r.args.newName,command:r.args.command,details:r.details||r.upload||(['input','schedule','workflow_create','desktop','bulk_files','terminal_start','terminal_input','browser'].includes(r.op)?r.args:undefined),cwd:r.args.cwd,query:r.args.query,content:r.args.content,folder:r.args.folder,forOperation:r.args.forOperation,diff:r.diff,expires:r.expires}))}
 }
 module.exports={Control,operations,defaultLimits}

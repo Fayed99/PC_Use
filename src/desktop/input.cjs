@@ -1,6 +1,6 @@
 'use strict'
 
-const { execFile, spawn } = require('node:child_process')
+const { execFile } = require('node:child_process')
 
 const ACTIONS = new Set([
   'move',
@@ -22,7 +22,7 @@ const MAX_KEYS = 6
 const MAX_WINDOWS = 50
 const CMD_TIMEOUT_MS = 5000
 const CMD_MAX_BUFFER = 256 * 1024
-const LAUNCH_TIMEOUT_MS = 2000
+const {webURL,launchEnv,detached}=require('./launch.cjs')
 
 const BUTTON_X11 = { left: '1', middle: '2', right: '3' }
 const BUTTON_YDOTOOL = { left: '0xC0', middle: '0xC2', right: '0xC1' }
@@ -57,6 +57,8 @@ const KEY_MAP = {
 }
 
 const APP_ALIASES = Object.freeze({
+  ...Object.fromEntries(['firefox','thunar','nautilus','dolphin','code','gedit','kate','mousepad','mpv','vlc'].map(name=>[name,Object.freeze([name])])),
+  media: Object.freeze(['vlc','mpv','totem','celluloid','haruna','parole']),
   browser: Object.freeze(['firefox', 'chromium', 'google-chrome', 'brave']),
   terminal: Object.freeze(['x-terminal-emulator', 'gnome-terminal', 'konsole', 'alacritty', 'kitty', 'foot', 'xterm']),
   files: Object.freeze(['nautilus', 'dolphin', 'thunar', 'nemo', 'pcmanfm']),
@@ -215,46 +217,6 @@ function defaultRunFile(file, args, options = {}) {
       )
     } catch (err) {
       reject(err)
-    }
-  })
-}
-
-function defaultSpawnDetached(binary, options = {}) {
-  return new Promise((resolve, reject) => {
-    const signal = options.signal
-    if (signal && signal.aborted) {
-      return reject(makeAbortError())
-    }
-    let settled = false
-    let child = null
-    const onAbort = () => {
-      try { if (child && child.pid) child.kill('SIGKILL') } catch {}
-      finish(makeAbortError())
-    }
-    const finish = (err, res) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      if (signal) signal.removeEventListener('abort', onAbort)
-      if (err) reject(err)
-      else resolve(res)
-    }
-    if (signal) signal.addEventListener('abort', onAbort, { once: true })
-    const timer = setTimeout(() => finish(Error(`Timed out launching ${binary}.`)), LAUNCH_TIMEOUT_MS)
-    try {
-      child = spawn(binary, [], {
-        detached: true,
-        stdio: 'ignore',
-        shell: false,
-        windowsHide: true,
-      })
-      child.once('error', err => finish(err))
-      child.once('spawn', () => {
-        child.unref()
-        finish(null, { pid: child.pid })
-      })
-    } catch (err) {
-      finish(err)
     }
   })
 }
@@ -563,22 +525,38 @@ async function handleWayland(args, run, env, signal) {
 
 async function handleLaunch(args, deps = {}) {
   const alias = validateAppAlias(args.app)
-  const candidates = APP_ALIASES[alias]
-  const spawnApp = deps.spawnApp || defaultSpawnDetached
+  const url = args.url === undefined ? undefined : webURL(args.url)
+  if (url && !['browser','firefox'].includes(alias)) throw Error('Only browser and firefox accept a URL.')
+  const candidates = url && alias==='browser' ? ['xdg-open','gio',...APP_ALIASES.browser] : APP_ALIASES[alias]
   const signal = deps.signal
-
+  const warn = deps.warn || console.warn
+  const host = deps.env || process.env
+  let session
+  try {
+    const detect = deps.session || require('./linux-session.cjs').linuxSession
+    session = await detect(host)
+  } catch {
+    warn('[desktop launch] '+alias+': no verified local graphical session')
+    throw Error('No verified active Linux desktop. Sign in locally and check the X11 or Wayland session.')
+  }
+  const env = launchEnv(host,session)
   for (const binary of candidates) {
     throwIfAborted(signal)
+    const argv = url ? (binary==='gio'?['open',url]:[url]) : binary==='mpv'?['--idle=yes','--force-window=yes']:[]
     try {
-      await spawnApp(binary, signal ? { signal } : {})
-      return { ok: true, action: 'launch', app: alias, binary }
+      await (deps.spawnApp || detached)(binary,{signal,env,args:argv})
+      return { ok:true, action:'launch', app:alias, binary }
     } catch (err) {
-      if (isAbortError(err, signal)) throw makeAbortError()
-      if (err && err.code === 'ENOENT') continue
-      throw Error(`Failed to launch "${alias}" (${binary}): ${err.message}`)
+      if (isAbortError(err,signal)) throw makeAbortError()
+      if (err.code==='ENOENT') continue
+      const reason = err.code==='EXIT'&&Number.isInteger(err.exitCode)?'exit '+err.exitCode:err.code==='EACCES'?'permission denied':'startup failed'
+      warn('[desktop launch] '+binary+' ('+(env.WAYLAND_DISPLAY?'Wayland':'X11')+'): '+reason)
+      if (binary==='xdg-open'||binary==='gio') continue
+      throw Error('Failed to launch '+binary+': '+reason+'. Check the desktop session and application installation.')
     }
   }
-  throw Error(`No installed application found for alias "${alias}".`)
+  warn('[desktop launch] '+alias+': no available handler')
+  throw Error('No installed application found for alias "'+alias+'".')
 }
 
 async function input(args = {}, deps = {}) {
@@ -589,11 +567,9 @@ async function input(args = {}, deps = {}) {
     throw Error(`Unsupported input action: ${String(args.action)}`)
   }
 
-  const session = getSession(deps)
   throwIfAborted(deps.signal)
-  if (args.action === 'launch') {
-    return handleLaunch(args, deps)
-  }
+  if (args.action === 'launch' && (deps.platform || process.platform)==='linux') return handleLaunch(args,deps)
+  const session = getSession(deps)
 
   const run = deps.runFile || defaultRunFile
   const env = deps.env || process.env
@@ -644,7 +620,7 @@ function auditInput(op, args) {
       }
       case 'windows': return 'List windows'
       case 'focus': case 'close': return title(action) + ' window'
-      case 'launch': return 'Launch ' + validateAppAlias(args.app)
+      case 'launch': return 'Launch ' + validateAppAlias(args.app) + (args.url ? ' · web URL hidden' : '')
     }
   } catch {
     return title(action) + ' · invalid parameters'

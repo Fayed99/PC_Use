@@ -24,6 +24,7 @@ test('one-click public setup, discovery, OAuth, scoped read, stop and local cont
  await page.setViewportSize({width:860,height:660})
  const click=act=>page.locator(`[data-act="${act}"]`).first().click()
  await page.locator('aside [data-id=clients]').click()
+ await page.locator('.connection-summary').first().click()
  await click('local')
  const local=await page.locator('#address').textContent()
  const token=await page.locator('#credential').textContent()

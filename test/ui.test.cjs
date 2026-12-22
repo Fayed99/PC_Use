@@ -115,6 +115,67 @@ test('quickRead enables Read only in one click from Connections',async()=>{
  a.equal(document.querySelector('[data-act="pair"]').textContent,'Get pairing code')
 })
 
+test('connections start collapsed with overview and remember open/closed state when toggled',async()=>{
+ const {window}=parseHTML(fs.readFileSync('ui/index.html','utf8')),document=window.document
+ const folders=[
+  {id:'f1',name:'Downloads',root:'/home/user/Downloads',available:true},
+  {id:'f2',name:'Music',root:'/home/user/Music',available:true},
+ ]
+ const state={
+  folders,
+  clients:[{
+   id:'c1',
+   name:'My assistant',
+   whole:false,
+   rules:{
+    f1:{browse:'allow',read:'allow',write:'allow',modify:'allow',copy_file:'ask',move_file:'ask',rename_file:'ask',delete:'ask'},
+    f2:{browse:'allow',read:'ask'},
+   },
+  }],
+  paused:true,log:[],pending:[],local:'http://127.0.0.1:47663',volumes:[],
+ }
+ let notifyChange
+ const api={async invoke(){return structuredClone(state)},onChange(fn){notifyChange=fn}}
+ const dialog=document.querySelector('dialog')
+ dialog.showModal=function(){this.open=true}
+ dialog.close=function(){this.open=false}
+ const tick=()=>new Promise(r=>setImmediate(r))
+ vm.runInContext(fs.readFileSync('ui/app.js','utf8'),vm.createContext({document,window,api,setTimeout,clearTimeout,structuredClone,console,navigator:{},Intl,URL}))
+ await tick()
+ document.querySelector('aside [data-id=clients]').click()
+ await tick()
+
+ const details=document.querySelector('details.connection[data-connection-id="c1"]')
+ a.ok(details,'connection renders as collapsible details element')
+ a.equal(details.hasAttribute('open'),false,'starts collapsed by default')
+ const summaryText=details.querySelector('summary.connection-summary').textContent
+ a.match(summaryText,/My assistant/)
+ a.match(summaryText,/2 folders \(Downloads, Music\)/)
+ a.match(summaryText,/5 allowed, 5 ask/)
+ a.match(summaryText,/Selected folders/)
+ a.equal(details.querySelector('summary h1, summary h2, summary h3'),null,'no headings inside summary')
+ a.equal(details.querySelector('summary button'),null,'no nested buttons inside summary')
+ const disclosures=[...details.querySelectorAll('.connection-rules details.rule-disclosure summary')].map(s=>s.textContent)
+ a.ok(disclosures.includes('4 tools'),'folder allow/ask lists with >3 tools are compacted into disclosures')
+
+ // Simulate expanding and verify state persists across background sync
+ details.open=true
+ details.setAttribute('open','')
+ details.dispatchEvent(new window.Event('toggle'))
+ notifyChange()
+ await tick()
+ a.equal(document.querySelector('details.connection[data-connection-id="c1"]').hasAttribute('open'),true,'stays open after background re-render')
+
+ // Simulate collapsing again and verify state persists
+ const reopened=document.querySelector('details.connection[data-connection-id="c1"]')
+ reopened.open=false
+ reopened.removeAttribute('open')
+ reopened.dispatchEvent(new window.Event('toggle'))
+ notifyChange()
+ await tick()
+ a.equal(document.querySelector('details.connection[data-connection-id="c1"]').hasAttribute('open'),false,'stays collapsed after second toggle')
+})
+
 test('System compatibility report is collapsible, escaped, and refreshes via refreshCapabilities',async()=>{
  const {window}=parseHTML(fs.readFileSync('ui/index.html','utf8')),document=window.document
  const caps=[

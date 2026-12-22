@@ -286,6 +286,7 @@ test('redesigned screens fit compact windows and overview shortcuts support keyb
  await click('header [data-act=pause]')
  await page.locator('[data-flow-act=reviewWorkflow]:disabled').waitFor()
  await click('aside [data-id=clients]')
+ await click('.connection-summary')
  await click('[data-act=trust]')
  await click('[data-act=startTrust]')
  a.match(await page.locator('dialog .problem').textContent(),/Choose at least one tool/)
@@ -332,6 +333,7 @@ test('guided setup keeps temporary and permanent links separate and exports only
  const click=selector=>page.locator(selector).click()
  const fromMain=()=>page.evaluate(()=>window.api.invoke('state'))
  await click('aside [data-id=clients]')
+ await click('.connection-summary')
  const actions=page.locator('.connection-footer .buttons').first()
  a.deepEqual(await actions.locator('button').allTextContents(),['Permanent setup','Temporary setup','Local setup'])
  a.equal(await actions.locator('button.primary').textContent(),'Permanent setup')
@@ -486,6 +488,7 @@ test('switching to Selected folders withdraws volume access before save for an a
  page.setDefaultTimeout(7000)
  const click=act=>page.locator(`[data-act="${act}"]`).first().click()
  await page.locator('aside [data-id=clients]').click()
+ await page.locator('.connection-summary').first().click()
  await click('edit')
  await page.locator('[data-act=whole][aria-pressed=true]').waitFor()
  const {local,token}=await page.evaluate(async()=>{

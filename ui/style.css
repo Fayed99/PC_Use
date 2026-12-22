@@ -110,12 +110,31 @@ header p{font-size:.875rem;margin-top:5px;max-width:65ch}
 .route>svg{color:var(--accent);margin-top:3px}
 .route p{font-size:.8125rem;margin:1px 0 0}
 .route .tag{margin-inline-start:auto}
-.connection-rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;margin-block:12px}
+.connection-card{padding:0;overflow:clip}
+.connection-summary{list-style:none;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 14px;padding:var(--row) var(--pad);cursor:pointer;user-select:none}
+.connection-summary::-webkit-details-marker{display:none}
+.connection-summary:hover{background:#ffffff06}
+.connection-overview{display:flex;align-items:center;gap:10px;min-inline-size:0;flex:1 1 240px}
+.connection-chevron{display:inline-grid;place-items:center;color:var(--muted);flex:none;width:18px;height:18px;rotate:0deg}
+.connection[open]>.connection-summary .connection-chevron{rotate:90deg;color:var(--ink)}
+.connection-meta{display:grid;gap:2px;min-inline-size:0}
+.connection-name{font-size:1rem;font-weight:650;color:var(--ink);line-height:1.25}
+.connection-badges{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-inline-start:auto}
+.connection-body{padding:0 var(--pad) var(--row);border-top:1px solid var(--line)}
+.connection::details-content{interpolate-size:allow-keywords;overflow:clip;contain:layout}
+.connection:not([open])::details-content{block-size:0}
+@media(prefers-reduced-motion:no-preference){
+ .connection::details-content{transition:block-size,content-visibility,display;transition-duration:.22s;transition-timing-function:ease-in-out;transition-behavior:allow-discrete}
+ .connection-chevron{transition:rotate .18s ease}
+}
+.connection-rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));align-items:start;gap:10px;margin-block:12px}
+.rule-disclosure summary{width:fit-content;cursor:pointer;color:var(--ink);font-weight:500}
+.rule-disclosure-list{margin-top:4px;color:var(--muted);line-height:1.45}
 .connection-footer{border-top:1px solid var(--line);padding-top:12px}
+.connection-secondary-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:10px}
 .connection-footer>.danger{margin-top:6px}
 .summary{margin:8px 0;padding:11px 12px;background:var(--tint);border-radius:8px}
 .connection-rules .summary{margin:0}
-.connection>.bar{padding:0}
 dl{display:grid;grid-template-columns:105px minmax(0,1fr);margin-top:8px;gap:4px;font-size:12.5px}
 dt{font-weight:650}
 .event-result{margin-left:auto;text-align:right}

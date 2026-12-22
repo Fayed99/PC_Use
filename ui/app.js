@@ -414,7 +414,9 @@ function summary(client,compact=false){
  const describe=value=>{
   const names=ops(value)
   const text=names.join(', ')||'None'
-  return compact&&value==='off'&&names.length>3?`<details><summary>${names.length} tools off</summary>${text}</details>`:text
+  if(!compact||names.length<=3)return text
+  const label=value==='off'?`${names.length} tools off`:`${names.length} tools`
+  return `<details class="rule-disclosure"><summary>${label}</summary><div class="rule-disclosure-list">${text}</div></details>`
  }
  const prevInput=pendingInput&&(r.input==='allow'||r.input==='ask')
   ?`<dt class="ask">Paused for review</dt><dd>${esc(actions.input[1])} (previous: ${r.input==='allow'?'Allowed':'Ask every time'} — currently off)</dd>`
@@ -652,11 +654,48 @@ function pluginCatalogSection(){
   </div>
  </details>`
 }
+const openConnections=new Set()
+function connectionOverview(c){
+ const entries=Object.entries(c.rules||{})
+ const folderCount=c.whole?(c.volumes?.length||state.volumes?.length||1):entries.length
+ const folderNames=c.whole?[]:entries.map(([id])=>state.folders.find(x=>x.id===id)?.name).filter(Boolean)
+ const pendingInput=c.inputReview===true
+ let allowCount=0,askCount=0
+ for(const [,r] of entries){
+  if(!r||typeof r!=='object')continue
+  for(const k of keys){
+   if(pendingInput&&k==='input')continue
+   if(r[k]==='allow')allowCount++
+   else if(r[k]==='ask')askCount++
+  }
+ }
+ const parts=[]
+ if(!hasAccess(c))parts.push('No file access')
+ else if(c.whole)parts.push('Whole computer')
+ else if(folderNames.length&&folderNames.length<=3)parts.push(`${folderCount} ${folderCount===1?'folder':'folders'} (${folderNames.join(', ')})`)
+ else parts.push(`${folderCount} ${folderCount===1?'folder':'folders'}`)
+ if(allowCount||askCount){
+  const counts=[]
+  if(allowCount)counts.push(`${allowCount} allowed`)
+  if(askCount)counts.push(`${askCount} ask`)
+  parts.push(counts.join(', '))
+ }
+ parts.push(c.last?'Last request '+stamp(c.last):'No requests yet')
+ return parts.join(' · ')
+}
 function clients(){
+  const ids=new Set(state.clients.map(c=>c.id))
+  for(const id of [...openConnections])if(!ids.has(id))openConnections.delete(id)
   return `<div class="bar space"><h2>Saved connections <span class="tag">${state.clients.length}</span></h2>${add()}</div>${webStatus()}`+
   (state.clients.length?state.clients.map(c=>{
    const activePlugins=Array.isArray(state.pluginGrants?.[c.id])?state.pluginGrants[c.id].length:0
-   return `<section class="panel pad connection"><div class="bar"><div class="item-title"><span class="item-icon">${icon('plug')}</span><div><h2>${esc(c.name)}</h2><small>${c.last?'Last request '+stamp(c.last):'No authenticated requests yet'}</small></div></div><div class="buttons"><span class="tag ${hasAccess(c)&&c.whole?'ask':''}">${!hasAccess(c)?'No file access':c.whole?'Whole computer':'Selected folders'}</span>${button('edit','Edit access','sliders-horizontal','small',c.id)}</div></div>${inputReviewWarning(c)}<div class="connection-rules">${summary(c,true)||'<p>No folders assigned</p>'}</div>${trustPanel(c)}<div class="connection-footer">${options(c)}${button('plugins',activePlugins?`Plugins (${activePlugins})`:'Plugins','plug','small',c.id)}${state.skillCatalog?.length?button('skills','Skills ('+(state.skillGrants?.[c.id]?.length||0)+')','list-checks','small',c.id):''}${button('duration',c.expiresAt?'Expires '+stamp(c.expiresAt):'Set time limit','clock-3','small',c.id)}${button('revoke','Revoke','unplug','danger text small',c.id)}</div></section>`
+   const isOpen=c.inputReview===true||openConnections.has(c.id)
+   const scopeTag=`<span class="tag ${hasAccess(c)&&c.whole?'ask':''}">${!hasAccess(c)?'No file access':c.whole?'Whole computer':'Selected folders'}</span>`
+   const trustTag=state.trust?.[c.id]?`<span class="tag allow">Trusted</span>`:''
+   const reviewTag=c.inputReview===true?`<span class="tag ask">Input review</span>`:''
+   const sandboxTag=c.sandbox?.mode&&c.sandbox.mode!=='native'?`<span class="tag">${esc(c.sandbox.mode[0].toUpperCase()+c.sandbox.mode.slice(1))}</span>`:''
+   const expiryTag=c.expiresAt?`<span class="tag ask">Expires ${stamp(c.expiresAt)}</span>`:''
+   return `<section class="panel connection-card"><details class="connection" data-connection-id="${esc(c.id)}"${isOpen?' open':''}><summary class="connection-summary"><div class="connection-overview"><span class="connection-chevron" aria-hidden="true">${icon('chevron-right')}</span><span class="item-icon">${icon('plug')}</span><div class="connection-meta"><strong class="connection-name">${esc(c.name)}</strong><small>${esc(connectionOverview(c))}</small></div></div><div class="connection-badges">${reviewTag}${trustTag}${sandboxTag}${expiryTag}${scopeTag}</div></summary><div class="connection-body">${inputReviewWarning(c)}<div class="connection-rules">${summary(c,true)||'<p>No folders assigned</p>'}</div>${trustPanel(c)}<div class="connection-footer">${options(c)}<div class="connection-secondary-actions">${button('edit','Edit access','sliders-horizontal','small',c.id)}${button('plugins',activePlugins?`Plugins (${activePlugins})`:'Plugins','plug','small',c.id)}${state.skillCatalog?.length?button('skills','Skills ('+(state.skillGrants?.[c.id]?.length||0)+')','list-checks','small',c.id):''}${button('duration',c.expiresAt?'Expires '+stamp(c.expiresAt):'Set time limit','clock-3','small',c.id)}${button('revoke','Revoke','unplug','danger text small',c.id)}</div></div></div></details></section>`
   }).join(''):empty('plug','No connections yet','Create a connection to choose folders and set file permissions.'))
 }
 const canQuickRead=c=>!c.whole&&!c.inputReview&&!hasAccess(c)&&Object.keys(c.rules).length>0
@@ -1526,7 +1565,16 @@ function chrome(){
   $(target)?.focus({preventScroll:true})
  }
 }
+function syncOpenConnections(){
+ for(const d of document.querySelectorAll('details.connection[data-connection-id]')){
+  const cid=d.dataset.connectionId
+  if(!cid)continue
+  if(d.open||d.hasAttribute('open'))openConnections.add(cid)
+  else openConnections.delete(cid)
+ }
+}
 function draw(){
+ syncOpenConnections()
  chrome()
  const keepFocus=page==='overview'&&document.activeElement?.matches('.sharing-console [data-act=pause]')
  $('#content').innerHTML=(state.error?`<div class="warn">${esc(state.error)}</div>`:'')+(page==='folders'?broadNotice():'')+({edit:editor,clients,requests,folders,history:activity,monitor,tasks,recovery,automation:automationSection,library:pluginCatalogSection,servers:upstreamsSection,overview:dashboard,setup,settings})[page]()
@@ -2413,6 +2461,14 @@ window.addEventListener("load",()=>window.setInterval(()=>{
  const chart=$('.dashboard .activity-chart')
  if(chart)chart.outerHTML=activityChart()
 },60000),{once:true})
+document.addEventListener('toggle',e=>{
+ const target=e.target
+ if(!target?.matches?.('details.connection[data-connection-id]'))return
+ const cid=target.dataset.connectionId
+ if(!cid)return
+ if(target.open)openConnections.add(cid)
+ else openConnections.delete(cid)
+},{capture:true})
 api.onChange(()=>sync(false).catch(e=>notice(e.message)))
 api.onApprovals?.(()=>{if(state&&page!=='requests'){page='requests';draw()}})
 sync().catch(e=>notice(e.message))

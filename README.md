@@ -3,36 +3,23 @@
   <img src="ui/icon.png" width="96" height="96" alt="">
   <h1>PC Use</h1>
   <p><strong>Put your AI agents to work on your PC, from anywhere.</strong></p>
-  <p>Connect ChatGPT, Claude or Gemini to your files, terminal and a dedicated browser.<br>Give one agent read-only access, let another run tests, and pause them all in one click.</p>
+  <p>Connect ChatGPT, Claude or Gemini to your files, terminal, browser and desktop over MCP.<br>Grant per-folder permissions, review changes before they apply, and pause everything in one click.</p>
   <p>
     <a href="#features"><img alt="42 MCP tools" src="https://img.shields.io/badge/MCP-42_tools-7956b8?style=flat-square"></a>
     <a href="#download"><img alt="Linux, Windows and macOS" src="https://img.shields.io/badge/desktop-Linux_%C2%B7_Windows_%C2%B7_macOS-353650?style=flat-square"></a>
     <a href="https://github.com/Fayed99/PC_Use/actions/workflows/checks.yml"><img alt="Main branch checks" src="https://img.shields.io/github/actions/workflow/status/Fayed99/PC_Use/checks.yml?branch=main&amp;style=flat-square&amp;label=checks"></a>
   </p>
-  <p><a href="#download">📦 Download</a> · <a href="#start">🚀 Quick start</a> · <a href="#features">⚡ What you can build</a> · <a href="#permissions">🛡️ Permissions</a> · <a href="#help">💡 Help</a> · <a href="#development">🛠️ Build from source</a></p>
+  <p><a href="#download">📦 Download</a> · <a href="#start">🚀 Quick start</a> · <a href="#features">⚡ Features</a> · <a href="#permissions">🛡️ Permissions</a> · <a href="#help">💡 Help</a> · <a href="#development">🛠️ Build from source</a></p>
 </div>
 
-> **“The checkout page broke. Reproduce it on localhost, check the browser console, and find the code responsible. Show me the patch before you apply it. Then rerun the tests and take a screenshot.”**
-
-With the right permissions, your agent can do that entire job in one conversation. It can inspect the page in a separate browser, search your project, propose a file edit and run your test suite. You can review the diff in PC Use and see the result in chat.
+PC Use runs a local [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) desktop server with **42 core tools** (plus 7 optional multi-device coordinator tools). **Sharing starts paused**, each assistant gets its own permission profile, and closing the window keeps PC Use running quietly in the system tray.
 
 ![PC Use Dashboard showing sharing controls, pending approvals and hourly activity](docs/dashboard.png)
 
-### One computer, different jobs for each agent
-
-| | Give an agent a job | Choose its access |
-| --- | --- | --- |
-| 🧑‍💻 **Developer** | Trace a failing test, patch the code and verify the fix on localhost. | Project files, terminal sessions and an isolated browser. |
-| 🎬 **Creator** | Match subtitle files to scripts, flag missing episodes and organize the final exports. | Search, read and rename in your production folders. Review a batch of up to 32 file operations at once. |
-| 📚 **Researcher** | Search a folder of PDFs and notes for related ideas, then draft a sourced brief. | Read the source folder and create files in a separate drafts folder. |
-| ⏱️ **Build assistant** | Run a build when PC Use updates a project file, or schedule a test run for later. | Scheduled requests and command access. Each run checks both permissions. |
-
-PC Use runs a [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server on your computer. Connect locally or pair a compatible web assistant over HTTPS. **Sharing starts paused.** Create a separate profile for each agent that needs different permissions. Keep the computer awake and PC Use open for remote work.
-
 <a id="download"></a>
-## 📦 Get PC Use
+## 📦 Download
 
-Download the [latest release](https://github.com/Fayed99/PC_Use/releases/latest) without a GitHub account. Each package includes the runtime, file helper and tunnel client.
+Download the [latest release](https://github.com/Fayed99/PC_Use/releases/latest) without a GitHub account. Every package includes the app runtime, file helper and tunnel client.
 
 | Your computer | Download | Getting started |
 | --- | --- | --- |
@@ -41,40 +28,33 @@ Download the [latest release](https://github.com/Fayed99/PC_Use/releases/latest)
 | 🍎 macOS · Apple Silicon | [DMG](https://github.com/Fayed99/PC_Use/releases/latest/download/PC-Use-mac-arm64.dmg) · [ZIP](https://github.com/Fayed99/PC_Use/releases/latest/download/PC-Use-mac-arm64.zip) | Open the disk image or extract the ZIP, then drag PC Use into Applications. |
 
 > [!NOTE]
-> The installers are unsigned and the Mac build is unnotarized. Your operating system may warn you or block launch. [Verify the SHA-256 checksums](https://github.com/Fayed99/PC_Use/releases/latest/download/SHA256SUMS.txt) or [build from source](#development).
+> Installers are unsigned and the macOS build is unnotarized, so your OS may warn on first launch. [Verify SHA-256 checksums](https://github.com/Fayed99/PC_Use/releases/latest/download/SHA256SUMS.txt) or [build from source](#development).
 
 <a id="start"></a>
-## 🚀 Try it with one folder
+## 🚀 Quick start
 
-1. **Make a test folder.** Put a file called `hello.txt` inside it. Open PC Use and choose **File access**.
-2. **Give your assistant read access.** Name the connection, choose **Add folder**, and select the test folder. Click **Read only → Review access → Save connection**.
-3. **Connect your assistant.** Open **Server setup**, select the saved connection and choose a route below.
-4. **Resume sharing.** Check every saved connection first. **Resume sharing** enables requests for all of them. Keep PC Use open.
+1. **Share a test folder.** Create a folder with `hello.txt`, open PC Use → **File access**, click **Add folder**, and save a connection with **Read only**.
+2. **Choose a connection route** in **Server setup**:
 
-| Where is your assistant? | Choose in Server setup | What to do next |
+| Use case | Route | Setup |
 | --- | --- | --- |
-| Regular remote access | **External connection** | Start with Tailscale Funnel or Cloudflare Named Tunnel. [Compare all seven providers](docs/connections.md). Save the HTTPS address and click **Check link**. |
-| Quick web test | **Temporary connection** | Click **Start temporary setup**. Once verified, copy the full URL ending in `/mcp`. No domain needed. |
-| On this computer | **Local app & advanced options** | Create a local key. Configure Streamable HTTP with the displayed URL and `Authorization: Bearer <local-key>`. |
+| Regular remote access | **External connection** | Use Tailscale Funnel, Cloudflare Named Tunnel, Caddy, ngrok, Pinggy, localhost.run or the [self-hosted relay](docs/relay.md). [Compare all 7 providers](docs/connections.md). |
+| Quick web test | **Temporary connection** | Click **Start temporary setup** and copy the verified `/mcp` URL. No domain needed. |
+| Same computer | **Local app & advanced** | Create a local key and connect over Streamable HTTP with `Authorization: Bearer <local-key>`. |
 
-**For web assistants**, open [ChatGPT](https://chatgpt.com/plugins), [Claude](https://claude.ai/customize/connectors) or [Gemini](https://gemini.google.com/apps) and add the MCP URL. Choose OAuth if prompted. Verify the hostname and callback, then enter the five-minute pairing code **only on the PC Use pairing page**. Availability depends on your account and workspace settings.
+3. **Pair your assistant.** Add the MCP URL in [ChatGPT](https://chatgpt.com/plugins), [Claude](https://claude.ai/customize/connectors) or [Gemini](https://gemini.google.com/apps). When prompted for OAuth, verify the hostname and enter the five-minute pairing code **only on the PC Use pairing page**.
+4. **Resume sharing** and try:
+
+> Use PC Use to list my workspaces, find `hello.txt`, and tell me what it says.
 
 <details>
-<summary>🖼️ See the connection setup screen</summary>
+<summary>🖼️ Connection setup screenshots</summary>
 
 ![Server setup with temporary, external and local connection options](docs/guided-setup.png)
-
-**Have a VPS?** [Run the self-hosted PC Use relay](docs/relay.md) for a stable HTTPS address. Your desktop connects outbound. Only use a server you trust with your files and credentials.
-
-**Want to skip Cloudflare and Tailscale?** Choose ngrok, localhost.run, Pinggy, a VPS with Caddy or your own HTTPS relay. PC Use shows the commands for your local port.
 
 ![Seven external providers with commands for the selected option](docs/connection-providers.png)
 
 </details>
-
-**Try this prompt**
-
-> Use PC Use to list my workspaces. Find hello.txt in the test folder and tell me what it says.
 
 <a id="features"></a>
 ## ⚡ Features
@@ -82,139 +62,58 @@ Download the [latest release](https://github.com/Fayed99/PC_Use/releases/latest)
 | Feature | What it includes | Platforms |
 | --- | --- | --- |
 | 📁 **File & folder access** | Rooted browse, read, write, create, modify, copy, move, rename, native OS Trash, image & binary chunk reads, and unified diff previews. | Linux · Windows · macOS · Headless |
-| 🔍 **Search, documents & archives** | Metadata & date filtering (`find_files`), local semantic/content search, duplicate detection, folder snapshots, document extraction (PDF, DOCX, ODT, XLSX, PPTX, HTML, RTF), and safe ZIP compress/extract. | Linux · Windows · macOS · Headless |
-| ↩️ **Batch edits & recovery** | Review up to 32 file operations in one approval (`bulk_files`), undo recent edits, and capture or restore text checkpoints in **Recovery**. | Linux · Windows · macOS |
-| 💻 **Terminals & developer tools** | One-off commands (`execute_command`), interactive background shells (`sh`, `bash`, `zsh`, `cmd`, `powershell`), and fixed presets for Git, GitHub CLI, npm, Go, Docker/Podman, Postgres/MySQL, services, ports, hardware, GPU, and logs. | Linux · Windows · macOS |
-| 📦 **Sandboxed environments** | Run commands in **Restricted** (offline copy), **Development** (networked copy), or **Disposable** (empty) modes via Bubblewrap or Docker/Podman containers, plus verified Linux desktop session inheritance for native GUI launches. | Linux (Bubblewrap / Containers) · Windows & macOS (Containers) |
-| 🌐 **Isolated & shared browser** | Dedicated Chromium browser (`browser`) for navigation, DOM inspect, click, fill, submit, console/network logs, and screenshots—plus optional signed-in tab sharing with uploads/downloads via the Chrome/Firefox extension. | Linux · Windows · macOS |
+| 🔍 **Search, documents & archives** | Metadata/date filtering (`find_files`), [local semantic & content search](docs/search.md), duplicate detection, folder snapshots, document extraction (PDF, DOCX, ODT, XLSX, PPTX, HTML, RTF), and safe ZIP compress/extract. | Linux · Windows · macOS · Headless |
+| ↩️ **Batch edits & recovery** | Review up to 32 file operations in one approval (`bulk_files`), undo recent text edits, and capture/restore text checkpoints in **Recovery**. | Linux · Windows · macOS |
+| 💻 **Terminals & developer tools** | One-off commands (`execute_command`), interactive shells (`sh`, `bash`, `zsh`, `cmd`, `powershell`), and fixed presets for Git, GitHub CLI, npm, Go, Docker/Podman, Postgres/MySQL, services, ports, hardware, GPU, and logs. | Linux · Windows · macOS |
+| 📦 **Sandboxed environments** | Run commands natively or in **Restricted** (offline copy), **Development** (networked copy), or **Disposable** (empty) [sandboxes](docs/sandbox.md) via Bubblewrap or Docker/Podman—with verified Linux desktop session inheritance for native GUI commands. | Linux (Bubblewrap / Containers) · Windows & macOS (Containers) |
+| 🌐 **Isolated & shared browser** | Dedicated Chromium browser (`browser`) for navigation, DOM inspect, click, fill, submit, console/network logs, and screenshots—plus optional [signed-in tab sharing](docs/feature-preview.md#shared-browser-tabs) with file transfers via the Chrome/Firefox extension. | Linux · Windows · macOS |
 | 📸 **Screen, clipboard & OCR** | Monitor listing, screenshots, clipboard read/write, and local Tesseract OCR (`desktop`), with persistent user-authorized **PipeWire** sessions on Linux Wayland so the source picker appears only once. | Linux (X11 & Wayland) · Windows · macOS |
-| 🎯 **Selected running apps** | Inspect controls, click buttons, and type into owner-approved app instances via native accessibility APIs without granting global mouse/keyboard access. | Linux (AT-SPI) · Windows (UIA) · macOS (Accessibility) |
-| 🖱️ **Desktop input & app launcher** | System-wide pointer, keyboard, window focus/close (`xdotool`, `ydotool`, `wtype`, Hyprland Lua & legacy `hyprctl`, Sway `swaymsg`), and allowlisted app / HTTP(S) URL launching (`input`). | Linux (X11 & Wayland) |
+| 🎯 **Selected running apps** | Inspect controls, click buttons, and type into owner-approved app instances via native accessibility APIs without granting global mouse/keyboard access. [Details](docs/feature-preview.md#selected-running-apps). | Linux (AT-SPI) · Windows (UIA) · macOS (Accessibility) |
+| 🖱️ **Desktop input & app launcher** | System-wide pointer, keyboard, window focus/close (`xdotool`, `ydotool`, `wtype`, Hyprland Lua & legacy `hyprctl`, Sway `swaymsg`), and allowlisted [app & HTTP(S) URL launching](docs/platforms.md#linux-desktop-launches) (`input`). | Linux (X11 & Wayland) |
 | 🔕 **Silent background mode** | Runs in the system tray independently of panel visibility, processes allowed MCP requests silently without stealing focus, surfaces **Approvals** only when required, and restores focus to the previous app afterward. | Linux · Windows · macOS |
-| ⏱️ **Visual automations & schedules** | Interactive workflow canvas with delay, interval, calendar (UTC), file-event, and signed webhook triggers, conditional steps, retries, and rollback (`workflow_create`, `schedule`). | Linux · Windows · macOS |
-| 🔌 **MCP servers, plugins & skills** | Browse the official MCP Registry, check assistant JSON configs offline, connect local/HTTPS MCP servers with per-call approval, enable local read-only JSON plugins, and share reviewed `SKILL.md` files. | Linux · Windows · macOS |
-| 🖥️ **Multi-device coordinator** | Coordinate multiple SSH-reachable machines with per-worker folder rules, health checks, parallel named jobs, and workflows (`devices.cjs`). | Linux · Windows · macOS · Headless |
-| 🌍 **Remote & local connectivity** | Loopback Streamable HTTP (`127.0.0.1:47663`), one-click Cloudflare Quick Tunnel, self-hosted WSS relay, or permanent HTTPS (Tailscale Funnel, Cloudflare, Caddy, ngrok, Pinggy, localhost.run) with OAuth 2.1 + PKCE, plus headless stdio mode. | Linux · Windows · macOS · Headless |
-| 🛡️ **Permissions, audit & updates** | Per-connection and per-folder **Off / Ask / Allow** rules, temporary **Trusted sessions**, access time limits, **Emergency stop** (`Ctrl+Shift+F12`), searchable 1,000-event Activity log with JSON export, system telemetry, and GitHub Releases update checks. | Linux · Windows · macOS |
+| ⏱️ **Visual automations & schedules** | Interactive [workflow canvas](docs/workflows.md) with delay, interval, calendar (UTC), file-event, and signed webhook triggers, conditional steps, retries, and rollback (`workflow_create`, `schedule`). | Linux · Windows · macOS |
+| 🔌 **MCP servers, plugins & skills** | [Browse the MCP Registry](docs/registry.md), [check JSON configs offline](docs/integration-check.md), connect [external MCP servers](docs/mcp-servers.md) with per-call approval, run [local read-only plugins](docs/plugins.md), and share reviewed [`SKILL.md` files](docs/skills.md). | Linux · Windows · macOS |
+| 🖥️ **Multi-device coordinator** | Coordinate multiple SSH-reachable machines with per-worker folder rules, health checks, parallel named jobs, and workflows ([setup guide](docs/devices.md)). | Linux · Windows · macOS · Headless |
+| 🌍 **Remote, local & headless** | Streamable HTTP (`127.0.0.1:47663`), Quick Tunnel, WSS relay, or permanent HTTPS with OAuth 2.1 + PKCE, plus [read-only stdio mode](docs/feature-preview.md#headless-access) (`headless.cjs`) for servers. | Linux · Windows · macOS · Headless |
+| ⚙️ **System monitor & settings** | Live CPU, memory, disk, battery, running terminals, feature compatibility report, UI layout/accessibility preferences, and GitHub Releases update checks. | Linux · Windows · macOS |
 
-## ⚡ What 42 tools let you do together
+Explore the full [tool guide & limits](docs/feature-preview.md) and [platform support matrix](docs/platforms.md).
 
-### 🧑‍💻 Go from a bug report to a verified fix
+<details>
+<summary>🖼️ Feature previews & setup guides (Automations, Shared browser tabs, Selected apps)</summary>
 
-Inspect Git changes, start a development server, follow its terminal output and open the local site in PC Use’s browser. Your agent can inspect the page, click a button, fill a form, read console errors and capture a screenshot. The browser has its own session, so it won’t inherit your personal tabs or signed-in accounts.
-
-> “Start the app, open the sign-in page and try submitting an empty form. Show me the validation message and any failed network requests.”
-
-### 🧩 Let an agent work in a tab where you’re already signed in
-
-Ask your agent to open a report, download its CSV and summarize it while you work in another tab. PC Use keeps its isolated browser as the default. To share one signed-in tab, use the optional extension on the same computer as PC Use.
-
-1. Run `npm run extension` after installing project dependencies. In Chrome, Chromium, Brave or Edge, open the extensions manager, enable **Developer mode**, choose **Load unpacked** and select `dist/browser-extension/chromium`. For Firefox testing, open `about:debugging#/runtime/this-firefox` and temporarily load `dist/browser-extension/firefox/manifest.json`. Firefox removes temporary extensions on restart. If using a release ZIP, extract it first.
-2. Under **Connections → Edit access**, set **Browser automation** to **Ask every time** and save. Resume sharing. Choose **Share browser tab**, select the workspace and get a two-minute code.
-3. On the intended tab, open the extension, verify the displayed site, paste the code and choose **Share this tab**. Keep the code out of chat.
-4. Ask the agent to use the `browser` tool with `target: "shared"` and `action: "list"`, then pass the returned `tab` and the same target and workspace on each action.
-
-**The connection can act as you on that site.** Forms, screenshots and files can expose private data. Automatic or trusted access can skip prompts. Keep desktop input, screen capture and shell access off for a browser-only assistant. Click **Stop tab sharing** in PC Use or stop from the extension. Sharing ends within an hour, when the tab closes or changes origin, or when you pause PC Use. [Limits and supported actions](docs/feature-preview.md#shared-browser-tabs).
-
-### ⏱️ Approve a workflow and let it run while you’re away
-
+#### Visual automations
 ![Automations canvas with a delay, a file read and a conditional file creation](docs/automations.png)
 
-Track approved workflows in [My automations](docs/my-automations.png). Search by name, connection or folder, filter by status and inspect each run.
+Track and filter approved workflows in [My automations](docs/my-automations.png).
 
-> “In one minute, open my local dashboard in an isolated browser, read the status panel and save it to a new report.txt. Run once.”
+#### Shared browser tabs (optional extension)
+1. Install the Chromium or Firefox extension from the [latest release](https://github.com/Fayed99/PC_Use/releases/latest) (or build locally with `npm run extension` and load `dist/browser-extension/chromium` or `dist/browser-extension/firefox/manifest.json`).
+2. Set **Browser automation** to **Ask every time**, click **Share browser tab**, and paste the two-minute code into the extension on the single tab you want to share.
+3. Ask the agent to call `browser` with `target: "shared"` and `action: "list"`. Click **Stop tab sharing** in PC Use or the extension at any time (sessions also expire automatically after one hour or on origin change).
 
-Enable **Scheduled requests**, **Browser automation** and **Create** for the same workspace. You can leave them on **Ask every time**. Build the steps in **Automations** or ask your assistant to propose a `workflow_create` plan. Review the exact steps in **Approvals**, then choose **Authorize workflow**. That approval covers the listed steps for the approved number of runs. Other requests still follow your normal rules.
+#### Selected running apps
+1. Open the target app, then go to **Connections → Edit access → Mouse, keyboard and apps**.
+2. Choose **Selected running apps → List running apps**, select the exact running instance, and save.
 
-Schedule a plan for weekday mornings in UTC, trigger it from a signed webhook, or wait for a burst of Markdown edits in one folder to finish. A file step can check a status file before writing a report. File events come from PC Use operations on the same sign-in. Leave the desktop app open with sharing enabled. Review results, resume paused workflows or remove them under **Tasks → Scheduled requests**. [Workflow examples, security and limits](docs/workflows.md).
+#### UI customization
+[Settings preview](docs/settings.png) · [Dropdown preview](docs/dropdown.png) · [Compact sidebar preview](docs/settings-compact.png) · [Plugin catalog preview](docs/plugins.png)
 
-### 🗂️ Turn a messy drive into an organized workspace
-
-Find duplicates by content, [rank related notes and source files locally](docs/search.md), extract document text, compare folder scans and move files in batches. Preview proposed text changes and undo recent supported edits while PC Use stays open.
-
-> “Find duplicate files in Downloads, group them by size and show me how much space I could recover. Leave the files in place.”
-
-### 🖥️ Coordinate several machines from one conversation
-
-> “Run the approved checks on both builders. If both pass, copy the report to my review server.”
-
-The optional coordinator adds seven MCP tools to the 42 core tools. Choose a device by name, check its health, browse shared files, run predefined jobs in parallel or start an owner-defined workflow. Each worker enforces its own folder, file permissions and named jobs. PC Use uses OpenSSH and keeps device keys out of chat.
-
-[Set up a coordinator and workers](docs/devices.md) · Requires SSH setup on reachable machines. The desktop grant lasts up to one hour. The standalone coordinator also works without a desktop.
-
-### 🌍 Work from another device
-
-Connect a web assistant through a temporary link or [choose one of seven external routes](docs/connections.md). A stable HTTPS address lets you return to the same computer across sessions. For a server without a desktop, use [read-only access over standard I/O](docs/feature-preview.md#headless-access) through an SSH client.
-
-### 🖥️ See what’s happening on the machine
-
-Check CPU, memory, disk and battery readings, follow running terminals, or stop a job. On supported desktops, agents can request screenshots, clipboard access and OCR. Use **Selected running apps** for supported accessibility controls. System-wide mouse and keyboard input is available on Linux only. Use the **Browser only** preset to keep interactions inside PC Use’s separate browser.
-
-Open **System → Feature compatibility** to check this computer’s prerequisites. Explore the [tool guide and limits](docs/feature-preview.md) or [platform coverage](docs/platforms.md).
+</details>
 
 <a id="permissions"></a>
-## 🔌 Connect more MCP servers
+## 🛡️ Permissions & security
 
-**Have a skill from another assistant?** [Review its SKILL.md file offline](docs/skills.md), save a private copy and share it with selected connections. For example, give one assistant your meeting notes format while keeping your code review checklist private.
-
-**Looking for a new integration?** Open **MCP servers → Browse registry** to [search the official MCP Registry](docs/registry.md), filter by transport and review setup requirements before connecting.
-
-**Already have a configuration from another assistant?** Open **MCP servers → Check JSON file** for an [offline compatibility report](docs/integration-check.md). Review which entries fit PC Use and which need changes before you run any code.
-
-Connect a local server or a public HTTPS endpoint under **MCP servers**. Give one assistant a documentation search tool and another a different set of tools. Every external call shows the server, tool and arguments for your approval. Pausing sharing disconnects all servers.
-
-[Set up an MCP server and review the security limits](docs/mcp-servers.md)
-
-## 🧩 Give your agent project shortcuts
-
-Turn “search our docs” into a reusable tool. Open the [plugin catalog](docs/plugins.png) under **Plugins & skills** to review the [Project Notes example](examples/plugins/project_notes.json). Enable it under **Plugins** for one saved connection. Your agent can then use `plugin_list` and `plugin_run` to search the docs folder or read the README. Existing folder rules and approval prompts still apply. Pausing sharing clears the grants.
-
-[Build a read-only plugin with the local SDK](docs/plugins.md)
-
-## 🛡️ Decide where your agent needs you
-
-Each connection has its own folder rules. Choose **Off**, **Ask every time** or **Allow** for each available action. For a first edit, set **Modify** to **Ask every time**. Open **Approvals** to compare the current text with the proposed change.
-
-### 📦 Test a change without writing to your project
-
-Choose **Connections → Edit access → Command environment**. Restricted mode runs commands on a temporary copy with networking disabled. Development allows network access. Disposable starts empty. Native runs directly on the host. The owner can also create text checkpoints in Recovery before editing files. [Sandbox requirements and limits](docs/sandbox.md).
-
-### 🎯 Give an assistant access to one app
-
-1. Open the app, then choose **Connections → Edit access** in PC Use.
-2. Set **Mouse, keyboard and apps** to **Ask every time**. Under **Desktop input scope**, choose **Selected running apps → List running apps**.
-3. Check the exact instance, review the connection and save. New connections start with an empty selection. Restarting an approved app requires selecting its new instance.
-
-The agent can inspect accessible controls, press buttons and replace text in supported fields. It cannot send raw desktop clicks or shortcuts in this mode. An app can still open other apps or change files. Keep shell, terminal, clipboard and screen permissions off if the assistant only needs one app. [Platform requirements and limitations](docs/feature-preview.md#selected-running-apps).
-
-### 🐧 Open an app on your Linux desktop
-
-Ask your agent to use `input` with `action: "launch"` and `app: "firefox"`, or choose `app: "browser"` with an HTTP or HTTPS `url` for the default browser. This opens a real desktop application that can stay open after the command ends. It requires system-wide desktop access and a native command environment. Keep **Ask every time** enabled and review the destination. [Supported apps, terminal shortcuts and troubleshooting](docs/platforms.md#linux-desktop-launches)
-
-### ⚙️ Make PC Use fit your screen
-
-Open **Settings** to choose your startup page, text size, spacing, hints and motion preferences. File size limits and update checks live there too. The sidebar switches to icons in narrow windows. Hover over an icon for its label. Use **Back** and **Forward** to revisit sections without losing your access draft. Hover over either button to see where it leads. [Desktop preview](docs/settings.png) · [Dropdown preview](docs/dropdown.png) · [Compact preview](docs/settings-compact.png)
-
-### 🛑 Emergency stop
-
-Use **Dashboard → Emergency stop** or press **Ctrl+Shift+F12** where supported. PC Use pauses sharing, signs out all agents, cancels pending approvals and stops the built-in temporary link and relay connection. Saved permissions stay in place. Review them and pair again before resuming. Stop external tunnels separately. For a short break, **Pause sharing** keeps local sign-ins valid.
-
-Upgrading with existing mouse or keyboard access? Open **Connections** and choose **Keep off** or **Restore previous rules** for each affected connection. Desktop input stays blocked until you choose. Restoring automatic control requires an extra confirmation because input can affect any app.
-
-### ⏱️ Work without repeated approvals
-
-- **For one session**, go to **Connections → Trusted session**. Check the tools and folders you need, then choose 15 minutes, one hour, eight hours or until sharing pauses. Only actions set to **Ask every time** appear here.
-- **For ongoing access**, open **Edit access**, choose **Allow** for the specific tools, review the changes and confirm automatic access. The Full access preset keeps sensitive tools on **Ask every time**.
-- **To stop**, choose **End session** for that connection or **Pause sharing** for all connections. Temporary trust applies to every sign-in using the same saved connection. It never enables an action set to Off. Bulk file operations still require one review per batch.
-
-**See what happened.** Search **Activity** by agent, action, shortcut or outcome. The latest 1,000 events include requested clicks and shortcuts. Typed text is hidden. **Export activity** saves a local JSON report with request IDs and outcomes. Review names and input summaries before sharing it.
+- **Granular rules**: Every connection has independent **Off**, **Ask every time**, or **Allow** permissions per workspace and tool. Sensitive tools stay on **Ask every time** by default.
+- **Visual approvals**: Pending edits display unified diffs so you can approve or deny before anything changes.
+- **Trusted sessions & time limits**: Temporarily bypass **Ask every time** for selected tools/folders (`15m`, `1h`, `8h`, or until pause), or set an automatic expiration timer on any connection.
+- **Emergency stop**: Click **Dashboard → Emergency stop** or press `Ctrl+Shift+F12` to pause sharing, sign out all agents, cancel pending approvals, stop built-in tunnels/relays, and release active screen capture sessions.
+- **Activity & audit export**: Search the last 1,000 events in **Activity** (with typed text and credentials redacted) and export a local JSON audit report.
 
 ![A proposed edit changes Monday to Tuesday. The owner can deny it or approve it once.](docs/approval.png)
 
 > [!WARNING]
-> Ordinary terminal commands run with your OS account’s permissions and can reach files outside the selected folder. Screen and clipboard requests can expose private data. Review each request carefully. [Read the security and recovery guide](SECURITY.md).
-
-**Pause sharing** stops new requests across connections. **Revoke** removes one connection. **Set time limit** turns off that connection’s permissions automatically after 15 minutes, one hour or eight hours.
+> Native terminal commands run with your OS account’s permissions and can reach files outside shared folders. Screen and clipboard access can expose private data. Use **Restricted** sandboxes for untrusted code and review every approval carefully. [Read the security and recovery guide](SECURITY.md).
 
 <a id="help"></a>
 ## 💡 Troubleshooting
@@ -222,37 +121,36 @@ Upgrading with existing mouse or keyboard access? Open **Connections** and choos
 <details>
 <summary>My assistant connects but cannot see a folder</summary>
 
-Check **Connections → Edit access**. Adding a folder to Workspaces alone grants no access. Enable Browse and Read text for the intended connection, save, then resume sharing. Ask the assistant to call `workspaces` again.
+Adding a folder to **Workspaces** alone grants no access. Open **Connections → Edit access**, enable **Browse** and **Read text** for that folder, save, and resume sharing.
 
 </details>
 
 <details>
 <summary>My link stopped working after a restart</summary>
 
-Temporary links change on restart. Copy the current `/mcp` URL and reconnect. Local keys expire after one hour or when the app closes. For a permanent address, [verify the whole route](docs/stable-url.md#verify-the-route), including OAuth discovery.
+Temporary links rotate on restart and local keys expire after one hour or on app quit. For a stable URL across restarts, configure a [permanent external route](docs/stable-url.md#verify-the-route).
 
 </details>
 
 <details>
 <summary>The local server is offline</summary>
 
-Check whether another copy of PC Use or another program is using port `47663`. In **Server setup**, use **Copy AI help prompt** for troubleshooting steps without including your pairing code or key.
+Check if another copy of PC Use or another process is using port `47663`, then restart PC Use.
 
 </details>
 
 <details>
-<summary>Which extra tools do I need?</summary>
+<summary>Which optional system tools are used?</summary>
 
-Linux needs a graphical desktop and standard Electron libraries. The AppImage may need [FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html). The Debian and Pacman packages declare their runtime dependencies.
-
-Optional tools include Poppler for complex PDFs, Tesseract for OCR, Bubblewrap for isolated Linux terminal sessions and Tailscale for Funnel URLs. Developer actions require the relevant command-line programs on your computer.
+- **Linux**: Standard Electron libraries (plus [FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html) for AppImage), Bubblewrap (`bwrap`) for process sandboxes, `xdotool` (X11) or `ydotool` + `wtype` + `hyprctl`/`swaymsg` (Wayland) for global desktop input.
+- **All platforms**: Poppler (`pdftotext`) for complex PDFs, Tesseract for local OCR, Docker/Podman for container sandboxes, and the relevant CLIs (`git`, `gh`, `npm`, `go`, etc.) for Developer presets.
 
 </details>
 
 <a id="development"></a>
-## 🛠️ Run from source
+## 🛠️ Build from source
 
-Install Git, Node.js 26 with npm, and Go 1.25 or newer. The first setup downloads dependencies and the pinned tunnel client. A public tunnel starts only when you request one.
+Requires Git, Node.js 26 with npm, and Go 1.25+.
 
 ```sh
 git clone https://github.com/Fayed99/PC_Use.git

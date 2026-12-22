@@ -1,6 +1,6 @@
 {
   "name": "pc-use",
-  "version": "0.5.52",
+  "version": "0.5.53",
   "private": true,
   "description": "Control AI access to local files",
   "author": "PC Use",

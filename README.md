@@ -98,9 +98,11 @@ Ask your agent to open a report, download its CSV and summarize it while you wor
 
 ### ⏱️ Approve a workflow and let it run while you’re away
 
+![Automations canvas with a delay, a file read and a conditional file creation](docs/automations.png)
+
 > “In one minute, open my local dashboard in an isolated browser, read the status panel and save it to a new report.txt. Run once.”
 
-Enable **Scheduled requests**, **Browser automation** and **Create** for the same workspace. You can leave them on **Ask every time**. Ask your assistant to propose a `workflow_create` plan, review the exact steps in **Approvals**, then choose **Authorize workflow**. That approval covers the listed steps for the approved number of runs. Other requests still follow your normal rules.
+Enable **Scheduled requests**, **Browser automation** and **Create** for the same workspace. You can leave them on **Ask every time**. Build the steps in **Automations** or ask your assistant to propose a `workflow_create` plan. Review the exact steps in **Approvals**, then choose **Authorize workflow**. That approval covers the listed steps for the approved number of runs. Other requests still follow your normal rules.
 
 Schedule a plan for weekday mornings in UTC, trigger it from a signed webhook, or wait for a burst of Markdown edits in one folder to finish. A file step can check a status file before writing a report. File events come from PC Use operations on the same sign-in. Leave the desktop app open with sharing enabled. Review results, resume paused workflows or remove them under **Tasks → Scheduled requests**. [Workflow examples, security and limits](docs/workflows.md).
 
@@ -143,7 +145,7 @@ Connect a local server or a public HTTPS endpoint under **MCP servers**. Give on
 
 ## 🧩 Give your agent project shortcuts
 
-Turn “search our docs” into a reusable tool. Open **Plugins & skills → Plugin catalog** to review the [Project Notes example](examples/plugins/project_notes.json). Enable it under **Plugins** for one saved connection. Your agent can then use `plugin_list` and `plugin_run` to search the docs folder or read the README. Existing folder rules and approval prompts still apply. Pausing sharing clears the grants.
+Turn “search our docs” into a reusable tool. Open the [plugin catalog](docs/plugins.png) under **Plugins & skills** to review the [Project Notes example](examples/plugins/project_notes.json). Enable it under **Plugins** for one saved connection. Your agent can then use `plugin_list` and `plugin_run` to search the docs folder or read the README. Existing folder rules and approval prompts still apply. Pausing sharing clears the grants.
 
 [Build a read-only plugin with the local SDK](docs/plugins.md)
 

@@ -15,7 +15,7 @@ test('redesigned screens fit compact windows and overview shortcuts support keyb
  const profile=path.join(dir,'profile'),folder=path.join(dir,'Project notes')
  fs.mkdirSync(profile);fs.mkdirSync(folder)
  const c=new Control(),w=await c.add(folder)
- await c.save({name:'Writing assistant',rules:{[w.id]:{browse:'allow',read:'allow',modify:'ask'}}})
+ await c.save({name:'Writing assistant',rules:{[w.id]:{browse:'allow',read:'allow',modify:'ask',schedule:'ask',create:'ask'}}})
  // Simulate a blocked request in the isolated profile without sending OS input.
  await a.rejects(c.call(c.data.clients[0].id,'input',{workspace:w.id,action:'shortcut',keys:['super','shift','backspace']},'test'),/paused/)
  fs.writeFileSync(path.join(profile,'access.json'),JSON.stringify(c.data))
@@ -52,7 +52,7 @@ test('redesigned screens fit compact windows and overview shortcuts support keyb
  await approvals.focus()
  await page.keyboard.press('Enter')
  await page.locator('header h1:focus').filter({hasText:/^Approvals$/}).waitFor()
- const screens=['overview','clients','folders','edit','requests','monitor','tasks','history','recovery','library','servers','setup','settings']
+ const screens=['overview','clients','folders','edit','requests','monitor','tasks','history','recovery','automation','library','servers','setup','settings']
  for(const [width,height] of [[1680,1000],[1180,900],[1024,720],[860,660],[640,520],[430,540],[420,460]]){
   await page.setViewportSize({width,height})
   const monitoring=page.getByRole('group',{name:'Monitoring'})
@@ -96,6 +96,17 @@ test('redesigned screens fit compact windows and overview shortcuts support keyb
     if(process.env.FP_UI_SCREENSHOTS&&width===1680)await page.screenshot({path:path.join(process.env.FP_UI_SCREENSHOTS,'compatibility.png')})
     await report.locator('summary').click()
     await page.locator('#capabilities-report:not([open])').waitFor()
+   }
+   if(screen==='automation'){
+    await page.locator('.flow-editor').waitFor()
+    a.equal(await page.locator('#saved-workflows').count(),1)
+   }
+   if(screen==='library'){
+    a.ok(await page.locator('.plugin-card').count()>=2)
+    a.equal(await page.locator('.plugin-card .plugin-tools:visible').count(),0)
+    await page.locator('.plugin-card summary').first().click()
+    await page.locator('.plugin-card .plugin-tools').first().waitFor()
+    await page.locator('.plugin-card summary').first().click()
    }
    if(screen==='tasks'){
     for(const id of ['tasks','scheduled']){
@@ -179,6 +190,34 @@ test('redesigned screens fit compact windows and overview shortcuts support keyb
  await page.locator('aside [data-id=monitor][aria-current=page]').waitFor()
  const click=selector=>page.locator(selector).click()
  const state=()=>page.evaluate(()=>window.api.invoke('state'))
+ await click('aside [data-id=automation]')
+ const review=page.locator('[data-flow-act=reviewWorkflow]')
+ a.equal(await review.isDisabled(),true)
+ await click('header [data-act=pause]')
+ await page.locator('[data-flow-act=reviewWorkflow]:enabled').waitFor()
+ await page.locator('#flow-name').fill('Draft from canvas')
+ await click('[data-add-op=read]')
+ a.equal(await page.locator('.flow-node').count(),4)
+ await page.locator('.flow-node.is-selected .flow-node-select').press('Alt+ArrowLeft')
+ a.equal(await page.locator('.flow-node.is-selected').getAttribute('data-step-index'),'1')
+ await click('.flow-node.is-selected [data-flow-act=removeStep]')
+ await click('.flow-node[data-kind=read] .flow-node-select')
+ await page.locator('#flow-step-path').fill('status.txt')
+ await click('aside [data-id=library]')
+ await click('aside [data-id=automation]')
+ a.equal(await page.locator('#flow-name').inputValue(),'Draft from canvas')
+ await review.click()
+ await page.locator('.workflow-overview').waitFor()
+ a.equal((await state()).workflows.length,0)
+ a.match(await page.locator('.workflow-overview').innerText(),/status.txt/)
+ await click('[data-act=approve]')
+ await click('aside [data-id=automation]')
+ await page.locator('#saved-workflows [data-act=workflowCancel]').waitFor()
+ a.equal((await state()).workflows[0].plan.name,'Draft from canvas')
+ await click('#saved-workflows [data-act=workflowCancel]')
+ await page.locator('#saved-workflows .pad').waitFor()
+ await click('header [data-act=pause]')
+ await page.locator('[data-flow-act=reviewWorkflow]:disabled').waitFor()
  await click('aside [data-id=clients]')
  await click('[data-act=trust]')
  await click('[data-act=startTrust]')

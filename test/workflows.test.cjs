@@ -264,3 +264,27 @@ test('cross-workspace copies never match a path filter in either workspace',asyn
  a.equal(fs.readFileSync(dest+'/target','utf8'),'hello')
  for(const k of [key,otherKey])a.equal(c.workflows.get(k).next,null)
 })
+
+test('desktop drafts require owner approval, a permitted connection and a supported trigger',async t=>{
+ const {c,id,w,plan,root,call}=await fixture(t)
+ const draft={...plan,workspace:w.id}
+ await a.rejects(c.proposeWorkflow(id,{...draft,trigger:{kind:'event',event:'file_created'}}),/sign-in/)
+ c.pause(true)
+ await a.rejects(c.proposeWorkflow(id,draft),/paused/)
+ c.pause(false)
+ c.client(id).rules[w.id].create='off'
+ await a.rejects(c.proposeWorkflow(id,draft),/Permission denied/)
+ c.client(id).rules[w.id].create='ask'
+ const {pending}=await c.proposeWorkflow(id,draft)
+ a.equal(c.data.workflows.length,0)
+ a.equal(c.pending()[0].desktopDraft,true)
+ await c.decide(pending,false)
+ a.equal(c.data.workflows.length,0)
+ const again=await c.proposeWorkflow(id,draft)
+ draft.steps[0].text='changed after review'
+ const result=await c.decide(again.pending,true)
+ a.ok(result.key,result.error)
+ a.deepEqual((await call('workflow_list')).workflows,[])
+ await c.workflows.tick(Date.now()+1500)
+ a.equal(fs.readFileSync(path.join(root,'out'),'utf8'),'private')
+})

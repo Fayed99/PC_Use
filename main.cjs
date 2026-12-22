@@ -173,6 +173,7 @@ async function handle(e,cmd,p){
  case 'startTrust':return c.startTrust(p)
  case 'endTrust':return c.endTrust(p)
  case 'limitAccess':return c.limitAccess(p.id,p.minutes)
+ case 'proposeWorkflow':return c.proposeWorkflow(p.id,p.plan)
  case 'workflowResume':return c.workflows.resume(p)
  case 'workflowCancel':return c.workflows.cancel(p)
  case 'workflowHook':return c.workflows.issue(p)

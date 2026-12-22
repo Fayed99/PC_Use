@@ -18,6 +18,7 @@ async function mount(overrides={}){
  const api={
   async invoke(cmd,p){
    calls.push({cmd,p})
+   if(cmd==='proposeWorkflow')return {pending:'test'}
    return structuredClone(state)
   },
   onChange(){}
@@ -157,4 +158,26 @@ test('back, forward, and sidebar navigation through Settings retain an unsaved e
  a.equal(document.querySelector('input[name="write"][value="allow"]').hasAttribute('checked'),true)
  a.equal(calls.some(c=>c.cmd==='save'),false)
  a.equal(state.clients[0].name,'Saved assistant')
+})
+
+test('workflow review queues a separate approval and escapes all plan text',async()=>{
+ const {document,window,click,tick,calls,state}=await mount({paused:false})
+ window.pcAutomation={render:()=>'<div class="flow-editor"></div>'}
+ await click('aside [data-id=automation]')
+ const plan={name:'<script>alert(1)</script>',trigger:{kind:'delay',seconds:5},steps:[{op:'read',path:'<img src=x>'}],ttlSeconds:300,maxRuns:1}
+ const detail={id:'c',plan}
+ const review=()=>document.dispatchEvent(new window.CustomEvent('pc-workflow-review',{detail}))
+ state.pending=[{key:'test',client:'Alice',workspace:'Notes',op:'workflow_create',desktopDraft:true,details:plan,expires:Date.now()+60000}]
+ review()
+ await tick()
+ a.equal(calls.filter(c=>c.cmd==='proposeWorkflow').length,1)
+ a.equal(calls.some(c=>c.cmd==='decide'),false)
+ a.equal(document.querySelector('header h1').textContent,'Approvals')
+ const summary=document.querySelector('.workflow-overview')
+ a.ok(summary.textContent.includes('<img src=x>'))
+ a.equal(summary.querySelector('img,script'),null)
+ a.ok(document.querySelector('.approval').textContent.includes('Desktop draft for Alice'))
+ review()
+ await tick()
+ a.equal(calls.filter(c=>c.cmd==='proposeWorkflow').length,1)
 })

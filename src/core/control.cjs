@@ -390,6 +390,11 @@ class Control{
  }
  return permissions.includes('ask')
  }
+ async proposeWorkflow(id,plan){
+  if(plan?.trigger?.kind==='event')throw Error('File events require an MCP sign-in. Create that workflow through the assistant.')
+  // Local drafts enter the same queue as remote proposals, with a private owner channel.
+  return this.call(id,'workflow_create',plan,'desktop:'+randomUUID())
+ }
  async call(id,op,args,channel,scheduled=false,plugin){
  this.expire()
  const r={id,op,channel,scheduled,plugin,args:structuredClone(args),client:this.client(id).name,workspace:'Restricted',expires:Date.now()+120000}
@@ -596,6 +601,6 @@ class Control{
  if(!entry||entry.id!==id||entry.channel!==channel)throw Error('Unknown or expired request')
  this.done.delete(key);return entry.result
  }
- pending(){return [...this.queue].map(([key,r])=>({key,client:r.client,plugin:r.plugin,inputTarget:r.inputTarget?.name,workspace:r.workspace,destWorkspace:r.destWorkspace,op:r.op,environment:r.policy,path:r.args.path||r.args.cwd||'.',destination:r.args.destination,newName:r.args.newName,command:r.args.command,details:r.details||r.upload||(['input','schedule','workflow_create','desktop','bulk_files','terminal_start','terminal_input','browser'].includes(r.op)?r.args:undefined),cwd:r.args.cwd,query:r.args.query,content:r.args.content,folder:r.args.folder,forOperation:r.args.forOperation,diff:r.diff,expires:r.expires}))}
+ pending(){return [...this.queue].map(([key,r])=>({key,...(r.op==='workflow_create'&&r.channel?.startsWith('desktop:')?{desktopDraft:true}:{}),client:r.client,plugin:r.plugin,inputTarget:r.inputTarget?.name,workspace:r.workspace,destWorkspace:r.destWorkspace,op:r.op,environment:r.policy,path:r.args.path||r.args.cwd||'.',destination:r.args.destination,newName:r.args.newName,command:r.args.command,details:r.details||r.upload||(['input','schedule','workflow_create','desktop','bulk_files','terminal_start','terminal_input','browser'].includes(r.op)?r.args:undefined),cwd:r.args.cwd,query:r.args.query,content:r.args.content,folder:r.args.folder,forOperation:r.args.forOperation,diff:r.diff,expires:r.expires}))}
 }
 module.exports={Control,operations,defaultLimits}

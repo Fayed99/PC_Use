@@ -105,6 +105,9 @@ test('plugin catalog under Plugins & skills escapes HTML, installs after explici
   // No raw HTML injection in catalog
   a.equal(catalog.querySelector('img'), null)
   a.equal(catalog.querySelector('script'), null)
+  a.equal(catalog.querySelectorAll(".plugin-card").length, 2)
+  a.equal(catalog.querySelectorAll(".plugin-card details[open]").length, 0)
+  a.equal(catalog.querySelectorAll(".plugin-card details .plugin-tools").length, 2)
   a.ok(catalog.textContent.includes('Built-in Summary'))
   a.ok(catalog.textContent.includes('Custom <img src=x onerror=alert(1)>'))
   a.ok(catalog.textContent.includes('notes/<b>a.txt</b>'))

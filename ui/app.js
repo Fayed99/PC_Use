@@ -9,8 +9,9 @@ const pages={
  folders:['folders','Workspaces','Adding a folder here does not change connection permissions.'],
  requests:['clipboard-check','Approvals','Review one-time requests before they run.'],
  monitor:['monitor','System','Live resource readings and feature compatibility.'],
+ automation:['list-tree','Automations','Build a workflow and review it before it runs.'],
  tasks:['terminal','Tasks','Terminal sessions, workflows and scheduled requests.'],
- library:['list-tree','Plugins & skills','Install tools and review local skills. Manage sharing in Connections.'],
+ library:['plug','Plugins & skills','Install tools and review local skills. Manage sharing in Connections.'],
  servers:['server','MCP servers','Connect external tools and choose who can request them.'],
  recovery:['hard-drive','Recovery','Restore recent text edits and manage checkpoints.'],
  settings:['cog','Settings','Customize PC Use on this computer.'],
@@ -632,15 +633,22 @@ function pluginCatalogSection(){
  const rows=catalog.length
   ?catalog.map(entry=>{
    const m=entry?.manifest||{}
-   return `<div class="row plugin-row"><div><div class="rule-title"><strong>${esc(m.name||m.id)}</strong>${m.version?`<span class="tag">v${esc(m.version)}</span>`:''}<span class="tag">${entry.builtin?'Built-in':'Custom'}</span></div>${m.description?`<small>${esc(m.description)}</small>`:''}${pluginToolsHtml(m.tools)}</div><div class="buttons">${entry.builtin?'':button('pluginRemoveConfirm','Remove','x','danger text small',m.id)}</div></div>`
+   const symbol=m.id==='project_docs'?'file-text':m.id==='file_audit'?'search':'plug'
+   const count=m.tools?.length||0
+   return `<article class="plugin-card">
+    <div class="bar"><span class="item-icon">${icon(symbol)}</span><h3>${esc(m.name||m.id)}</h3><span class="tag">${entry.builtin?'Built-in':'Custom'}</span></div>
+    <p>${esc(m.description)}</p>
+    <details><summary><span>${count} tool${count===1?'':'s'} ${icon('chevron-right')}</span><small>${m.version?'v'+esc(m.version):''}</small></summary>${pluginToolsHtml(m.tools)}</details>
+    ${entry.builtin?'':button('pluginRemoveConfirm','Remove','x','danger text small',m.id)}
+   </article>`
   }).join('')
   :'<p>No plugins installed.</p>'
  return `<details id="plugin-catalog" class="panel pad advanced-panel space"${pluginCatalogOpen?' open':''}>
   <summary><span class="summary-title">${icon('plug')}<span>Plugin catalog</span></span><span class="summary-meta"><span class="tag">${catalog.length}</span><span class="chevron" aria-hidden="true">${icon('chevron-right')}</span></span></summary>
   <div class="advanced-body">
-   <div class="bar"><small>Plugins are never enabled automatically. Session-only grants require sharing to be on and clear when sharing pauses or permissions change.</small><div class="buttons">${button('skillCheck','Check SKILL.md','list-checks','small')}${button('pluginPick','Install plugin…','plus','small')}</div></div>
+   <div class="bar"><small>Enable plugins for each assistant in Connections. Access ends when sharing pauses or permissions change.</small><div class="buttons">${button('skillCheck','Check SKILL.md','list-checks','small')}${button('pluginPick','Install plugin…','plus','small')}</div></div>
    ${skillLibrary()}
-   <div class="space">${rows}</div>
+   <div class="plugin-grid">${rows}</div>
   </div>
  </details>`
 }
@@ -691,6 +699,18 @@ function folders(){
   return `<div class="bar space"><h2>Saved folders <span class="tag">${state.folders.length}</span></h2>${pick()}</div>`+(state.folders.length?`<section class="panel">${state.folders.map(w=>`<div class="row"><div class="item-title"><span class="item-icon">${icon('folder')}</span><div><h3>${esc(w.name)}</h3><small class="path">${esc(w.root)}</small><small>${w.available?'Assigned to '+state.clients.filter(c=>c.rules[w.id]).length+' connections':'Unavailable. Remove and select again.'}</small></div></div><div class="buttons">${button('rename','Rename','','small',w.id)}${button('remove','Remove','','danger small',w.id)}</div></div>`).join('')}</section>`:empty('folders','No folders selected','Use Add folder to select a folder with your system file picker.'))
 }
 const workflowWarning='Approval authorizes every listed step without further prompts, including tools set to Ask. Unsandboxed commands can access your entire account. The definition is saved locally in plain text. Reject plans containing secrets. Only unchanged text edits can be rolled back. Calendar times use UTC. A when condition controls only its own file step. Later steps can still run. A text reference copies previous output into a new file.'
+function workflowOverview(plan){
+ if(!Array.isArray(plan?.steps)||!plan.trigger)return ''
+ const t=plan.trigger
+ const start=t.kind==='interval'?'Every '+t.seconds+' seconds':t.kind==='delay'?'After '+t.seconds+' seconds':t.kind==='calendar'?t.time+' UTC · '+t.days.map(day=>['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][day-1]).join(', '):t.kind==='event'?t.event.replaceAll('_',' '):'Signed webhook'
+ return `<section class="workflow-overview"><h3>${esc(plan.name)}</h3>
+  <p>${esc(start)} · Up to ${esc(plan.maxRuns)} run${plan.maxRuns===1?'':'s'} · Expires after ${esc(plan.ttlSeconds)} seconds</p>
+  <ol>${plan.steps.map(s=>{
+   const title=s.op==='browser'?'Browser · '+s.action:actions[s.op]?.[1]||s.op
+   const target=s.path||s.command||s.url||s.selector||''
+   return `<li><strong>${esc(title)}</strong> ${esc(target)}${s.when?`<small>Only if step ${esc(s.when.fromStep)} ${esc(s.when.operator.replaceAll('_',' '))} “${esc(s.when.value)}”</small>`:''}${s.text?.fromStep?`<small>Use output from step ${esc(s.text.fromStep)}</small>`:''}</li>`
+  }).join('')}</ol></section>`
+}
 function workflowRows(){
  return (state.workflows||[]).map(j=>{
   const owner=state.clients.find(c=>c.id===j.id)
@@ -712,7 +732,8 @@ function approvalEnvWarning(r){
  return r.details?.sandbox?'Linux sandbox with write access to the working directory.':'Runs as your OS user with access outside the workspace.'
 }
 function requests(){
-  return state.pending.map(r=>`<section class="panel pad approval"><div class="bar"><div class="item-title"><span class="item-icon ask">${icon(actions[r.op]?.[0]||'clipboard-check')}</span><div><h2>${esc((r.op==='upstream'?'Upstream MCP tool':r.op==='workflow_resume'?'Resume workflow on this sign-in':r.op==='workflow_create'?'Unattended workflow':actions[r.op]?.[1])||(r.op==='bulk_files'?'Bulk file changes':null)||(r.op==='terminal_input'?'Send terminal input':null)||'Get version for '+r.forOperation)}</h2><small>Requested by ${esc(r.client)}${r.plugin?` via ${esc(r.plugin.id)}.${esc(r.plugin.tool)}`:''}</small></div></div><span class="tag ask">${icon('clock-3')} Expires ${stamp(r.expires)}</span></div><p class="request-path">${esc(r.workspace)} / <bdi>${esc(r.path)}</bdi></p>
+  return state.pending.map(r=>`<section class="panel pad approval"><div class="bar"><div class="item-title"><span class="item-icon ask">${icon(actions[r.op]?.[0]||'clipboard-check')}</span><div><h2>${esc((r.op==='upstream'?'Upstream MCP tool':r.op==='workflow_resume'?'Resume workflow on this sign-in':r.op==='workflow_create'?'Unattended workflow':actions[r.op]?.[1])||(r.op==='bulk_files'?'Bulk file changes':null)||(r.op==='terminal_input'?'Send terminal input':null)||'Get version for '+r.forOperation)}</h2><small>${r.desktopDraft?'Desktop draft for':'Requested by'} ${esc(r.client)}${r.plugin?` via ${esc(r.plugin.id)}.${esc(r.plugin.tool)}`:''}</small></div></div><span class="tag ask">${icon('clock-3')} Expires ${stamp(r.expires)}</span></div><p class="request-path">${esc(r.workspace)} / <bdi>${esc(r.path)}</bdi></p>
+ ${['workflow_create','workflow_resume'].includes(r.op)?workflowOverview(r.details):''}
  ${r.op==='delete'?'<div class="warn">Move this file to Trash or Recycle Bin?</div>':''}
  ${r.op==='upstream'?`<div class="warn">External MCP server call (${esc(r.path)}). Untrusted arguments below may cause external effects or access data outside PC Use.</div><small>Untrusted arguments</small><pre>${esc(JSON.stringify(r.details??{},null,2))}</pre>`:r.details?`<div class="warn">${r.op==='workflow_resume'?'This sign-in will receive workflow history and control. '+workflowWarning:r.op==='workflow_create'?workflowWarning:r.op==='schedule'?'Each run checks Scheduled requests and Run commands.':r.op==='input'?(r.inputTarget?'Selected app · '+esc(r.inputTarget)+(r.details.action==='type'?' · Replaces the field contents.':''):r.details.action==='windows'?'List windows or approved apps.':'System-wide input can affect any application.'):r.op==='upload_binary'?'Binary file contents cannot be previewed. Only accept a file you expect.':r.op==='bulk_files'?'Review all changes. If a step fails, earlier changes remain.':r.op==='desktop'?'This action can expose private screen or clipboard data or replace your clipboard.':r.op==='browser'?'The website may receive data or change your account.':r.op==='terminal_input'?'Input may execute more commands.':approvalEnvWarning(r)}</div><pre>${esc(JSON.stringify(r.details,null,2))}</pre>`:''}
  ${r.op==='execute_command'?`<div class="warn">${approvalEnvWarning(r)}</div><pre>$ ${esc(r.command)}</pre>`:''}
@@ -788,6 +809,30 @@ function monitor(){
   <section id="readings" class="panel pad">Reading system resources…</section>
   ${capabilitiesReport()}</div>`
 }
+function automationSection(){
+ return window.pcAutomation.render(state)+`<section class="saved-flows"><div class="section-heading"><h2>Saved workflows</h2>${button('nav','Approvals','clipboard-check','text small','requests')}</div><div class="panel" id="saved-workflows">${savedWorkflows()}</div></section>`
+}
+function savedWorkflows(){
+ return workflowRows()||'<p class="pad">Approved workflows appear here. Drafts stay in this window until you close it.</p>'
+}
+let proposingWorkflow=false,submittedFlow=null
+document.addEventListener('pc-workflow-review',async event=>{
+ if(page!=='automation'||modal.open||proposingWorkflow)return
+ if(state.paused||sharingUnavailable())return notice('Resume sharing before submitting a workflow for approval.')
+ proposingWorkflow=true
+ try{
+  const result=await api.invoke('proposeWorkflow',event.detail)
+  if(!result?.pending)throw Error('No approval request was created.')
+  submittedFlow={key:result.pending,detail:event.detail}
+  if(page==='automation')page='requests'
+  await sync()
+  const item=$('[data-act=approve][data-id="'+result.pending+'"]')?.closest('.approval')
+  item?.scrollIntoView?.({block:'start'})
+  notice('Workflow sent for review. It cannot run until you authorize it.')
+ }catch(error){
+  show('Check your workflow',`<p>${esc(cleanError(error))}</p><p>Check the workspace, scheduling permission and access for each step in Connections.</p>`)
+ }finally{proposingWorkflow=false}
+})
 function tasks(){
  return `<div class="monitor-layout">
   <section class="monitor-section" aria-labelledby="terminal-heading">
@@ -1373,7 +1418,7 @@ function chrome(){
   return `<button type="button" data-act="nav" title="${pages[k][1]}" data-id="${k}" ${k===page?'aria-current="page"':''}${count?` aria-label="Approvals, ${count} pending"`:''}><span class="nav-icon">${icon(pages[k][0])}</span><span class="nav-name">${pages[k][1]}</span>${count?`<b aria-hidden="true">${count}</b>`:''}</button>`
  }
  const group=(label,ids)=>`<div class="nav-group" role="group" aria-label="${label}"><div class="nav-label" aria-hidden="true">${label}</div>${ids.map(nav).join('')}</div>`
- $('nav').innerHTML=nav('overview')+group('Access',['clients','folders','edit'])+group('Monitoring',['requests','history','tasks','monitor','recovery'])+group('Extensions',['library','servers'])
+ $('nav').innerHTML=nav('overview')+group('Access',['clients','folders','edit'])+group('Monitoring',['requests','history','tasks','monitor','recovery'])+group('Extensions',['automation','library','servers'])
  $('#server').innerHTML=(state.update?.available?button('openUpdate','Update v'+state.update.latest,'arrow-right','primary small',state.update.downloadUrl||state.update.releaseUrl):'')+nav('setup')+nav('settings')+`<div class="serverState">${icon('server')}<div><strong>Local server</strong><small><i class="dot ${state.local?'on':'bad'}"></i>${state.local?'Online':'Offline'}</small></div></div>`
  $('header').innerHTML=`<div class="page-heading">${arrows}<div><h1 tabindex="-1">${pages[page][1]}</h1><p>${pages[page][2]}</p></div></div>${page==='overview'?(activeInputBadge()?`<div class="sharing">${activeInputBadge()}</div>`:''):`<div class="sharing">${activeInputBadge()}<span class="status ${sharingUnavailable()?'bad':state.paused?'':'on'}"><i class="dot"></i>${sharingName()}</span>${sharingButton()}</div>`}`
  if(focus){
@@ -1384,7 +1429,7 @@ function chrome(){
 function draw(){
  chrome()
  const keepFocus=page==='overview'&&document.activeElement?.matches('.sharing-console [data-act=pause]')
- $('#content').innerHTML=(state.error?`<div class="warn">${esc(state.error)}</div>`:'')+(page==='folders'?broadNotice():'')+({edit:editor,clients,requests,folders,history:activity,monitor,tasks,recovery,library:pluginCatalogSection,servers:upstreamsSection,overview:dashboard,setup,settings})[page]()
+ $('#content').innerHTML=(state.error?`<div class="warn">${esc(state.error)}</div>`:'')+(page==='folders'?broadNotice():'')+({edit:editor,clients,requests,folders,history:activity,monitor,tasks,recovery,automation:automationSection,library:pluginCatalogSection,servers:upstreamsSection,overview:dashboard,setup,settings})[page]()
  clearTimeout(refreshTimer)
  if(page==='monitor'||page==='tasks')refreshMonitor()
  if(keepFocus)$('.sharing-console [data-act=pause]')?.focus({preventScroll:true})
@@ -1414,6 +1459,7 @@ function redrawPreservingFocus(){
 }
 async function sync(full=true){
  const prevOrigin=state?.origin
+ const oldPaused=state?.paused
  const next=await api.invoke('state')
  const initial=!state
  if(!initial&&next.emergencyCount>state.emergencyCount){
@@ -1444,7 +1490,12 @@ async function sync(full=true){
  }
  if(!full&&page==='history'){chrome();$('#matches').innerHTML=history(1000,filterText)}
  else if(full||['requests','overview','clients','folders','recovery','library','servers'].includes(page))draw()
- else if(page==='setup'){
+ else if(page==='automation'&&oldPaused!==state.paused)draw()
+ else if(page==='automation'){
+  chrome()
+  const list=$('#saved-workflows')
+  if(list)list.innerHTML=savedWorkflows()
+ }else if(page==='setup'){
   chrome()
   const nextKey=setupRenderKey()
   if(nextKey!==setupSnapshot)redrawPreservingFocus()
@@ -1793,7 +1844,7 @@ document.addEventListener('click',async e=>{
   const client=state.clients.find(c=>c.id===job.id)
   const hook=job.plan.trigger.kind==='webhook'&&job.state==='waiting'
   const paused=job.state==='paused'
-  return show(job.plan.name,`<p>${esc(client.name)} · ${esc(trustFolder(client,job.workspace))}</p><p class="warn">${workflowWarning}</p><small>Workflow ID · ${esc(job.key)}</small><pre>${esc(JSON.stringify(job.plan,null,2))}</pre><h3>Run history</h3><pre>${esc(JSON.stringify(job.history,null,2))}</pre>`,paused?'Authorize and resume':hook?'Generate new webhook secret':'',paused?'workflowResume':'workflowHook',id)
+  return show(job.plan.name,`<p>${esc(client.name)} · ${esc(trustFolder(client,job.workspace))}</p>${workflowOverview(job.plan)}<p class="warn">${workflowWarning}</p><small>Workflow ID · ${esc(job.key)}</small><pre>${esc(JSON.stringify(job.plan,null,2))}</pre><h3>Run history</h3><pre>${esc(JSON.stringify(job.history,null,2))}</pre>`,paused?'Authorize and resume':hook?'Generate new webhook secret':'',paused?'workflowResume':'workflowHook',id)
  }
  case 'workflowResume':case 'workflowCancel':
   await invoke(act);modal.close();await sync();return
@@ -2204,7 +2255,14 @@ document.addEventListener('click',async e=>{
   notice(res?.available?`Update available: v${res.latest}`:'You are on the latest version.')
   return}
  case 'openUpdate':await invoke('openUpdate',id);return
- case 'approve':case 'deny':{const result=await invoke('decide',{key:id,yes:act==='approve'});notice(result.error||'Approved');await sync();return}
+ case 'approve':case 'deny':{
+  const result=await invoke('decide',{key:id,yes:act==='approve'})
+  if(submittedFlow?.key===id){
+   if(act==='approve'&&!result.error)document.dispatchEvent(new window.CustomEvent('pc-workflow-created',{detail:submittedFlow.detail}))
+   submittedFlow=null
+  }
+  notice(result.error||'Approved');await sync();return
+ }
  }
   draw()
   if(['new','edit','discard'].includes(act)&&page==='edit'){

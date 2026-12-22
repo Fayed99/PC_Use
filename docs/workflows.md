@@ -1,6 +1,15 @@
 # Unattended workflows
 
-PC Use runs a sequence of up to 16 approved steps while the desktop app is open and sharing is enabled. The chat can close. The originating sign-in must remain valid. No AI model runs between steps.
+PC Use runs a sequence of up to 16 approved steps while the desktop app is open and sharing is enabled. The chat can close. For assistant proposals, the originating sign-in must remain valid. No AI model runs between steps.
+
+## Build a workflow on the desktop
+
+1. In **Connections**, allow **Scheduled requests** and the tools you need for one workspace. **Ask every time** is enough.
+2. Open **Automations**. Choose the connection and workspace, then select a trigger and configure each step on the canvas. Steps run in order. A condition applies only to the step that contains it.
+3. Resume sharing when you are ready to submit the plan. Review the exact paths, commands, data, run count and expiry in **Approvals**. Select **Authorize workflow** only if every step is safe to run unattended. Keep secrets out of plans because PC Use stores approved definitions in plain text.
+4. Open **Automations → Saved workflows** for status, history and removal. A draft is temporary until submitted. A pending request expires after two minutes.
+
+Desktop proposals use the selected connection’s permissions and a separate local channel. They do not grant the assistant access to the job. To automate file events, ask your assistant to propose the workflow from the MCP sign-in that will make the changes.
 
 ## Try a local report
 

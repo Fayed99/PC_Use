@@ -29,6 +29,7 @@ test('redesigned screens fit compact windows and overview shortcuts support keyb
  const errors=[]
  page.on('pageerror',err=>errors.push(err.message))
  await page.getByRole('heading',{name:'Sharing paused'}).waitFor()
+ a.equal(await page.locator('.directions button:visible').count(),0)
  const appearance=await page.evaluate(async()=>{
   const faces=await Promise.all([document.fonts.load('500 16px Manrope'),document.fonts.load('700 40px "Space Grotesk"')])
   return {
@@ -155,6 +156,18 @@ test('redesigned screens fit compact windows and overview shortcuts support keyb
  }
  await page.setViewportSize({width:860,height:660})
  await page.locator('aside [data-id=settings]').click()
+ const density=page.locator('[data-pref=density]')
+ a.equal(await density.evaluate(el=>getComputedStyle(el).appearance),'base-select')
+ await density.click()
+ await page.locator('[data-pref=density]:open').waitFor()
+ if(process.env.FP_UI_SCREENSHOTS)await page.screenshot({path:path.join(process.env.FP_UI_SCREENSHOTS,'density-open.png')})
+ await page.keyboard.press('ArrowDown')
+ await page.keyboard.press('Enter')
+ a.equal(await density.inputValue(),'compact')
+ await density.click()
+ await page.keyboard.press('Escape')
+ a.equal(await density.inputValue(),'compact')
+ await density.selectOption('comfortable')
  await page.locator('[data-pref=startup]').selectOption('settings')
  await page.reload()
  await page.locator('aside [data-id=settings][aria-current=page]').waitFor()

@@ -165,7 +165,7 @@ The agent can inspect accessible controls, press buttons and replace text in sup
 
 ### ⚙️ Make PC Use fit your screen
 
-Open **Settings** to choose your startup page, text size, spacing, hints and motion preferences. File size limits and update checks live there too. The sidebar switches to icons in narrow windows. Hover over an icon for its label. Use the back and forward arrows to revisit a section without losing your access draft. [Desktop preview](docs/settings.png) · [Compact preview](docs/settings-compact.png)
+Open **Settings** to choose your startup page, text size, spacing, hints and motion preferences. File size limits and update checks live there too. The sidebar switches to icons in narrow windows. Hover over an icon for its label. Use **Back** and **Forward** to revisit sections without losing your access draft. Hover over either button to see where it leads. [Desktop preview](docs/settings.png) · [Dropdown preview](docs/dropdown.png) · [Compact preview](docs/settings-compact.png)
 
 ### 🛑 Emergency stop
 

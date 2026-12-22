@@ -1359,8 +1359,12 @@ function chrome(){
   clearTimeout(timer)
   $('#message').textContent=''
  }
- const direction=(act,label,enabled)=>`<button type="button" title="${label}" aria-label="${label}" data-act="${act}" ${enabled?'':'disabled'}>${icon('chevron-right')}</button>`
- const arrows=`<div class="directions">${direction('back','Go back',visited.length)}${direction('forward','Go forward',future.length)}</div>`
+ const direction=(act,label,stack)=>{
+  const destination=pages[stack.at(-1)]?.[1]
+  const hint=destination?`${label} to ${destination}`:label
+  return `<button type="button" title="${esc(hint)}" aria-label="${esc(hint)}" data-act="${act}" ${destination?'':'disabled'}>${icon('arrow-right')}${label}</button>`
+ }
+ const arrows=`<div class="directions" role="group" aria-label="Page history">${direction('back','Back',visited)}${direction('forward','Forward',future)}</div>`
 
  const focus=document.activeElement?.closest('aside button, header button')
  const headerFocus=focus?.closest('header')
